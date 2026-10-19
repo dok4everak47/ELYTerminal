@@ -161,8 +161,11 @@ impl Workspace {
             bell: false,
             waiting: false,
             look: None,
+            summary: None,
+            reading: Task::ready(()),
             _events: events,
         });
+        self.read_summary(self.sessions.len() - 1, cx);
     }
 
     /// Notes each session's mark `now`, and draws the window at each step while one shown moves.

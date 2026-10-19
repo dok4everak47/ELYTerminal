@@ -13,8 +13,10 @@ use ely_gpui_component::{
 
 mod diff;
 pub mod panel;
+mod summary;
 
 pub use diff::diff;
+pub use summary::{Summary, summary};
 
 /// Git's arguments on one line, for messages.
 fn line<A: AsRef<OsStr>>(args: &[A]) -> String {

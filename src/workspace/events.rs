@@ -1,7 +1,10 @@
-use gpui::{Context, EntityId, Window};
+use gpui::{AppContext, Context, EntityId, Window};
 
 use super::Workspace;
-use crate::term::{State, TerminalEvent};
+use crate::{
+    git,
+    term::{State, TerminalEvent},
+};
 
 impl Workspace {
     /// What session `id`'s terminal reported.
@@ -50,9 +53,56 @@ impl Workspace {
                 return;
             }
         }
+        if matches!(event, TerminalEvent::Folder(_)) {
+            self.read_summary(index, cx);
+        }
         if index == self.active {
             self.retitle(window);
         }
+        cx.notify();
+    }
+
+    /// Reads session `index`'s folder in git, off the main thread.
+    pub(super) fn read_summary(&mut self, index: usize, cx: &mut Context<Self>) {
+        let folder = self.sessions[index].folder.clone();
+        let id = self.sessions[index].terminal.entity_id();
+        let read = cx.background_spawn(async move { git::summary(&folder) });
+        let task = cx.spawn(async move |this, cx| {
+            let summary = read.await;
+            this.update(cx, |this, cx| this.note_summary(id, summary, cx))
+                .ok();
+        });
+        self.sessions[index].reading = task;
+    }
+
+    /// Notes what session `id`'s folder holds in git now.
+    fn note_summary(
+        &mut self,
+        id: EntityId,
+        read: anyhow::Result<Option<git::Summary>>,
+        cx: &mut Context<Self>,
+    ) {
+        let summary = match read {
+            Ok(summary) => summary,
+            Err(error) => {
+                log::error!("app: a session reports no Git summary: {error:#}");
+                None
+            }
+        };
+        let Some(session) = self
+            .sessions
+            .iter_mut()
+            .find(|session| session.terminal.entity_id() == id)
+        else {
+            return;
+        };
+        if session.summary == summary {
+            return;
+        }
+        if let Some(summary) = &summary {
+            log::debug!("app: a session is on {}", summary.branch);
+        }
+        session.summary = summary;
         cx.notify();
     }
 

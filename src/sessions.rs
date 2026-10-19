@@ -9,9 +9,10 @@ use ely_gpui_component::{
     primitives::{Icon, IconName, Tooltip},
     theme::{ActiveTheme, ControlSize, IconSize},
 };
-use gpui::{AnyElement, App, Entity, SharedString, Subscription, div, prelude::*, rems};
+use gpui::{AnyElement, App, Entity, SharedString, Subscription, Task, div, prelude::*, rems};
 
 use crate::{
+    git,
     term::{Kind, Record, Records, State, TerminalView},
     workspace::{TITLE, Workspace},
 };
@@ -35,6 +36,10 @@ pub struct Session {
     pub waiting: bool,
     /// The look its mark shows, and since when.
     pub look: Option<(Look, Instant)>,
+    /// Its folder in git: the branch and the lines it changed, once read.
+    pub summary: Option<git::Summary>,
+    /// The read of that summary, held while it runs.
+    pub reading: Task<()>,
     pub _events: Subscription,
 }
 
@@ -91,7 +96,15 @@ pub fn after_close(active: usize, closed: usize, left: usize) -> usize {
     }
 }
 
-/// Session `index`'s row: its title and folder, the mark of its status, a bell while one rang unseen, a button that closes it.
+/// A session's folder in git as its row shows it: the branch, then the lines it changed.
+pub fn git_line(summary: &git::Summary) -> String {
+    match (summary.added, summary.removed) {
+        (0, 0) => summary.branch.clone(),
+        (added, removed) => format!("{} · +{added} -{removed}", summary.branch),
+    }
+}
+
+/// Session `index`'s row: its title and folder, the branch its folder sits on below them, the mark of its status, a bell while one rang unseen, a button that closes it.
 pub fn row(
     workspace: &Entity<Workspace>,
     index: usize,
@@ -109,7 +122,7 @@ pub fn row(
         &session.title
     };
     let (select, close) = (workspace.clone(), workspace.clone());
-    let item = ListItem::new(("session", pid), title.to_string())
+    let mut item = ListItem::new(("session", pid), title.to_string())
         .description(shown(&session.folder, home))
         .selected(active)
         .strong(session.bell || session.waiting)
@@ -124,6 +137,9 @@ pub fn row(
                     close.update(cx, |this, cx| this.close(index, window, cx))
                 }),
         );
+    if let Some(summary) = &session.summary {
+        item = item.detail(git_line(summary));
+    }
     let mark = mark(session, now, cx);
     let bell = session
         .bell
@@ -428,5 +444,19 @@ mod tests {
         let lines = hover(&records, None);
         assert_eq!(lines.len(), LISTED + 1);
         assert_eq!(lines[LISTED].to_string(), "3 more");
+    }
+
+    #[test]
+    fn a_git_line_names_the_branch_and_its_lines() {
+        let line = |added, removed| {
+            git_line(&git::Summary {
+                branch: "main".into(),
+                added,
+                removed,
+            })
+        };
+        assert_eq!(line(0, 0), "main");
+        assert_eq!(line(2, 1), "main · +2 -1");
+        assert_eq!(line(0, 3), "main · +0 -3");
     }
 }

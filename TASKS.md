@@ -139,3 +139,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 29. Release
 
 - [x] T54 Release v0.1.5 with T51 to T53: version 0.1.5; the macOS disk image, the Windows zip and the Linux tarball, each from its script; the notes list what changed.
+
+## 30. The sessions column
+
+- [ ] T55 A session's row shows its folder's Git branch and the lines its changes add and drop, which the owner asked for after Tellurion's sidebar: the branch and the counts read off the main thread when a session opens and whenever its shell reports a folder, so at each prompt; a folder that is no work tree shows neither. A `flake.nix` puts the toolchain `rust-toolchain.toml` pins into a nix devShell, since this machine keeps cargo per project.

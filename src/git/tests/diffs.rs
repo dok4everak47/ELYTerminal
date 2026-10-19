@@ -230,3 +230,45 @@ fn hunks_number_lines_skip_markers_and_stop_at_the_next_file() {
         "a line git never writes"
     );
 }
+
+#[test]
+fn a_summary_names_the_branch_and_the_lines_changed() {
+    let root = repository("summary");
+    write(&root, "a.txt", "one\n");
+    prepare(&root, &["add", "a.txt"]);
+    prepare(&root, &["commit", "-q", "-m", "first"]);
+    let quiet = summary(&root).expect("summary").expect("a work tree");
+    assert_eq!(quiet.branch, "main");
+    assert_eq!((quiet.added, quiet.removed), (0, 0));
+    write(&root, "a.txt", "one\ntwo\nthree\n");
+    let written = summary(&root).expect("summary").expect("a work tree");
+    assert_eq!(written.branch, "main");
+    assert_eq!((written.added, written.removed), (2, 0));
+}
+
+#[test]
+fn a_summary_stands_before_the_first_commit() {
+    let root = repository("summary-unborn");
+    write(&root, "a.txt", "one\n");
+    let unborn = summary(&root).expect("summary").expect("a work tree");
+    assert_eq!(unborn.branch, "main");
+    assert_eq!((unborn.added, unborn.removed), (0, 0));
+}
+
+#[test]
+fn a_summary_names_the_commit_while_head_is_detached() {
+    let root = repository("summary-detached");
+    write(&root, "a.txt", "one\n");
+    prepare(&root, &["add", "a.txt"]);
+    prepare(&root, &["commit", "-q", "-m", "first"]);
+    prepare(&root, &["checkout", "-q", "--detach"]);
+    let detached = summary(&root).expect("summary").expect("a work tree");
+    assert_eq!(detached.branch.len(), 7);
+    assert!(detached.branch.chars().all(|c| c.is_ascii_hexdigit()));
+}
+
+#[test]
+fn a_summary_is_none_outside_a_work_tree() {
+    let loose = folder("summary-outside");
+    assert_eq!(summary(&loose).expect("summary"), None);
+}
