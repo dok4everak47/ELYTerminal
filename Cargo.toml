@@ -19,13 +19,13 @@ futures = "0.3"
 gethostname = "1.1.0"
 gpui = { package = "gpui-pre", version = "=0.3.8", default-features = false }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "wayland", "x11"] }
+libc = "0.2"
 log = "0.4"
 polling = "3"
+rustix-openpty = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1.20"
-libc = "0.2"
-rustix-openpty = "0.2"
 signal-hook = "0.4"
 
 [dev-dependencies]

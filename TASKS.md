@@ -154,4 +154,4 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 
 ## 33. Windows is gone
 
-- [ ] T58 Windows is removed, which the owner asked for: only macOS has to work. The modules that existed for it are deleted, and the code its path threaded through `tap`, `pty`, `view`, `input`, `settings` and `git` is deleted with it; so are its three dependencies, the build dependency, the cargo config and CI's matrix entry. The Windows entries earlier in AGENTS.md stay as history, and Linux stays.
+- [x] T58 Windows is removed, which the owner asked for: only macOS has to work. The modules that existed for it are deleted, and the code its path threaded through `tap`, `pty`, `view`, `input`, `settings` and `git` is deleted with it; so are its three dependencies, the build dependency, the cargo config and CI's matrix entry. The Windows entries earlier in AGENTS.md stay as history, and Linux stays.
