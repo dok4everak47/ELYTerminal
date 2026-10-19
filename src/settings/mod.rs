@@ -157,24 +157,19 @@ impl Settings {
 /// The program `shell` names, as a session starts it: a file at a full path, or the first in `PATH`'s full folders.
 pub fn program_path(shell: &str) -> anyhow::Result<String> {
     let folders = env::var_os("PATH").unwrap_or_default();
-    find(shell, &folders, cfg!(windows))
+    find(shell, &folders)
 }
 
-/// `shell`'s program, or the first one named so in `folders`, listed as `PATH` lists them; with `exe`, as on Windows, a name without an extension means name.exe.
-fn find(shell: &str, folders: &OsStr, exe: bool) -> anyhow::Result<String> {
+/// `shell`'s program, or the first one named so in `folders`, listed as `PATH` lists them.
+fn find(shell: &str, folders: &OsStr) -> anyhow::Result<String> {
     let path = Path::new(shell);
     // A relative path, or a relative folder, would hang on each session's own folder.
     let found = if path.is_absolute() {
         program(path).then(|| path.to_path_buf())
     } else if path.components().count() == 1 {
-        let name = if exe && !shell.contains('.') {
-            format!("{shell}.exe")
-        } else {
-            shell.to_string()
-        };
         env::split_paths(folders)
             .filter(|folder| folder.is_absolute())
-            .map(|folder| folder.join(&name))
+            .map(|folder| folder.join(shell))
             .find(|file| program(file))
     } else {
         None
@@ -190,18 +185,12 @@ fn find(shell: &str, folders: &OsStr, exe: bool) -> anyhow::Result<String> {
 }
 
 /// Whether `path` is a file the running user may run, as the system answers, ACLs too.
-#[cfg(unix)]
 fn program(path: &Path) -> bool {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
     path.is_file() && unsafe { libc::access(name.as_ptr(), libc::X_OK) } == 0
-}
-
-#[cfg(not(unix))]
-fn program(path: &Path) -> bool {
-    path.is_file()
 }
 
 fn within<T: PartialOrd + std::fmt::Display>(
@@ -268,19 +257,17 @@ mod tests {
             ..Settings::default()
         };
         assert!(shell("").validate().is_ok(), "the login shell");
-        let named = if cfg!(windows) { "cmd" } else { "sh" };
-        assert!(shell(named).validate().is_ok(), "a name on PATH");
+        assert!(shell("sh").validate().is_ok(), "a name on PATH");
         let error = shell("/no/such/shell").validate().expect_err("no file");
         let said = "shell is \"/no/such/shell\", which names no program";
         assert_eq!(error.to_string(), said);
         assert!(shell("bin/sh").validate().is_err(), "a relative path");
-        #[cfg(unix)]
         {
-            let sh = find("sh", OsStr::new("/bin"), false).expect("sh");
+            let sh = find("sh", OsStr::new("/bin")).expect("sh");
             assert_eq!(sh, "/bin/sh");
             let root = OsStr::new("/");
             assert!(
-                find("bin/sh", root, false).is_err(),
+                find("bin/sh", root).is_err(),
                 "a relative path, though / holds bin/sh"
             );
             assert!(shell("/bin/sh").validate().is_ok());
@@ -292,7 +279,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_shell_runs_for_this_user_from_a_full_folder() {
         use std::{fs, os::unix::fs::PermissionsExt};
@@ -306,36 +292,8 @@ mod tests {
             fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("a mode");
             assert_eq!(program(&file), runs, "mode {mode:o}");
         }
-        let found = find("review-shell", folder.as_os_str(), false).expect("a program");
+        let found = find("review-shell", folder.as_os_str()).expect("a program");
         assert_eq!(Path::new(&found), file);
-    }
-
-    #[test]
-    fn exe_joins_only_a_name_without_an_extension() {
-        use std::fs;
-        let folder = env::temp_dir().join(format!("elyterminal-exe-{}", std::process::id()));
-        fs::create_dir_all(&folder).expect("a test folder");
-        let file = folder.join("review.exe");
-        fs::write(&file, "").expect("a program");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
-        }
-        let folders = folder.as_os_str();
-        for name in ["review", "review.exe"] {
-            let found = find(name, folders, true).expect("review.exe");
-            assert_eq!(Path::new(&found), file, "{name}");
-        }
-        assert!(
-            find("review.com", folders, true).is_err(),
-            "its own extension"
-        );
-        assert!(
-            find("review", folders, false).is_err(),
-            "no .exe off Windows"
-        );
-        fs::remove_dir_all(&folder).expect("cleanup");
     }
 
     #[cfg(target_os = "linux")]
@@ -356,7 +314,7 @@ mod tests {
         fs::write(&file, "#!/bin/sh\n").expect("a script");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
         assert!(program(&file), "the file runs");
-        let error = find("review-shell", folder.as_os_str(), false).expect_err("not UTF-8");
+        let error = find("review-shell", folder.as_os_str()).expect_err("not UTF-8");
         assert!(error.to_string().ends_with("which is not UTF-8"), "{error}");
         fs::remove_dir_all(&folder).expect("cleanup");
     }
@@ -366,7 +324,7 @@ mod tests {
         // Tests run in the crate, whose scripts folder holds a program.
         let scripts = OsStr::new("scripts");
         assert!(program(Path::new("scripts/check.sh")));
-        assert!(find("check.sh", scripts, false).is_err());
+        assert!(find("check.sh", scripts).is_err());
     }
 
     #[test]

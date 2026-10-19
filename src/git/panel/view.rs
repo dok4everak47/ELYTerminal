@@ -296,7 +296,6 @@ mod tests {
             show("line\nbreak"),
             "a name that spells a quoting reads apart from the name quoted"
         );
-        #[cfg(unix)]
         {
             use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
             let raw = Path::new(OsStr::from_bytes(b"bad\xff.txt"));

@@ -65,22 +65,10 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
         self.scanner.feed(read, &mut |found| {
             report(found, events, pid, last, kitty, titles)
         });
-        #[cfg(windows)]
-        let win32 = self.modes.win32;
         if let Some(mode) = self.modes.feed(read) {
             log::info!("pty {pid}: mouse {mode:?}");
             if events.unbounded_send(PtyEvent::Mouse(mode)).is_err() {
                 log::debug!("pty {pid}: a mouse mode after its session closed");
-            }
-        }
-        #[cfg(windows)]
-        if self.modes.win32 != win32 {
-            log::info!("pty {pid}: win32-input-mode {}", self.modes.win32);
-            if events
-                .unbounded_send(PtyEvent::Win32(self.modes.win32))
-                .is_err()
-            {
-                log::debug!("pty {pid}: win32-input-mode after its session closed");
             }
         }
         let out = self.prompts.pass(&buf[..count]);
@@ -377,13 +365,7 @@ pub(crate) fn folder(body: &[u8]) -> Option<PathBuf> {
             return None;
         }
     };
-    let drive = path.as_bytes().get(1..3).is_some_and(|two| two[1] == b':')
-        && path.as_bytes()[1].is_ascii_alphabetic();
-    Some(PathBuf::from(if cfg!(windows) && drive {
-        &path[1..]
-    } else {
-        &path[..]
-    }))
+    Some(PathBuf::from(path))
 }
 
 fn decode(bytes: &[u8]) -> Option<String> {

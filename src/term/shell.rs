@@ -141,15 +141,9 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
     Ok(launch)
 }
 
-#[cfg(unix)]
 fn default_shell() -> anyhow::Result<String> {
     Ok(super::unix::login_shell_path()?)
 }
 
-#[cfg(windows)]
-fn default_shell() -> anyhow::Result<String> {
-    Ok("powershell.exe".into())
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;

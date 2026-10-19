@@ -1,6 +1,6 @@
 name: Release
 
-# Dispatched once the version's draft release holds the Windows and Linux builds.
+# Dispatched once the version's draft release holds the Linux build.
 on:
   workflow_dispatch:
 

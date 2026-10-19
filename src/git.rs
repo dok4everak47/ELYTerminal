@@ -27,16 +27,10 @@ fn line<A: AsRef<OsStr>>(args: &[A]) -> String {
     args.join(" ")
 }
 
-/// Keeps Windows from opening a console window for git.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 /// Runs git in `folder`: English messages, literal paths, no lock the user's own git could meet; `input` feeds stdin.
 fn git<A: AsRef<OsStr>>(folder: &Path, args: &[A], input: &[u8]) -> anyhow::Result<Output> {
     let named = || format!("git: `git {}` in {}", line(args), folder.display());
     let mut command = Command::new("git");
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
     let mut child = command
         .arg("-C")
         .arg(folder)
@@ -96,16 +90,9 @@ fn run<A: AsRef<OsStr>>(folder: &Path, args: &[A], input: &[u8]) -> anyhow::Resu
     Ok(output.stdout)
 }
 
-/// A path from git's bytes: as they are on Unix; elsewhere UTF-8, as git writes them.
-fn path_of(bytes: &[u8]) -> anyhow::Result<PathBuf> {
-    #[cfg(unix)]
-    let path = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes);
-    #[cfg(not(unix))]
-    let path = std::str::from_utf8(bytes).with_context(|| {
-        let shown = String::from_utf8_lossy(bytes);
-        format!("git: path {shown:?} is not UTF-8")
-    })?;
-    Ok(PathBuf::from(path))
+/// A path from git's bytes, as they are on Unix.
+fn path_of(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes))
 }
 
 /// A record of `git status --porcelain=v2 -z` in git's bytes: index and work tree codes, its path from the top, a rename's or copy's old path.
@@ -238,7 +225,7 @@ pub fn changes(folder: &Path) -> anyhow::Result<Option<Vec<(PathBuf, GitStatus)>
             let mut path = folder.to_path_buf();
             for part in rest.split(|&byte| byte == b'/') {
                 if !part.is_empty() {
-                    path.push(path_of(part)?);
+                    path.push(path_of(part));
                 }
             }
             Ok((path, status))
@@ -284,7 +271,7 @@ pub fn repo(folder: &Path) -> anyhow::Result<Option<Repo>> {
         let printed = String::from_utf8_lossy(&answer.stdout);
         format!("git: rev-parse in {} printed {printed:?}", folder.display())
     })?;
-    let top = path_of(top)?;
+    let top = path_of(top);
     let status = ["status", "--porcelain=v2", "--branch", "-z"];
     let (head, records) = parse(&run(&top, &status, &[])?)?;
     let mut repo = Repo {
@@ -297,7 +284,7 @@ pub fn repo(folder: &Path) -> anyhow::Result<Option<Repo>> {
         untracked: Vec::new(),
     };
     for record in records {
-        let path = path_of(&record.path)?;
+        let path = path_of(&record.path);
         let change = |status, from| Change {
             path: path.clone(),
             from,
@@ -310,7 +297,7 @@ pub fn repo(folder: &Path) -> anyhow::Result<Option<Repo>> {
                 if record.x != b'.' {
                     // A copy's source is no part of it.
                     let from = match (record.x, &record.from) {
-                        (b'R', Some(from)) => Some(path_of(from)?),
+                        (b'R', Some(from)) => Some(path_of(from)),
                         _ => None,
                     };
                     repo.staged

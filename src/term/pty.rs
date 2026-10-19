@@ -1,7 +1,5 @@
 use std::{borrow::Cow, collections::HashMap, path::PathBuf, sync::Arc};
 
-#[cfg(windows)]
-use alacritty_terminal::tty;
 use alacritty_terminal::{
     event::{Event, EventListener, Notify, OnResize, WindowSize},
     event_loop::{EventLoop, Msg, Notifier},
@@ -29,9 +27,6 @@ pub enum PtyEvent {
     Title(String),
     /// A full reset, `ESC c`.
     Reset,
-    /// win32-input-mode set or reset.
-    #[cfg(windows)]
-    Win32(bool),
 }
 
 /// Hands the grid's events to the session; `pid` names the program in logs.
@@ -68,17 +63,13 @@ pub struct Pty {
     pub term: Arc<FairMutex<Term<Listener>>>,
     pub pid: u32,
     notifier: Notifier,
-    #[cfg(unix)]
     master: std::fs::File,
 }
 
 /// What a pty reports, in order.
 pub type Events = UnboundedReceiver<PtyEvent>;
 
-#[cfg(unix)]
 type Raw = super::unix::Pty;
-#[cfg(windows)]
-type Raw = tty::Pty;
 
 /// The grid's options from the settings: scrollback, the cursor programs start from, kitty keys.
 pub fn config(settings: &Settings) -> Config {
@@ -123,7 +114,6 @@ pub fn spawn(
         )
     })?;
     let pid = child_id(&raw)?;
-    #[cfg(unix)]
     let master = raw
         .master()
         .map_err(|error| anyhow::anyhow!("pty {pid}: no copy of the master: {error}"))?;
@@ -153,31 +143,14 @@ pub fn spawn(
             term,
             pid,
             notifier,
-            #[cfg(unix)]
             master,
         },
         events,
     ))
 }
 
-#[cfg(unix)]
 fn start(launch: &Launch, env: HashMap<String, String>, size: WindowSize) -> std::io::Result<Raw> {
     super::unix::spawn(launch.program.as_ref(), &launch.cwd, &env, size)
-}
-
-#[cfg(windows)]
-fn start(launch: &Launch, env: HashMap<String, String>, size: WindowSize) -> std::io::Result<Raw> {
-    let options = tty::Options {
-        shell: launch
-            .program
-            .clone()
-            .map(|(program, args)| tty::Shell::new(program, args)),
-        working_directory: Some(launch.cwd.clone()),
-        drain_on_exit: true,
-        env,
-        escape_args: true,
-    };
-    tty::new(&options, size, 0)
 }
 
 impl Pty {
@@ -196,7 +169,6 @@ impl Pty {
     }
 }
 
-#[cfg(unix)]
 impl Pty {
     /// The process group the program runs in the foreground.
     pub fn foreground(&self) -> std::io::Result<i32> {
@@ -205,7 +177,7 @@ impl Pty {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl Pty {
     /// Whether the program reads raw keys, canonical mode off.
     pub(crate) fn reads_keys(&self) -> bool {
@@ -225,17 +197,8 @@ impl Drop for Pty {
     }
 }
 
-#[cfg(unix)]
 fn child_id(pty: &Raw) -> anyhow::Result<u32> {
     Ok(pty.id())
-}
-
-#[cfg(windows)]
-fn child_id(pty: &Raw) -> anyhow::Result<u32> {
-    pty.child_watcher()
-        .pid()
-        .map(u32::from)
-        .ok_or_else(|| anyhow::anyhow!("pty: Windows gave the program no id"))
 }
 
 /// A pty's size, at least 2 by 1; counts past what the kernel holds are cut and logged.
@@ -256,7 +219,7 @@ pub fn fit(columns: usize, lines: usize, cell: (u16, u16)) -> WindowSize {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

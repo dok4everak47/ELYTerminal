@@ -137,7 +137,7 @@ impl Glue {
     }
 }
 
-/// The top of the room over a pane at `[x, y, width, height]`: the top of the monitor holding most of it, as Windows and macOS pick a window's display, or the work area's top `area` where that lies lower; none off every monitor.
+/// The top of the room over a pane at `[x, y, width, height]`: the top of the monitor holding most of it, as macOS picks a window's display, or the work area's top `area` where that lies lower; none off every monitor.
 fn usable(monitors: &[[i32; 4]], area: Option<i32>, pane: [i32; 4]) -> Option<i32> {
     let shared = |monitor: &&[i32; 4]| {
         let overlap = |i: usize| {

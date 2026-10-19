@@ -1,16 +1,13 @@
 use std::path::Path;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{Context, Task};
 
-#[cfg(unix)]
 use super::herdr::unix::{launch, leader, running};
 use super::view::{TerminalEvent, TerminalView};
 
 /// How often the session's foreground program is checked.
-#[cfg(unix)]
 const CHECK: Duration = Duration::from_millis(500);
 
 /// A coding agent a session may run, as the program leading its foreground names it.
@@ -78,10 +75,9 @@ const NAMES: &[(&str, Agent)] = &[
     ("antigravity", Agent::Antigravity),
 ];
 
-/// A path's file name, without its folders or a Windows extension.
+/// A path's file name, without its folders.
 fn file_name(path: &str) -> &str {
-    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    file.strip_suffix(".exe").unwrap_or(file)
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// The agent `exe` and `args` name, if either does: a wrapper script or the node running it stands where the tool's own name would, so the first two arguments are read too.
@@ -99,7 +95,6 @@ pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
 }
 
 /// Follows the agent leading the session's foreground, and tells the view of each change.
-#[cfg(unix)]
 pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let mut seen: Option<Option<(i32, Option<PathBuf>)>> = None;

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::PathBuf, process::ExitStatus, rc::Rc, time::Duration};
+use std::{collections::HashSet, path::PathBuf, process::ExitStatus, rc::Rc, time::Duration};
 
 use alacritty_terminal::{
     event::Event,
@@ -70,15 +70,12 @@ pub struct TerminalView {
     pub(super) pointer: Pointer,
     /// The mouse mode, as the tap follows it.
     pub(super) mouse: MouseMode,
-    /// Keys go as Windows' records, as ConPTY asks.
-    #[cfg(windows)]
-    pub(super) win32: bool,
     /// herdr's client leads the session, so herdr opens its panes' links.
     pub(super) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
     pub(crate) agent: Option<Agent>,
-    /// Keys whose press this terminal saw, so their releases may go out; true where it went as Windows' record.
-    pub(super) held: HashMap<Held, bool>,
+    /// Keys whose press this terminal saw, so their releases may go out.
+    pub(super) held: HashSet<Held>,
     pub(super) finder: Option<Finder>,
     pub(super) size: (usize, usize),
     /// How many folders the program has reported.
@@ -105,7 +102,6 @@ pub struct TerminalView {
     _events: Task<()>,
     _blink: Task<()>,
     _herdr: Task<()>,
-    #[cfg(unix)]
     _agent: Task<()>,
     _focus: [Subscription; 3],
     _settings: Subscription,
@@ -142,11 +138,9 @@ impl TerminalView {
             caret: Bounds::default(),
             pointer: Pointer::default(),
             mouse: MouseMode::default(),
-            #[cfg(windows)]
-            win32: false,
             herdr: false,
             agent: None,
-            held: HashMap::new(),
+            held: HashSet::new(),
             finder: None,
             size,
             reports: 0,
@@ -164,7 +158,6 @@ impl TerminalView {
             _events: Self::pump(events, cx),
             _blink: Self::blink(cx),
             _herdr: super::herdr::follow(cx),
-            #[cfg(unix)]
             _agent: super::agent::follow(cx),
             _settings: cx.observe_global::<SettingsStore>(|view, cx| {
                 view.pty
@@ -278,8 +271,6 @@ impl TerminalView {
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
                 PtyEvent::Mouse(mode) => self.mouse = mode,
-                #[cfg(windows)]
-                PtyEvent::Win32(on) => self.win32 = on,
                 PtyEvent::Mark(Mark::Done(status)) => self.finished(status, cx),
                 // A new prompt ends what was working, waiting or idle; done and error stay.
                 PtyEvent::Mark(Mark::Prompt) => {

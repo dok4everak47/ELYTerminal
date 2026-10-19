@@ -21,7 +21,6 @@ fn folders_come_first_then_files_by_name_ignoring_case() {
     for name in ["c.txt", "B.txt", "a.txt"] {
         fs::write(root.join(name), "").expect("a file");
     }
-    #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
         symlink(root.join("Zeta"), root.join("link")).expect("a link to a folder");
@@ -161,7 +160,6 @@ fn names_with_newlines_label_on_one_line_and_keep_their_paths() {
     assert_eq!(files.folder(&root, "r".into(), false), expected);
 }
 
-#[cfg(unix)]
 #[test]
 fn names_that_show_alike_keep_their_own_keys_and_paths() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};

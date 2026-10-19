@@ -174,7 +174,6 @@ fn a_work_tree_reports_changes_under_the_folder() {
     assert_eq!(changes(&folder("git-outside")).expect("rev-parse"), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_named_with_a_newline_keeps_its_whole_prefix() {
     let root = repository("git-newline");
@@ -275,7 +274,6 @@ fn files_stage_and_unstage_by_their_literal_paths() {
     assert!(unstage(&root, &[]).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_name_with_a_newline_stages_whole() {
     let root = repository("git-stage-newline");
@@ -343,7 +341,6 @@ fn a_copy_keeps_no_source_to_unstage_or_diff() {
     assert_eq!(read(&root).staged, [source], "the source stays staged");
 }
 
-#[cfg(unix)]
 #[test]
 fn names_that_show_alike_stay_apart() {
     let root = repository("git-bytes");

@@ -7,7 +7,7 @@ pub mod pet;
 pub mod sessions;
 pub mod settings;
 pub mod term;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod testlog;
 #[cfg(all(test, target_os = "linux"))]
 mod testx11;

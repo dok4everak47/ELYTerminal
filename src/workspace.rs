@@ -446,7 +446,7 @@ impl Render for Workspace {
             shell = shell.column(terminal).column(
                 self.side_column(Side::Panel, cx)
                     .action(end)
-                    // Below the title bar, clear of Windows' caption buttons.
+                    // Below the title bar, clear of the window buttons.
                     .child(div().flex().justify_center().px_2().pt_2().child(switch))
                     .children(quiet.then(caption))
                     .child(body(tab == PanelTab::Git).child(self.git.clone().cached(fill())))

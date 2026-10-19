@@ -15,14 +15,8 @@ use super::{
     view::{TerminalEvent, TerminalView},
 };
 
-#[cfg(unix)]
 pub(in crate::term) mod unix;
-#[cfg(unix)]
 use unix::{Program, client, connect, home, leader, running};
-#[cfg(windows)]
-mod windows;
-#[cfg(windows)]
-use windows::{Program, client, connect, home, leader, running};
 
 /// How often the session's foreground program is checked.
 const CHECK: Duration = Duration::from_millis(500);

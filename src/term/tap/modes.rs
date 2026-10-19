@@ -12,7 +12,7 @@ enum Csi {
     Private,
 }
 
-/// The mouse modes as xterm holds them, read as vte reads; alacritty drops 9. On Windows, win32-input-mode too.
+/// The mouse modes as xterm holds them, read as vte reads; alacritty drops 9.
 #[derive(Default)]
 pub(crate) struct Modes {
     state: Csi,
@@ -22,9 +22,6 @@ pub(crate) struct Modes {
     /// Past a `:`, whose subparameters the parser's mode sets skip.
     sub: bool,
     pub(super) mode: MouseMode,
-    /// Keys go as Windows' records, as ConPTY asks; a full reset ends it, as in Windows Terminal.
-    #[cfg(windows)]
-    pub(super) win32: bool,
 }
 
 impl Modes {
@@ -51,10 +48,6 @@ impl Modes {
                 (Csi::Escape, b'[') => Csi::Bracket,
                 (Csi::Escape, b'c') => {
                     self.mode = MouseMode::default();
-                    #[cfg(windows)]
-                    {
-                        self.win32 = false;
-                    }
                     Csi::Ground
                 }
                 (Csi::Bracket, b'?') => {
@@ -83,10 +76,6 @@ impl Modes {
                 (Csi::Private, b'h' | b'l') => {
                     for &mode in &self.params {
                         self.mode.apply(mode, byte == b'h');
-                        #[cfg(windows)]
-                        if mode == crate::term::win32::MODE {
-                            self.win32 = byte == b'h';
-                        }
                     }
                     Csi::Ground
                 }

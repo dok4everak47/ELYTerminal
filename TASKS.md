@@ -151,3 +151,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 32. The agent a session runs
 
 - [x] T57 A session's row names the coding agent leading its foreground, which the owner asked for after Tellurion's sidebar: on macOS and Linux the session's foreground is read twice a second, as herdr's follower reads it, and the name comes from the leader's executable or from its first two arguments, since a wrapper script or the node running it stands where the tool's own name would — nix's `exec -a claude` sets `argv[0]` and npm's launcher puts the script in `argv[1]`. Windows, which has no foreground group, is dropped from scope.
+
+## 33. Windows is gone
+
+- [ ] T58 Windows is removed, which the owner asked for: only macOS has to work. The modules that existed for it are deleted, and the code its path threaded through `tap`, `pty`, `view`, `input`, `settings` and `git` is deleted with it; so are its three dependencies, the build dependency, the cargo config and CI's matrix entry. The Windows entries earlier in AGENTS.md stay as history, and Linux stays.

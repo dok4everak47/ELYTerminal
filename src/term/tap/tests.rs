@@ -279,15 +279,3 @@ fn a_title_s_body_holds_65536_bytes_and_another_s_4096() {
         "another stays at 4096"
     );
 }
-
-#[cfg(windows)]
-#[test]
-fn win32_input_mode_follows_conptys_ask_until_a_full_reset() {
-    let mut modes = Modes::default();
-    modes.feed(b"\x1b[c\x1b[?1004h\x1b[?9001h");
-    assert!(modes.win32);
-    modes.feed(b"\x1b[?9001l");
-    assert!(!modes.win32);
-    modes.feed(b"\x1b[?9001h\x1bc");
-    assert!(!modes.win32, "a full reset ends it");
-}

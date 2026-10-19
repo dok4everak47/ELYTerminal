@@ -6,8 +6,6 @@ mod macos;
 mod rig;
 #[cfg(test)]
 mod tests;
-#[cfg(windows)]
-mod windows;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -26,8 +24,6 @@ use gpui::{
 
 #[cfg(target_os = "macos")]
 use self::macos as platform;
-#[cfg(windows)]
-use self::windows as platform;
 #[cfg(target_os = "linux")]
 use self::x11 as platform;
 use self::{

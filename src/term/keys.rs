@@ -21,7 +21,7 @@ pub struct Key<'a> {
     pub ctrl: bool,
     /// Alt as a modifier, not as the key that composes characters.
     pub alt: bool,
-    /// Cmd, the Windows key or Super: kitty's super.
+    /// Cmd or Super: kitty's super.
     pub platform: bool,
     pub action: Action,
     /// The key's own character, where gpui named the one Shift made and dropped Shift.

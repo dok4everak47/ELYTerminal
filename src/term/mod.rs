@@ -21,11 +21,8 @@ pub mod shell;
 mod status;
 mod tap;
 mod titles;
-#[cfg(unix)]
 mod unix;
 mod view;
-#[cfg(windows)]
-mod win32;
 pub mod zoom;
 
 pub use agent::Agent;
