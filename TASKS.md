@@ -158,4 +158,4 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 
 ## 34. Answering a permission prompt
 
-- [ ] T59 A session blocked on a permission shows its prompt under its row, with Allow and Deny, which answer it without switching to the session: Enter for the selected "Yes", Escape for "No", sent only while the screen still shows that prompt, read as Tellurion reads Claude Code's and Codex's; else the button only shows the session. The card shows for OSC 7501's blocked permission or a herdr agent blocked with no kind; no other agent reports one yet.
+- [x] T59 A session blocked on a permission shows its prompt under its row, with Allow and Deny, which answer it without switching to the session: Enter for the selected "Yes", Escape for "No", sent only while the screen still shows that prompt, read as Tellurion reads Claude Code's and Codex's; else the button only shows the session. The card shows for OSC 7501's blocked permission or a herdr agent blocked with no kind; no other agent reports one yet.

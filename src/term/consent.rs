@@ -1,4 +1,4 @@
-use super::{Kind, Record, Records, State};
+use super::{Kind, Record, Records, State, status::HERDR};
 
 /// How many lines of the screen's foot a permission prompt is looked for in.
 pub const LINES: usize = 30;
@@ -31,10 +31,14 @@ impl Answer {
 
 /// The record a session is blocked on, if what it waits for may be a permission: OSC 7501 says so, and herdr names no kind, so its blocked agents count too, the screen deciding.
 pub fn blocked(records: &Records) -> Option<&Record> {
-    let (_, record) = records.shown()?;
-    let waits =
-        record.state == State::Blocked && matches!(record.kind, Some(Kind::Permission) | None);
-    waits.then_some(record)
+    let (id, record) = records.shown()?;
+    let waits = match record.kind {
+        Some(Kind::Permission) => true,
+        // herdr names no kind; nothing else may claim a permission it did not name.
+        None => id.starts_with(HERDR),
+        Some(_) => false,
+    };
+    (record.state == State::Blocked && waits).then_some(record)
 }
 
 /// The permission prompt in `text`, read as Tellurion reads it: narrow on purpose, so prose that merely holds the words is no prompt and no key goes astray.
@@ -63,7 +67,7 @@ fn option(line: &str) -> Option<(bool, bool)> {
     let rest = numbered(rest);
     let word = |wanted: &str| {
         rest.strip_prefix(wanted)
-            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()))
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
     };
     if word("Yes") {
         return Some((true, marked));
@@ -81,8 +85,11 @@ fn marked(line: &str) -> (&str, bool) {
 /// The line's option number, if it has one: `2. Yes` loses its `2. `.
 fn numbered(rest: &str) -> &str {
     match rest.split_once('.') {
+        // Tellurion's `[1-9]\.\s+`: no zero, and a space after the dot.
         Some((number, after))
-            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) =>
+            if number.starts_with(|c: char| ('1'..='9').contains(&c))
+                && number.chars().all(|c| c.is_ascii_digit())
+                && after.starts_with(' ') =>
         {
             after.trim_start()
         }
@@ -159,5 +166,49 @@ mod tests {
         assert_eq!(offered(" ❯ 1. No\n   2. Yes\n Esc to cancel\n"), None);
         // A numbered "No" needs "Esc to cancel" beside it.
         assert_eq!(offered("│ 2. No\n│ Try another folder\n"), None);
+    }
+
+    fn record(state: State, kind: Option<Kind>) -> Record {
+        Record {
+            state,
+            kind,
+            progress: None,
+            app: None,
+            title: None,
+            msg: None,
+        }
+    }
+
+    #[test]
+    fn only_a_named_permission_or_a_herdr_agent_waits_on_one() {
+        let mut mine = Records::default();
+        mine.report(
+            String::new(),
+            record(State::Blocked, Some(Kind::Permission)),
+        );
+        assert!(blocked(&mine).is_some(), "a program's own permission");
+        let mut herdr = Records::default();
+        herdr.report("herdr:p1".into(), record(State::Blocked, None));
+        assert!(blocked(&herdr).is_some(), "herdr names no kind");
+        let mut other = Records::default();
+        other.report("build".into(), record(State::Blocked, None));
+        assert!(blocked(&other).is_none(), "a block no one named");
+        let mut question = Records::default();
+        question.report(String::new(), record(State::Blocked, Some(Kind::Question)));
+        assert!(blocked(&question).is_none(), "a question is no permission");
+    }
+
+    #[test]
+    fn a_reproduction_of_a_prompt_reads_as_one() {
+        // Tellurion's heuristic, kept: text that reproduces the dialog word for word reads as one. Only a producer can close this, since a screen cannot tell it from the real thing.
+        let echoed =
+            "> Yes, I agree\nThe prompt reads:\nNo, and tell Claude what to do differently\n";
+        assert_eq!(
+            offered(echoed),
+            Some(Offered {
+                allow: true,
+                deny: true
+            })
+        );
     }
 }

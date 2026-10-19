@@ -112,7 +112,13 @@ fn grid_text_from<T>(term: &Term<T>, first: Line) -> (String, Vec<(usize, Line)>
 /// The text of the grid's last `lines` rows, oldest first, as a find reads them.
 pub(super) fn tail<T>(term: &Term<T>, lines: usize) -> String {
     let last = term.bottommost_line().0;
-    let first = Line((last - lines as i32 + 1).max(term.topmost_line().0));
+    // The screen's own rows: history above it is no prompt's home.
+    let shown = last - term.screen_lines() as i32 + 1;
+    let first = Line(
+        (last - lines as i32 + 1)
+            .max(shown)
+            .max(term.topmost_line().0),
+    );
     grid_text_from(term, first).0
 }
 
