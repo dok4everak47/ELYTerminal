@@ -46,6 +46,8 @@ impl Workspace {
                 session.waiting = true;
             }
             TerminalEvent::Shows(_) => {}
+            // Its row reads the agent off the terminal itself; the notify below draws it.
+            TerminalEvent::Agent(_) => {}
             TerminalEvent::Exited(status) => {
                 let pid = session.terminal.read(cx).pid();
                 log::info!("app: session {pid}'s program ended, {status}");

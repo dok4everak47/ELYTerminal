@@ -13,7 +13,7 @@ use gpui::{AnyElement, App, Entity, SharedString, Subscription, Task, div, prelu
 
 use crate::{
     git,
-    term::{Kind, Record, Records, State, TerminalView},
+    term::{Agent, Kind, Record, Records, State, TerminalView},
     workspace::{TITLE, Workspace},
 };
 
@@ -96,12 +96,15 @@ pub fn after_close(active: usize, closed: usize, left: usize) -> usize {
     }
 }
 
-/// A session's folder in git as its row shows it: the branch, then the lines it changed.
-pub fn git_line(summary: &git::Summary) -> String {
-    match (summary.added, summary.removed) {
+/// What a row shows below the folder: the agent it runs, its branch, the lines it changed.
+pub fn facts(agent: Option<Agent>, summary: Option<&git::Summary>) -> Option<String> {
+    let git = summary.map(|summary| match (summary.added, summary.removed) {
         (0, 0) => summary.branch.clone(),
         (added, removed) => format!("{} · +{added} -{removed}", summary.branch),
-    }
+    });
+    let named = agent.map(|agent| agent.name().to_string());
+    let facts: Vec<String> = named.into_iter().chain(git).collect();
+    (!facts.is_empty()).then(|| facts.join(" · "))
 }
 
 /// Session `index`'s row: its title and folder, the branch its folder sits on below them, the mark of its status, a bell while one rang unseen, a button that closes it.
@@ -137,8 +140,8 @@ pub fn row(
                     close.update(cx, |this, cx| this.close(index, window, cx))
                 }),
         );
-    if let Some(summary) = &session.summary {
-        item = item.detail(git_line(summary));
+    if let Some(facts) = facts(terminal.agent, session.summary.as_ref()) {
+        item = item.detail(facts);
     }
     let mark = mark(session, now, cx);
     let bell = session
@@ -446,17 +449,27 @@ mod tests {
         assert_eq!(lines[LISTED].to_string(), "3 more");
     }
 
+    /// Names are the short ones the row has room for, so the line keeps its branch and counts.
     #[test]
-    fn a_git_line_names_the_branch_and_its_lines() {
-        let line = |added, removed| {
-            git_line(&git::Summary {
-                branch: "main".into(),
-                added,
-                removed,
-            })
+    fn facts_name_the_agent_the_branch_and_the_lines() {
+        let summary = |added, removed| git::Summary {
+            branch: "main".into(),
+            added,
+            removed,
         };
-        assert_eq!(line(0, 0), "main");
-        assert_eq!(line(2, 1), "main · +2 -1");
-        assert_eq!(line(0, 3), "main · +0 -3");
+        assert_eq!(facts(None, None), None);
+        assert_eq!(facts(Some(Agent::Claude), None).as_deref(), Some("Claude"));
+        assert_eq!(
+            facts(None, Some(&summary(2, 1))).as_deref(),
+            Some("main · +2 -1")
+        );
+        assert_eq!(
+            facts(Some(Agent::Codex), Some(&summary(0, 0))).as_deref(),
+            Some("Codex · main")
+        );
+        assert_eq!(
+            facts(Some(Agent::Claude), Some(&summary(0, 3))).as_deref(),
+            Some("Claude · main · +0 -3")
+        );
     }
 }

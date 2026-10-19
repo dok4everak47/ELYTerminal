@@ -18,6 +18,7 @@ use gpui::{
 };
 
 use super::{
+    agent::Agent,
     find::Finder,
     frame::frame,
     ink::Ink,
@@ -53,6 +54,8 @@ pub enum TerminalEvent {
     Bell,
     /// The state its row shows changed, to this one.
     Shows(Option<State>),
+    /// The coding agent leading its foreground changed, to this one.
+    Agent(Option<Agent>),
     Exited(ExitStatus),
 }
 
@@ -72,6 +75,8 @@ pub struct TerminalView {
     pub(super) win32: bool,
     /// herdr's client leads the session, so herdr opens its panes' links.
     pub(super) herdr: bool,
+    /// The coding agent leading the session's foreground; none while its program names none.
+    pub(crate) agent: Option<Agent>,
     /// Keys whose press this terminal saw, so their releases may go out; true where it went as Windows' record.
     pub(super) held: HashMap<Held, bool>,
     pub(super) finder: Option<Finder>,
@@ -100,6 +105,8 @@ pub struct TerminalView {
     _events: Task<()>,
     _blink: Task<()>,
     _herdr: Task<()>,
+    #[cfg(unix)]
+    _agent: Task<()>,
     _focus: [Subscription; 3],
     _settings: Subscription,
     _zoom: Subscription,
@@ -138,6 +145,7 @@ impl TerminalView {
             #[cfg(windows)]
             win32: false,
             herdr: false,
+            agent: None,
             held: HashMap::new(),
             finder: None,
             size,
@@ -156,6 +164,8 @@ impl TerminalView {
             _events: Self::pump(events, cx),
             _blink: Self::blink(cx),
             _herdr: super::herdr::follow(cx),
+            #[cfg(unix)]
+            _agent: super::agent::follow(cx),
             _settings: cx.observe_global::<SettingsStore>(|view, cx| {
                 view.pty
                     .term

@@ -11,20 +11,20 @@ use anyhow::Context as _;
 use super::{Invocation, WAIT, follows};
 use crate::term::Pty;
 
-pub(super) type Pid = i32;
+pub(in crate::term) type Pid = i32;
 
 /// The foreground's group and its leader's executable: an exec keeps the group and swaps the program.
-pub(super) type Program = (Pid, Option<PathBuf>);
+pub(in crate::term) type Program = (Pid, Option<PathBuf>);
 
 /// herdr's executable.
 const HERDR: &str = "herdr";
 
-/// The process group leading the session's foreground.
-pub(super) fn leader(pty: &Pty) -> io::Result<Pid> {
+/// The process group leading the session's foreground, which herdr and the agent both read.
+pub(in crate::term) fn leader(pty: &Pty) -> io::Result<Pid> {
     pty.foreground()
 }
 
-pub(super) fn running(group: Pid) -> io::Result<Program> {
+pub(in crate::term) fn running(group: Pid) -> io::Result<Program> {
     Ok((group, path(group).ok()))
 }
 
@@ -84,7 +84,7 @@ pub(super) fn installed(path: PathBuf) -> PathBuf {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn launch(pid: Pid) -> io::Result<Invocation> {
+pub(in crate::term) fn launch(pid: Pid) -> io::Result<Invocation> {
     let read = |name: &str| std::fs::read(format!("/proc/{pid}/{name}"));
     let (args, env) = (read("cmdline")?, read("environ")?);
     let args = strings(&args).map(lossy).collect();
@@ -120,7 +120,7 @@ pub(super) fn path(pid: Pid) -> io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn launch(pid: Pid) -> io::Result<Invocation> {
+pub(in crate::term) fn launch(pid: Pid) -> io::Result<Invocation> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut ask = |buffer: &mut Vec<u8>| {
         let mut size = buffer.len();

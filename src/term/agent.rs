@@ -1,0 +1,176 @@
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui::{Context, Task};
+
+#[cfg(unix)]
+use super::herdr::unix::{launch, leader, running};
+use super::view::{TerminalEvent, TerminalView};
+
+/// How often the session's foreground program is checked.
+#[cfg(unix)]
+const CHECK: Duration = Duration::from_millis(500);
+
+/// A coding agent a session may run, as the program leading its foreground names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Gemini,
+    OpenCode,
+    Amp,
+    Copilot,
+    Cursor,
+    Droid,
+    Goose,
+    Aider,
+    Crush,
+    Qwen,
+    Kimi,
+    Mistral,
+    Kiro,
+    Antigravity,
+}
+
+impl Agent {
+    /// How a row names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+            Self::Gemini => "Gemini",
+            Self::OpenCode => "OpenCode",
+            Self::Amp => "Amp",
+            Self::Copilot => "Copilot",
+            Self::Cursor => "Cursor",
+            Self::Droid => "Droid",
+            Self::Goose => "Goose",
+            Self::Aider => "Aider",
+            Self::Crush => "Crush",
+            Self::Qwen => "Qwen",
+            Self::Kimi => "Kimi",
+            Self::Mistral => "Mistral",
+            Self::Kiro => "Kiro",
+            Self::Antigravity => "Antigravity",
+        }
+    }
+}
+
+/// The program name that means each agent.
+const NAMES: &[(&str, Agent)] = &[
+    ("claude", Agent::Claude),
+    ("codex", Agent::Codex),
+    ("gemini", Agent::Gemini),
+    ("opencode", Agent::OpenCode),
+    ("amp", Agent::Amp),
+    ("copilot", Agent::Copilot),
+    ("cursor-agent", Agent::Cursor),
+    ("droid", Agent::Droid),
+    ("goose", Agent::Goose),
+    ("aider", Agent::Aider),
+    ("crush", Agent::Crush),
+    ("qwen", Agent::Qwen),
+    ("kimi", Agent::Kimi),
+    ("mistral", Agent::Mistral),
+    ("kiro", Agent::Kiro),
+    ("antigravity", Agent::Antigravity),
+];
+
+/// A path's file name, without its folders or a Windows extension.
+fn file_name(path: &str) -> &str {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.strip_suffix(".exe").unwrap_or(file)
+}
+
+/// The agent `exe` and `args` name, if either does: a wrapper script or the node running it stands where the tool's own name would, so the first two arguments are read too.
+pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
+    let named = |path: &str| {
+        let file = file_name(path);
+        NAMES
+            .iter()
+            .find(|(name, _)| file.eq_ignore_ascii_case(name))
+            .map(|(_, agent)| *agent)
+    };
+    exe.and_then(|exe| named(&exe.to_string_lossy()))
+        .or_else(|| args.first().and_then(|arg| named(arg)))
+        .or_else(|| args.get(1).and_then(|arg| named(arg)))
+}
+
+/// Follows the agent leading the session's foreground, and tells the view of each change.
+#[cfg(unix)]
+pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
+    cx.spawn(async move |view, cx| {
+        let mut seen: Option<Option<(i32, Option<PathBuf>)>> = None;
+        let mut agent: Option<Agent> = None;
+        let mut unread = false;
+        loop {
+            cx.background_executor().timer(CHECK).await;
+            let Ok((pid, lead)) = view.update(cx, |view, _| (view.pty.pid, leader(&view.pty)))
+            else {
+                break;
+            };
+            let program = match lead {
+                Ok(lead) => {
+                    unread = false;
+                    cx.background_executor()
+                        .spawn(async move { running(lead) })
+                        .await
+                        .ok()
+                }
+                Err(error) => {
+                    if !unread {
+                        log::debug!("terminal {pid}: its foreground does not read: {error}");
+                        unread = true;
+                    }
+                    None
+                }
+            };
+            if seen.as_ref() == Some(&program) {
+                continue;
+            }
+            seen = Some(program.clone());
+            let found = match program {
+                Some((group, exe)) => {
+                    cx.background_executor()
+                        .spawn(async move {
+                            // Arguments that do not read leave the executable's own name to answer.
+                            let args = match launch(group) {
+                                Ok((args, _)) => args,
+                                Err(error) => {
+                                    log::debug!(
+                                        "terminal {pid}: its arguments do not read: {error}"
+                                    );
+                                    Vec::new()
+                                }
+                            };
+                            of(exe.as_deref(), &args)
+                        })
+                        .await
+                }
+                None => None,
+            };
+            if found == agent {
+                continue;
+            }
+            agent = found;
+            match found {
+                Some(agent) => log::info!("terminal {pid}: {} runs here", agent.name()),
+                None => log::debug!("terminal {pid}: its foreground is no agent"),
+            }
+            if view
+                .update(cx, |view, cx| {
+                    view.agent = found;
+                    cx.emit(TerminalEvent::Agent(found));
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

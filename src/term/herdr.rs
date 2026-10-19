@@ -16,7 +16,7 @@ use super::{
 };
 
 #[cfg(unix)]
-mod unix;
+pub(in crate::term) mod unix;
 #[cfg(unix)]
 use unix::{Program, client, connect, home, leader, running};
 #[cfg(windows)]

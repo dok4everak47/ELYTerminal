@@ -147,3 +147,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 31. bash without a line editor
 
 - [x] T56 A bash built without readline leaves the prompt's `\[` and `\]` guards off and is told so once at start, which the owner found as `\[\]bash-5.3$ \[\]` in place of a prompt: such a bash prints those markers as themselves where a bash with readline eats them, so the OSC 133 marks go in bare, which the terminal reads the same. nix's bash is one, and `nix develop` puts it first on PATH and names it in `SHELL`.
+
+## 32. The agent a session runs
+
+- [ ] T57 A session's row names the coding agent leading its foreground, which the owner asked for after Tellurion's sidebar: on macOS and Linux the session's foreground is read twice a second, as herdr's follower reads it, and the name comes from the leader's executable or from its first two arguments, since a wrapper script or the node running it stands where the tool's own name would — nix's `exec -a claude` sets `argv[0]` and npm's launcher puts the script in `argv[1]`. Windows, which has no foreground group, is dropped from scope.
