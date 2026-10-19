@@ -18,6 +18,7 @@ use crate::{
 };
 
 pub mod orb;
+mod pending;
 
 use orb::Look;
 
@@ -116,7 +117,7 @@ pub fn row(
     home: Option<&Path>,
     now: Instant,
     cx: &App,
-) -> ListItem {
+) -> AnyElement {
     let terminal = session.terminal.read(cx);
     let pid = terminal.pid() as usize;
     let title = if session.title.is_empty() {
@@ -147,17 +148,23 @@ pub fn row(
     let bell = session
         .bell
         .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    if mark.is_none() && bell.is_none() {
-        return item;
+    if mark.is_some() || bell.is_some() {
+        item = item.leading(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .children(mark)
+                .children(bell),
+        );
     }
-    item.leading(
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .children(mark)
-            .children(bell),
-    )
+    let pending = pending::prompt(workspace, index, &session.terminal, cx);
+    div()
+        .flex()
+        .flex_col()
+        .child(item)
+        .children(pending)
+        .into_any_element()
 }
 
 /// What a mark shows: the most pressing record's state, else a failed last command.

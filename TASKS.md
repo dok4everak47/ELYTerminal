@@ -155,3 +155,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 33. Windows is gone
 
 - [x] T58 Windows is removed, which the owner asked for: only macOS has to work. The modules that existed for it are deleted, and the code its path threaded through `tap`, `pty`, `view`, `input`, `settings` and `git` is deleted with it; so are its three dependencies, the build dependency, the cargo config and CI's matrix entry. The Windows entries earlier in AGENTS.md stay as history, and Linux stays.
+
+## 34. Answering a permission prompt
+
+- [ ] T59 A session blocked on a permission shows its prompt under its row, with Allow and Deny, which answer it without switching to the session: Enter for the selected "Yes", Escape for "No", sent only while the screen still shows that prompt, read as Tellurion reads Claude Code's and Codex's; else the button only shows the session. The card shows for OSC 7501's blocked permission or a herdr agent blocked with no kind; no other agent reports one yet.

@@ -32,6 +32,8 @@ use super::{
     status::{Records, State},
     zoom,
 };
+mod consent;
+
 use crate::{
     settings::{Settings, SettingsStore},
     themes,

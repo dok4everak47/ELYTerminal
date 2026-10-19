@@ -76,8 +76,13 @@ fn shown(cell: &Cell) -> impl Iterator<Item = char> + '_ {
 
 /// The grid's shown text, oldest row first, lines ended by newlines; and each row's first byte.
 fn grid_text<T>(term: &Term<T>) -> (String, Vec<(usize, Line)>) {
+    grid_text_from(term, term.topmost_line())
+}
+
+/// The grid's text from `first` to its last row.
+fn grid_text_from<T>(term: &Term<T>, first: Line) -> (String, Vec<(usize, Line)>) {
     let (mut text, mut rows) = (String::new(), Vec::new());
-    for line in term.topmost_line().0..=term.bottommost_line().0 {
+    for line in first.0..=term.bottommost_line().0 {
         let row = &term.grid()[Line(line)];
         let cells = (0..term.columns()).map(|column| &row[Column(column)]);
         let wraps = row[term.last_column()].flags.contains(Flags::WRAPLINE);
@@ -102,6 +107,13 @@ fn grid_text<T>(term: &Term<T>) -> (String, Vec<(usize, Line)>) {
         }
     }
     (text, rows)
+}
+
+/// The text of the grid's last `lines` rows, oldest first, as a find reads them.
+pub(super) fn tail<T>(term: &Term<T>, lines: usize) -> String {
+    let last = term.bottommost_line().0;
+    let first = Line((last - lines as i32 + 1).max(term.topmost_line().0));
+    grid_text_from(term, first).0
 }
 
 /// Walks the grid's cells in text order, so rising byte offsets map to cells in one pass.

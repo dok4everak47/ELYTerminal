@@ -1,0 +1,163 @@
+use super::{Kind, Record, Records, State};
+
+/// How many lines of the screen's foot a permission prompt is looked for in.
+pub const LINES: usize = 30;
+
+/// What a permission prompt on screen offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offered {
+    /// The first option is "Yes" and the marker is on it, so Enter allows.
+    pub allow: bool,
+    /// A "No" option is shown, so Escape denies.
+    pub deny: bool,
+}
+
+/// The bytes that answer it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Allow,
+    Deny,
+}
+
+impl Answer {
+    /// What the program reads: Enter for the selected "Yes", Escape for "No".
+    pub fn bytes(self) -> &'static [u8] {
+        match self {
+            Self::Allow => b"\r",
+            Self::Deny => b"\x1b",
+        }
+    }
+}
+
+/// The record a session is blocked on, if what it waits for may be a permission: OSC 7501 says so, and herdr names no kind, so its blocked agents count too, the screen deciding.
+pub fn blocked(records: &Records) -> Option<&Record> {
+    let (_, record) = records.shown()?;
+    let waits =
+        record.state == State::Blocked && matches!(record.kind, Some(Kind::Permission) | None);
+    waits.then_some(record)
+}
+
+/// The permission prompt in `text`, read as Tellurion reads it: narrow on purpose, so prose that merely holds the words is no prompt and no key goes astray.
+pub fn offered(text: &str) -> Option<Offered> {
+    let lines: Vec<&str> = text.lines().rev().take(LINES).collect();
+    let says_no = lines.iter().any(|line| {
+        line.contains("No, and tell Claude what to do differently")
+            || line.contains("No, and tell Codex what to do differently")
+    });
+    let cancelled = lines.iter().any(|line| line.contains("Esc to cancel"));
+    let numbered_no = lines.iter().any(|line| numbered_no(line));
+    if !(says_no || (numbered_no && cancelled)) {
+        return None;
+    }
+    // The topmost option decides: only a "Yes" there leaves Enter meaning "allow".
+    let (yes, marked) = lines.iter().rev().find_map(|line| option(line))?;
+    yes.then_some(Offered {
+        allow: marked,
+        deny: true,
+    })
+}
+
+/// An option line: whether it is a "Yes", and whether the marker is on it.
+fn option(line: &str) -> Option<(bool, bool)> {
+    let (rest, marked) = marked(line);
+    let rest = numbered(rest);
+    let word = |wanted: &str| {
+        rest.strip_prefix(wanted)
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()))
+    };
+    if word("Yes") {
+        return Some((true, marked));
+    }
+    word("No").then_some((false, marked))
+}
+
+/// The line after its box and marker: what is left, and whether a marker was there.
+fn marked(line: &str) -> (&str, bool) {
+    let boxed = line.trim_start_matches(['│', '|']).trim_start();
+    let rest = boxed.trim_start_matches(['❯', '›', '>', '▶']);
+    (rest.trim_start(), rest.len() != boxed.len())
+}
+
+/// The line's option number, if it has one: `2. Yes` loses its `2. `.
+fn numbered(rest: &str) -> &str {
+    match rest.split_once('.') {
+        Some((number, after))
+            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            after.trim_start()
+        }
+        _ => rest,
+    }
+}
+
+/// The line is a numbered "No" and nothing else, as both agents end their options.
+fn numbered_no(line: &str) -> bool {
+    let (rest, _) = marked(line);
+    let numbered = numbered(rest);
+    numbered.len() != rest.len() && numbered.trim() == "No"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_is_read_from_the_screens_foot() {
+        let claude = " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   \
+                      3. No, and tell Claude what to do differently (esc)\n";
+        assert_eq!(
+            offered(claude),
+            Some(Offered {
+                allow: true,
+                deny: true
+            })
+        );
+        let boxed = "│ ❯ 1. Yes\n│   2. No\n│ Esc to cancel\n";
+        assert_eq!(
+            offered(boxed),
+            Some(Offered {
+                allow: true,
+                deny: true
+            })
+        );
+        // `>` marks the selection too.
+        let codex = "› Yes, proceed\n  No, and tell Codex what to do differently\n";
+        assert_eq!(
+            offered(codex),
+            Some(Offered {
+                allow: true,
+                deny: true
+            })
+        );
+        let pointed = "> 1. Yes\n  2. No, and tell Claude what to do differently (esc)\n";
+        assert_eq!(
+            offered(pointed),
+            Some(Offered {
+                allow: true,
+                deny: true
+            })
+        );
+    }
+
+    #[test]
+    fn ordinary_output_is_no_prompt() {
+        assert_eq!(offered(""), None);
+        assert_eq!(offered("$ ls\nREADME.md\nsrc\n"), None);
+        assert_eq!(offered("Do you want to proceed?\n❯ 1. Yes\n"), None);
+        // The words alone, in prose, are no prompt.
+        assert_eq!(
+            offered("- Yes, the build passes\n- No\nRun the suite; Esc to cancel a run.\n"),
+            None
+        );
+        assert_eq!(
+            offered(
+                "❯ Yes, that is the plan the user typed earlier\nNo, and tell the user what to do differently\n"
+            ),
+            None
+        );
+        // The marker on "No" leaves Enter meaning nothing here.
+        assert_eq!(offered(" ❯ 1. No\n   2. Yes\n Esc to cancel\n"), None);
+        // A numbered "No" needs "Esc to cancel" beside it.
+        assert_eq!(offered("│ 2. No\n│ Try another folder\n"), None);
+    }
+}
