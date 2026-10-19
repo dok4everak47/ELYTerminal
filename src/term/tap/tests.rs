@@ -160,6 +160,15 @@ fn a_local_uri_gives_its_decoded_folder() {
         folder("file:///%E4%B8%AD".as_bytes()),
         Some(PathBuf::from("/中"))
     );
+    // kitty's own integration names the same folder under its scheme.
+    let host = gethostname::gethostname().into_string().expect("host");
+    let kitty = format!("kitty-shell-cwd://{host}/w");
+    assert_eq!(folder(kitty.as_bytes()), Some(PathBuf::from("/w")));
+    assert_eq!(
+        folder(b"kitty-shell-cwd://elsewhere.invalid/tmp"),
+        None,
+        "another host's folder is none"
+    );
 }
 
 #[test]

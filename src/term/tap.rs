@@ -337,11 +337,14 @@ impl Osc {
 /// The most values, subparameters too, one sequence holds before vte drops it.
 const PARAMS: usize = 32;
 
-/// The local folder an OSC 7 `file://host/path` names; another host's folder is none.
+/// The local folder an OSC 7 names, under `file://` or kitty's `kitty-shell-cwd://`; another host's folder is none.
 pub(crate) fn folder(body: &[u8]) -> Option<PathBuf> {
-    let Some(rest) = body.strip_prefix(b"file://") else {
+    let rest = body
+        .strip_prefix(b"file://")
+        .or_else(|| body.strip_prefix(b"kitty-shell-cwd://"));
+    let Some(rest) = rest else {
         log::warn!(
-            "pty: OSC 7 without file:// ({})",
+            "pty: OSC 7 without file:// or kitty-shell-cwd:// ({})",
             String::from_utf8_lossy(body)
         );
         return None;

@@ -159,3 +159,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 34. Answering a permission prompt
 
 - [x] T59 A session blocked on a permission shows its prompt under its row, with Allow and Deny, which answer it without switching to the session: Enter for the selected "Yes", Escape for "No", sent only while the screen still shows that prompt, read as Tellurion reads Claude Code's and Codex's; else the button only shows the session. The card shows for OSC 7501's blocked permission or a herdr agent blocked with no kind; no other agent reports one yet.
+
+## 35. OSC 7 from kitty's integration
+
+- [ ] T60 A session's folder is read from OSC 7's `kitty-shell-cwd://` as well as `file://`, which the owner found as a sidebar with no git: their zsh loads kitty's shell integration, which names the folder under that scheme, so the row and both panels stayed on the folder the session started in. The login shell being a dispatcher, nix's `swsh`, is why the app's own integration is not injected there; that is recorded, not changed.
