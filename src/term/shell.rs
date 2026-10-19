@@ -10,10 +10,14 @@ use gpui::{App, Global};
 use super::pty::Launch;
 
 /// Each script, by its path under the integration folder.
-const SCRIPTS: [(&str, &str); 4] = [
+const SCRIPTS: [(&str, &str); 5] = [
     (
         "zsh/.zshenv",
         include_str!("../../assets/shell-integration/zsh/.zshenv"),
+    ),
+    (
+        "zsh/hooks.zsh",
+        include_str!("../../assets/shell-integration/zsh/hooks.zsh"),
     ),
     (
         "bash/elyterminal.bash",
@@ -91,6 +95,10 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
         reports: true,
     };
     let script = |name: &str| dir.join(name).display().to_string();
+    // The zsh hooks are reachable on their own, for a config whose system /etc/zshenv takes ZDOTDIR back.
+    launch
+        .env
+        .push(("ELY_ZSH_INTEGRATION".into(), script("zsh")));
     match name.as_str() {
         "zsh" => {
             if let Ok(zdotdir) = env::var("ZDOTDIR") {

@@ -163,3 +163,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 35. OSC 7 from kitty's integration
 
 - [ ] T60 A session's folder is read from OSC 7's `kitty-shell-cwd://` as well as `file://`, which the owner found as a sidebar with no git: their zsh loads kitty's shell integration, which names the folder under that scheme, so the row and both panels stayed on the folder the session started in. The login shell being a dispatcher, nix's `swsh`, is why the app's own integration is not injected there; that is recorded, not changed.
+
+## 36. zsh integration behind a system ZDOTDIR
+
+- [ ] T61 A zsh session's hooks load from `zsh/hooks.zsh`, which `.zshenv` sources and a config may source too, and the app exports `ELY_ZSH_INTEGRATION` naming it, which the owner needed because nix-darwin's `/etc/zshenv` exports `ZDOTDIR` before `$ZDOTDIR/.zshenv` is read: the app's own file never ran, so that zsh session reported no folder, title or prompt marks.
