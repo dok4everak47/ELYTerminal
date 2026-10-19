@@ -143,3 +143,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 30. The sessions column
 
 - [ ] T55 A session's row shows its folder's Git branch and the lines its changes add and drop, which the owner asked for after Tellurion's sidebar: the branch and the counts read off the main thread when a session opens and whenever its shell reports a folder, so at each prompt; a folder that is no work tree shows neither. A `flake.nix` puts the toolchain `rust-toolchain.toml` pins into a nix devShell, since this machine keeps cargo per project.
+
+## 31. bash without a line editor
+
+- [ ] T56 A bash built without readline leaves the prompt's `\[` and `\]` guards off and is told so once at start, which the owner found as `\[\]bash-5.3$ \[\]` in place of a prompt: such a bash prints those markers as themselves where a bash with readline eats them, so the OSC 133 marks go in bare, which the terminal reads the same. nix's bash is one, and `nix develop` puts it first on PATH and names it in `SHELL`.

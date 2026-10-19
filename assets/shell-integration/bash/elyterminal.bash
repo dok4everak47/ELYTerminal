@@ -37,14 +37,20 @@ _ely_prompt() {
   builtin printf '\e]7;file://%s\a\e]2;%s\a' "$url" "${title//[[:cntrl:]]/}"
   builtin return $ret
 }
+# A bash built without readline prints the prompt's \[ and \] markers as themselves.
+_ely_open='\[' _ely_close='\]'
+if [[ $- == *i* ]] && ! builtin bind -l >/dev/null 2>&1; then
+  _ely_open= _ely_close=
+  builtin printf 'ELYTerminal: this bash has no line editor, so the prompt is marked without \[ and \]\n' >&2
+fi
 # Last, after anything that sets PS1 or PS0.
 _ely_mark() {
   if [[ $PS1 != *'\e]133;A'* ]]; then
     if [ -z "$_ely_ps0" ] && builtin shopt -q promptvars; then
       # bash 3.2 has no PS0; \#, the command number, moves once a command ran.
-      PS1='\[${_ely_d[_ely_n && \# != _ely_n]-}${_ely_note[_ely_n = \#]-}\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
+      PS1="${_ely_open}\${_ely_d[_ely_n && \# != _ely_n]-}\${_ely_note[_ely_n = \#]-}\e]133;A\a${_ely_close}${PS1}${_ely_open}\e]133;B\a${_ely_close}"
     else
-      PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]'
+      PS1="${_ely_open}\e]133;A\a${_ely_close}${PS1}${_ely_open}\e]133;B\a${_ely_close}"
     fi
   fi
   if [ -n "$_ely_ps0" ] && builtin shopt -q promptvars && [[ ${PS0-} != *"$_ely_ps0"* ]]; then
