@@ -234,27 +234,31 @@ fn merged(mut root: Value, exe: &Path, agent: Agent, add: bool) -> anyhow::Resul
     let hooks = hooks
         .as_object_mut()
         .context("agents: their \"hooks\" is no JSON object")?;
-    for event in agent.events() {
-        {
+    // Ours goes out of every event, including ones another release wrote.
+    for (event, list) in hooks.iter_mut() {
+        let list = list
+            .as_array_mut()
+            .with_context(|| format!("agents: their {event} is no list"))?;
+        for group in list.iter_mut() {
+            strip(group, agent.name());
+        }
+        list.retain(|group| {
+            !group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+        });
+    }
+    if add {
+        for event in agent.events() {
+            let command = command(exe, agent.name(), event)?;
             let list = hooks.entry(*event).or_insert_with(|| json!([]));
             let list = list
                 .as_array_mut()
                 .with_context(|| format!("agents: their {event} is no list"))?;
-            for group in list.iter_mut() {
-                strip(group, agent.name());
-            }
-            list.retain(|group| {
-                !group
-                    .get("hooks")
-                    .and_then(Value::as_array)
-                    .is_some_and(Vec::is_empty)
-            });
-            if add {
-                let command = command(exe, agent.name(), event);
-                list.push(json!({
-                    "hooks": [{"type": "command", "command": command, "timeout": 5}]
-                }));
-            }
+            list.push(json!({
+                "hooks": [{"type": "command", "command": command, "timeout": 5}]
+            }));
         }
     }
     hooks.retain(|_, list| !list.as_array().is_some_and(Vec::is_empty));
@@ -282,32 +286,40 @@ fn names(hook: &Value, agent: &str) -> bool {
 }
 
 /// The command that reports one `event` of `agent`.
-fn command(exe: &Path, agent: &str, event: &str) -> String {
-    format!("{} hook {agent} {event}", quoted(exe))
+fn command(exe: &Path, agent: &str, event: &str) -> anyhow::Result<String> {
+    Ok(format!("{} hook {agent} {event}", quoted(exe)?))
 }
 
-/// `exe` as one shell word, quoted when the shell would split it.
-fn quoted(exe: &Path) -> String {
-    let path = exe.to_string_lossy();
-    if path
+/// `exe` as one shell word: bare when a shell reads it whole, single-quoted otherwise.
+fn quoted(exe: &Path) -> anyhow::Result<String> {
+    let path = exe
+        .to_str()
+        .context("agents: the program's path is not UTF-8")?;
+    let plain = path
         .chars()
-        .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '$' | '`'))
-    {
-        format!("'{}'", path.replace('\'', r"'\''"))
+        .all(|c| c.is_ascii_alphanumeric() || "/._+-".contains(c));
+    Ok(if plain {
+        path.to_owned()
     } else {
-        path.into_owned()
-    }
+        format!("'{}'", path.replace('\'', r"'\''"))
+    })
 }
 
-/// A shell command's words, its quotes taken off.
+/// A shell command's words, its quotes and backslashes read as a shell reads them.
 fn words(command: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;
-    for c in command.chars() {
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(open), c) if c == open => quote = None,
             (Some(_), c) => word.push(c),
+            (None, '\\') => {
+                if let Some(c) = chars.next() {
+                    word.push(c);
+                }
+            }
             (None, c @ ('\'' | '"')) => quote = Some(c),
             (None, c) if c.is_whitespace() => {
                 if !word.is_empty() {
@@ -335,6 +347,7 @@ fn read(file: &Path) -> anyhow::Result<Value> {
 
 /// Writes `root` to `file` whole, so a reader sees the old file or the new.
 fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
+    let file = target(file)?;
     let name = file
         .file_name()
         .context("agents: the settings file has no name")?;
@@ -342,9 +355,18 @@ fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
     let text = serde_json::to_string_pretty(root)?;
     fs::write(&temp, text + "\n")
         .with_context(|| format!("agents: cannot write {}", temp.display()))?;
-    if let Ok(metadata) = fs::metadata(file) {
+    if let Ok(metadata) = fs::metadata(&file) {
         fs::set_permissions(&temp, metadata.permissions())
             .with_context(|| format!("agents: cannot set {}'s mode", temp.display()))?;
     }
-    fs::rename(&temp, file).with_context(|| format!("agents: cannot replace {}", file.display()))
+    fs::rename(&temp, &file).with_context(|| format!("agents: cannot replace {}", file.display()))
+}
+
+/// The file itself, or the file a symlink names, so a dotfile link stays a link.
+fn target(file: &Path) -> anyhow::Result<PathBuf> {
+    match fs::symlink_metadata(file) {
+        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(file)
+            .with_context(|| format!("agents: cannot resolve {}", file.display())),
+        _ => Ok(file.to_path_buf()),
+    }
 }

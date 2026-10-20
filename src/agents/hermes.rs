@@ -2,17 +2,24 @@
 
 use std::{
     env, fs,
+    io::{ErrorKind, Read},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context as _, bail};
 
-/// The plugin's name, and the files it is made of.
+/// The plugin's name, the files it is made of, and what they hold.
 pub const NAME: &str = "elyterminal-agent-status";
-const MANIFEST: &str = include_str!("../../assets/agent-hooks/hermes/plugin.yaml");
-const PLUGIN: &str = include_str!("../../assets/agent-hooks/hermes/plugin.py");
+const MANIFEST: &str = "plugin.yaml";
+const PLUGIN: &str = "__init__.py";
+const YAML: &str = include_str!("../../assets/agent-hooks/hermes/plugin.yaml");
+const PY: &str = include_str!("../../assets/agent-hooks/hermes/plugin.py");
+/// How long Hermes' own CLI may take before the button names it stuck.
+const WAIT: Duration = Duration::from_secs(60);
 
 /// The home Hermes keeps: `HERMES_HOME`, else the platform's.
 pub fn home() -> anyhow::Result<PathBuf> {
@@ -35,35 +42,47 @@ pub fn text(exe: &Path) -> anyhow::Result<String> {
         .to_str()
         .context("agents: the program's path is not UTF-8")?;
     let program = serde_json::to_string(program)?;
-    Ok(PLUGIN.replace("@EXE@", &program))
+    Ok(PY.replace("@EXE@", &program))
 }
 
-/// Whether the plugin on disk is this copy's.
+/// Whether the plugin on disk is this copy's, both of its files.
 pub fn current(exe: &Path, file: &Path) -> bool {
-    text(exe).is_ok_and(|text| fs::read_to_string(file).is_ok_and(|kept| kept == text))
+    let manifest = file.with_file_name(MANIFEST);
+    fs::read_to_string(&manifest).is_ok_and(|kept| kept == YAML)
+        && text(exe).is_ok_and(|text| fs::read_to_string(file).is_ok_and(|kept| kept == text))
 }
 
 /// Writes the plugin and has Hermes enable it, or has Hermes remove it.
 pub fn edit(exe: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
     let folder = folder(home);
     let hermes = program()?;
-    if add {
-        write(exe, &folder)?;
+    if add && let Err(error) = write(exe, &folder) {
+        leave_none(&folder);
+        return Err(error);
     }
     let done = run(&hermes, add, home);
     if add && done.is_err() {
         // Enabling failed: leave no plugin Hermes has not taken.
-        let _ = fs::remove_dir_all(&folder);
+        leave_none(&folder);
     }
     done
 }
 
+/// Removes what an install wrote, since Hermes has not taken it.
+fn leave_none(folder: &Path) {
+    match fs::remove_dir_all(folder) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => log::warn!("agents: cannot remove {}: {error}", folder.display()),
+    }
+}
+
 /// The plugin's two files, written whole.
-fn write(exe: &Path, folder: &Path) -> anyhow::Result<()> {
+pub(crate) fn write(exe: &Path, folder: &Path) -> anyhow::Result<()> {
     let text = text(exe)?;
     fs::create_dir_all(folder)
         .with_context(|| format!("agents: cannot create {}", folder.display()))?;
-    for (name, body) in [("plugin.yaml", MANIFEST), ("__init__.py", text.as_str())] {
+    for (name, body) in [(MANIFEST, YAML), (PLUGIN, text.as_str())] {
         let file = folder.join(name);
         fs::write(&file, body)
             .with_context(|| format!("agents: cannot write {}", file.display()))?;
@@ -71,30 +90,58 @@ fn write(exe: &Path, folder: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `hermes plugins enable` or `remove`, on the same home this app found.
+/// `hermes plugins enable` or `remove`, on the same home this app found, and no longer than `WAIT`.
 fn run(hermes: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
+    let doing = if add { "enable" } else { "remove" };
     let mut command = Command::new(hermes);
     if add {
         command.args(["plugins", "enable", NAME, "--no-allow-tool-override"]);
     } else {
         command.args(["plugins", "remove", NAME]);
     }
-    let output = command
+    let mut child = command
         .env("HERMES_HOME", home)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("agents: cannot run {}", hermes.display()))?;
-    if !output.status.success() {
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < WAIT => thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!(
+                    "agents: hermes {doing} {NAME} took over {} s",
+                    WAIT.as_secs()
+                );
+            }
+            Err(error) => bail!("agents: cannot run {}: {error}", hermes.display()),
+        }
+    };
+    let mut out = String::new();
+    let mut err = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        pipe.read_to_string(&mut out)
+            .with_context(|| format!("agents: cannot read hermes {doing}'s output"))?;
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        pipe.read_to_string(&mut err)
+            .with_context(|| format!("agents: cannot read hermes {doing}'s error"))?;
+    }
+    if !status.success() {
         bail!(
-            "agents: hermes {} {NAME} failed: {}: {}",
-            if add { "enable" } else { "remove" },
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
+            "agents: hermes {doing} {NAME} failed: {status}: {}",
+            err.trim()
         );
     }
     log::debug!(
         "agents: hermes {} {NAME}: {}",
         if add { "enabled" } else { "removed" },
-        String::from_utf8_lossy(&output.stdout).trim()
+        out.trim()
     );
     Ok(())
 }

@@ -19,7 +19,7 @@ mod prompts;
 mod pty;
 mod reports;
 pub mod shell;
-mod status;
+pub(crate) mod status;
 mod tap;
 mod titles;
 mod unix;

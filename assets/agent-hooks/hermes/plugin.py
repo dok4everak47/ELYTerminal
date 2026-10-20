@@ -58,8 +58,8 @@ def _input(kind="", prompt="", **kwargs):
     _report("Notification", {"notification_type": asked, "message": prompt})
 
 
-def _ended(failed=False, **kwargs):
-    _report("StopFailure" if failed else "Stop", {})
+def _ended(failed=False, interrupted=False, **kwargs):
+    _report("StopFailure" if failed or interrupted else "Stop", {})
 
 
 def _reset(**kwargs):

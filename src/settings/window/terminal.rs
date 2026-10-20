@@ -173,11 +173,14 @@ fn toggle_hooks(this: &Entity<SettingsWindow>, cx: &mut App) {
     );
     this.update(cx, |this, cx| {
         this._hooks = cx.spawn(async move |this, cx| {
-            let done = cx
-                .background_spawn(async move { agents::apply(&exe, &state, add) })
+            let (done, fresh) = cx
+                .background_spawn(async move {
+                    let state = agents::state();
+                    (agents::apply(&exe, &state, add), agents::state())
+                })
                 .await;
             this.update(cx, |this, cx| {
-                this.hooks = agents::state();
+                this.hooks = fresh;
                 let failed: Vec<String> = done
                     .iter()
                     .filter_map(|(agent, done)| {

@@ -63,7 +63,7 @@ fn a_hook_of_another_copy_goes_too() {
 #[test]
 fn a_path_with_a_space_goes_in_as_one_word() {
     let exe = Path::new("/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal");
-    let command = command(exe, "claude", "Stop");
+    let command = command(exe, "claude", "Stop").expect("a command");
     assert_eq!(
         command,
         "'/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal' hook claude Stop"
@@ -72,6 +72,28 @@ fn a_path_with_a_space_goes_in_as_one_word() {
         names(&json!({"command": command}), "claude"),
         "and still reads as ours"
     );
+}
+
+#[test]
+fn a_shell_metacharacter_is_quoted_for_the_shell_and_read_back_whole() {
+    for path in [
+        "/Applications/R&D/elyterminal",
+        "/Users/o'brien/bin/elyterminal",
+        "/opt/a;b/elyterminal",
+        "/opt/$HOME/elyterminal",
+    ] {
+        let command = command(Path::new(path), "claude", "Stop").expect("a command");
+        assert_eq!(words(&command)[0], path, "{command}");
+        assert!(names(&json!({"command": command}), "claude"), "{command}");
+    }
+}
+
+#[test]
+fn a_path_not_in_utf8_is_refused_by_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let exe = Path::new(OsStr::from_bytes(b"/opt/\xff/elyterminal"));
+    let error = command(exe, "claude", "Stop").expect_err("no command");
+    assert!(format!("{error:#}").contains("not UTF-8"), "{error:#}");
 }
 
 #[test]
@@ -121,7 +143,37 @@ fn hermes_plugin_names_this_copy_and_only_this_copy() {
         ),
         "{text}"
     );
-    fs::write(&file, &text).expect("the plugin");
+    hermes::write(exe, &folder).expect("the plugin");
     assert!(hermes::current(exe, &file));
     assert!(!hermes::current(Path::new("/old/place/elyterminal"), &file));
+    fs::remove_file(folder.join("plugin.yaml")).expect("the manifest goes");
+    assert!(!hermes::current(exe, &file), "both files are the plugin");
+}
+
+#[test]
+fn a_hook_under_an_event_this_release_forgot_goes_too() {
+    let before = json!({"hooks": {
+        "SubagentStop": [group("/old/elyterminal hook claude SubagentStop")],
+        "Stop": [group("theirs")]
+    }});
+    let after =
+        merged(before, Path::new("/new/elyterminal"), Agent::Claude, false).expect("a merge");
+    assert_eq!(after, json!({"hooks": {"Stop": [group("theirs")]}}));
+}
+
+#[test]
+fn a_symlinked_config_stays_a_link() {
+    use std::os::unix::fs::symlink;
+    let folder = folder("symlink");
+    let kept = folder.join("dotfiles.json");
+    let link = folder.join("settings.json");
+    fs::write(&kept, "{}").expect("a file");
+    symlink(&kept, &link).expect("a link");
+    let exe = Path::new("/opt/elyterminal");
+    let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
+    write(&link, &root).expect("the write");
+    let kind = fs::symlink_metadata(&link).expect("the link").file_type();
+    assert!(kind.is_symlink(), "the link stays a link");
+    let text = fs::read_to_string(&kept).expect("the target");
+    assert!(text.contains("hook claude"), "{text}");
 }

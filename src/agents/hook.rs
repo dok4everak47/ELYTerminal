@@ -112,9 +112,10 @@ fn reading(event: &str, payload: &Value) -> Option<Record> {
                 .title(text(payload, &["prompt", "user_message"]).map(|prompt| clip(&prompt, 192))),
         ),
         "PreToolUse" | "PostToolUse" => Some(Record::state("working").msg(tool(payload))),
-        "PostToolUseFailure" => {
-            Some(Record::state("working").msg(tool(payload).map(|tool| format!("{tool} failed"))))
-        }
+        "PostToolUseFailure" => Some(
+            Record::state("working")
+                .msg(tool(payload).map(|tool| clip(&format!("{tool} failed"), 120))),
+        ),
         "PermissionRequest" => Some(
             Record::state("blocked")
                 .kind("permission")
@@ -148,31 +149,29 @@ fn text(payload: &Value, keys: &[&str]) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What a tool call is doing: its name and the argument worth naming.
+/// What a tool call is doing: its name and the argument worth naming, on one line.
 fn tool(payload: &Value) -> Option<String> {
     let tool = text(payload, &["tool_name"])?;
-    let argument = payload
-        .get("tool_input")
-        .and_then(|input| {
-            text(
-                input,
-                &[
-                    "command",
-                    "cmd",
-                    "file_path",
-                    "path",
-                    "url",
-                    "pattern",
-                    "query",
-                    "description",
-                ],
-            )
-        })
-        .map(|argument| clip(&argument, 120));
-    Some(match argument {
+    let argument = payload.get("tool_input").and_then(|input| {
+        text(
+            input,
+            &[
+                "command",
+                "cmd",
+                "file_path",
+                "path",
+                "url",
+                "pattern",
+                "query",
+                "description",
+            ],
+        )
+    });
+    let said = match argument {
         Some(argument) => format!("{tool}: {argument}"),
         None => tool,
-    })
+    };
+    Some(clip(&said, 120))
 }
 
 /// `text` on one line, its controls as spaces, cut at `limit` bytes on a character edge.
@@ -226,11 +225,17 @@ fn tty() -> Option<File> {
         if pid <= 1 {
             break;
         }
-        let output = Command::new("/bin/ps")
+        let output = match Command::new("ps")
             .args(["-o", "ppid=,tty=", "-p", &pid.to_string()])
             .stderr(Stdio::null())
             .output()
-            .ok()?;
+        {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("elyterminal hook: cannot ask ps: {error}");
+                return None;
+            }
+        };
         let shown = String::from_utf8_lossy(&output.stdout);
         let mut fields = shown.split_whitespace();
         let (Some(parent), Some(name)) = (fields.next(), fields.next()) else {
@@ -337,6 +342,58 @@ mod tests {
         assert_eq!(
             sequence("codex", &Record::state("clear")),
             "\x1b]7501;state=clear:id=codex:app=codex\x1b\\"
+        );
+    }
+
+    #[test]
+    fn the_terminal_reads_the_record_as_its_own() {
+        use crate::term::status::{self, Kind, State, Status};
+        let record = Record::state("blocked")
+            .kind("permission")
+            .title(Some("Fix auth".into()))
+            .msg(Some("Bash: ls".into()));
+        let sequence = sequence("claude", &record);
+        let body = sequence
+            .strip_prefix("\x1b]7501;")
+            .and_then(|rest| rest.strip_suffix("\x1b\\"))
+            .expect("one OSC 7501 sequence");
+        let read = status::read(body.as_bytes(), sequence.len()).expect("the terminal takes it");
+        let Status::Report(id, said) = read else {
+            panic!("no report but {read:?}");
+        };
+        assert_eq!(id, "claude");
+        assert_eq!(said.state, State::Blocked);
+        assert_eq!(said.kind, Some(Kind::Permission));
+        assert_eq!(said.app.as_deref(), Some("claude"));
+        assert_eq!(said.title.as_deref(), Some("Fix auth"));
+        assert_eq!(said.msg.as_deref(), Some("Bash: ls"));
+    }
+
+    #[test]
+    fn a_long_tool_name_is_cut_before_the_terminal_drops_it() {
+        let name = format!("\u{1b}{}", "x".repeat(5000));
+        let record = said(
+            "PreToolUse",
+            json!({"tool_name": name, "tool_input": {"command": "y".repeat(5000)}}),
+        )
+        .expect("a record");
+        let msg = record.msg.clone().expect("a message");
+        assert!(msg.len() <= 120, "{} bytes", msg.len());
+        assert!(!msg.chars().any(char::is_control), "{msg}");
+        let sequence = sequence("claude", &record);
+        let body = sequence
+            .strip_prefix("\x1b]7501;")
+            .and_then(|rest| rest.strip_suffix("\x1b\\"))
+            .expect("one OSC 7501 sequence");
+        assert!(
+            crate::term::status::read(body.as_bytes(), sequence.len()).is_some(),
+            "the terminal takes it"
+        );
+        let failed =
+            said("PostToolUseFailure", json!({"tool_name": "z".repeat(5000)})).expect("a record");
+        assert!(
+            failed.msg.expect("a message").len() <= 120,
+            "the suffix fits too"
         );
     }
 
