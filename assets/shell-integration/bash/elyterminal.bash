@@ -1,4 +1,8 @@
 # ELYTerminal: load the usual startup files, report folder and title, mark prompts and commands.
+# The terminal's path, for an agent hook whose daemon lost its own.
+if [ -t 0 ] && [ -z "${ELYT_TTY-}" ] && ELYT_TTY=$(tty); then
+  builtin export ELYT_TTY
+fi
 if [ -n "${ELY_BASH_LOGIN-}" ]; then
   builtin unset ELY_BASH_LOGIN
   [ -r /etc/profile ] && builtin source /etc/profile

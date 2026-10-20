@@ -1,5 +1,5 @@
 use ely_gpui_component::{
-    buttons::SegmentedControl,
+    buttons::{Button, SegmentedControl},
     feedback::InlineMessage,
     forms::{Copy, NumberInput, Paste, PathInput, SelectAll},
     primitives::Severity,
@@ -7,11 +7,13 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize},
 };
 use gpui::{
-    Action, App, Context, Div, Entity, KeyContext, ParentElement, SharedString, Styled, div,
+    Action, App, AppContext as _, ClickEvent, Context, Div, Entity, KeyContext, ParentElement,
+    SharedString, Styled, Window, div,
 };
 
 use super::{OpenSettings, SettingsWindow, choice, set, switch};
 use crate::{
+    agents,
     menus::{Bigger, Minimize, Quit, ResetSize, Smaller},
     settings::{OptionAsAlt, SCROLLBACK, SettingsStore, StartIn},
     term::input::{self, Find, NextPrompt, PreviousPrompt},
@@ -106,11 +108,90 @@ impl SettingsWindow {
                 SettingsRow::new("Ely")
                     .description("Peeks over the window, her face as your sessions are")
                     .control(ely),
-            );
+            )
+            .row(hooks_row(&this, &self.hooks));
         let keys = SettingsSection::new("Shortcuts")
             .row(KeyboardShortcutsList::new(shortcuts(cx), &self.search));
         div().flex().flex_col().gap_6().child(section).child(keys)
     }
+}
+
+/// The agents' hooks, and the press that installs or removes them.
+fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State) -> SettingsRow {
+    let row = SettingsRow::new("Agent hooks");
+    if state.present.is_empty() {
+        return row.description("No Claude Code or Codex here");
+    }
+    let named = state
+        .present
+        .iter()
+        .map(|agent| agent.title())
+        .collect::<Vec<_>>()
+        .join(" and ");
+    let doing = if state.present.len() == 1 {
+        "is doing"
+    } else {
+        "are doing"
+    };
+    let label = if state.reports() { "Remove" } else { "Install" };
+    let press = {
+        let this = this.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| toggle_hooks(&this, cx)
+    };
+    row.description(format!("Shows what {named} {doing} in the session's row"))
+        .control(
+            Button::new("agent-hooks", label)
+                .size(ControlSize::Sm)
+                .on_click(press),
+        )
+}
+
+/// Installs the agents' hooks in their configs off the main thread, or takes them out.
+fn toggle_hooks(this: &Entity<SettingsWindow>, cx: &mut App) {
+    let state = this.read(cx).hooks.clone();
+    let add = !state.reports();
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            log::error!("settings: agent hooks: the program has no path: {error}");
+            this.update(cx, |this, cx| {
+                this.failed = Some(format!("agent hooks: the program has no path: {error}").into());
+                cx.notify();
+            });
+            return;
+        }
+    };
+    log::info!(
+        "settings: agent hooks {} for {}",
+        if add { "install" } else { "removal" },
+        state
+            .present
+            .iter()
+            .map(|agent| agent.name())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    this.update(cx, |this, cx| {
+        this._hooks = cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_spawn(async move { agents::apply(&exe, &state, add) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.hooks = agents::state();
+                let failed: Vec<String> = done
+                    .iter()
+                    .filter_map(|(agent, done)| {
+                        done.as_ref()
+                            .err()
+                            .map(|error| format!("{}: {error:#}", agent.name()))
+                    })
+                    .collect();
+                this.failed = (!failed.is_empty()).then(|| failed.join("; ").into());
+                cx.notify();
+            })
+            .ok();
+        });
+    });
 }
 
 /// Where new sessions start, as the settings keep it.

@@ -1,0 +1,322 @@
+//! The agent hooks: each agent's config names this program, which reports the agent's state.
+
+pub mod hook;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    env,
+    ffi::OsStr,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+use anyhow::Context as _;
+use serde_json::{Value, json};
+
+/// The program name a hook command names, whatever copy of the app wrote it.
+const PROGRAM: &str = "elyterminal";
+
+/// An agent whose hooks ELYTerminal installs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+}
+
+impl Agent {
+    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+        }
+    }
+
+    /// How the settings name it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude Code",
+            Agent::Codex => "Codex",
+        }
+    }
+
+    /// The events its configs take, each a command of its own.
+    fn events(self) -> &'static [&'static str] {
+        match self {
+            Agent::Claude => &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "PostToolUseFailure",
+                "PermissionRequest",
+                "Notification",
+                "Stop",
+                "StopFailure",
+                "SessionEnd",
+            ],
+            Agent::Codex => &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "PermissionRequest",
+                "Stop",
+                "SessionEnd",
+                "Interrupt",
+            ],
+        }
+    }
+
+    /// Its config folder, whose presence says it is installed, and the file its hooks go in.
+    pub fn config(self) -> anyhow::Result<(PathBuf, PathBuf)> {
+        let home = dirs::home_dir().context("agents: the platform names no home folder")?;
+        let (folder, file) = match self {
+            Agent::Claude => (
+                env::var_os("CLAUDE_CONFIG_DIR")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join(".claude")),
+                "settings.json",
+            ),
+            Agent::Codex => (
+                env::var_os("CODEX_HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join(".codex")),
+                "hooks.json",
+            ),
+        };
+        Ok((folder.clone(), folder.join(file)))
+    }
+}
+
+/// Which agents this machine has, and which of them already report.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub present: Vec<Agent>,
+    pub installed: Vec<Agent>,
+}
+
+impl State {
+    /// Whether every agent found already reports.
+    pub fn reports(&self) -> bool {
+        !self.present.is_empty() && self.installed.len() == self.present.len()
+    }
+}
+
+/// The agents this machine has, and those of them whose hooks name this program.
+pub fn state() -> State {
+    let mut files = Vec::new();
+    for agent in Agent::ALL {
+        let Ok((folder, file)) = agent.config() else {
+            continue;
+        };
+        if folder.is_dir() {
+            files.push((agent, file));
+        }
+    }
+    survey(&files)
+}
+
+/// Which of `files`' agents already report; a file that cannot be read is logged and counts for none.
+pub fn survey(files: &[(Agent, PathBuf)]) -> State {
+    let mut state = State::default();
+    for (agent, file) in files {
+        state.present.push(*agent);
+        match installed(file, agent.name()) {
+            Ok(true) => state.installed.push(*agent),
+            Ok(false) => {}
+            Err(error) => log::warn!("agents: {error:#}"),
+        }
+    }
+    state
+}
+
+/// Whether `file` names this program as `agent`'s hook.
+fn installed(file: &Path, agent: &str) -> anyhow::Result<bool> {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("agents: cannot read {}", file.display()));
+        }
+    };
+    let root: Value = serde_json::from_str(&text)
+        .with_context(|| format!("agents: {} is no JSON", file.display()))?;
+    let found = root
+        .get("hooks")
+        .and_then(Value::as_object)
+        .is_some_and(|hooks| {
+            hooks.values().any(|list| {
+                list.as_array().is_some_and(|groups| {
+                    groups.iter().any(|group| {
+                        group
+                            .get("hooks")
+                            .and_then(Value::as_array)
+                            .is_some_and(|list| list.iter().any(|hook| names(hook, agent)))
+                    })
+                })
+            })
+        });
+    Ok(found)
+}
+
+/// Adds the agents' hooks to their configs, or takes them out, and logs what it did.
+pub fn apply(exe: &Path, state: &State, add: bool) -> Vec<(Agent, anyhow::Result<()>)> {
+    let agents = if add {
+        state.present.clone()
+    } else {
+        state.installed.clone()
+    };
+    agents
+        .into_iter()
+        .map(|agent| {
+            let done = edit(exe, agent, add);
+            match &done {
+                Ok(file) => log::info!(
+                    "agents: {}'s hooks {} {}",
+                    agent.name(),
+                    if add { "installed in" } else { "removed from" },
+                    file.display()
+                ),
+                Err(error) => log::error!("agents: {}: {error:#}", agent.name()),
+            }
+            (agent, done.map(|_| ()))
+        })
+        .collect()
+}
+
+/// Adds `agent`'s hooks to its config, or takes them out; the file it wrote.
+pub fn edit(exe: &Path, agent: Agent, add: bool) -> anyhow::Result<PathBuf> {
+    let (_, file) = agent.config()?;
+    let root = read(&file)?;
+    let root = merged(root, exe, agent, add)?;
+    write(&file, &root)?;
+    Ok(file)
+}
+
+/// `root` with `agent`'s hooks added, after any of this program's went out.
+fn merged(mut root: Value, exe: &Path, agent: Agent, add: bool) -> anyhow::Result<Value> {
+    let object = root
+        .as_object_mut()
+        .context("agents: the settings are no JSON object")?;
+    let hooks = object.entry("hooks").or_insert_with(|| json!({}));
+    let hooks = hooks
+        .as_object_mut()
+        .context("agents: their \"hooks\" is no JSON object")?;
+    for event in agent.events() {
+        {
+            let list = hooks.entry(*event).or_insert_with(|| json!([]));
+            let list = list
+                .as_array_mut()
+                .with_context(|| format!("agents: their {event} is no list"))?;
+            for group in list.iter_mut() {
+                strip(group, agent.name());
+            }
+            list.retain(|group| {
+                !group
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+            });
+            if add {
+                let command = command(exe, agent.name(), event);
+                list.push(json!({
+                    "hooks": [{"type": "command", "command": command, "timeout": 5}]
+                }));
+            }
+        }
+    }
+    hooks.retain(|_, list| !list.as_array().is_some_and(Vec::is_empty));
+    Ok(root)
+}
+
+/// Takes this program's hooks for `agent` out of one group.
+fn strip(group: &mut Value, agent: &str) {
+    let Some(list) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+        return;
+    };
+    list.retain(|hook| !names(hook, agent));
+}
+
+/// Whether one hook is this program's report of `agent`.
+fn names(hook: &Value, agent: &str) -> bool {
+    let Some(command) = hook.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    let words = words(command);
+    words.len() >= 3
+        && Path::new(&words[0]).file_name() == Some(OsStr::new(PROGRAM))
+        && words[1] == "hook"
+        && words[2] == agent
+}
+
+/// The command that reports one `event` of `agent`.
+fn command(exe: &Path, agent: &str, event: &str) -> String {
+    format!("{} hook {agent} {event}", quoted(exe))
+}
+
+/// `exe` as one shell word, quoted when the shell would split it.
+fn quoted(exe: &Path) -> String {
+    let path = exe.to_string_lossy();
+    if path
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '$' | '`'))
+    {
+        format!("'{}'", path.replace('\'', r"'\''"))
+    } else {
+        path.into_owned()
+    }
+}
+
+/// A shell command's words, its quotes taken off.
+fn words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    for c in command.chars() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, c @ ('\'' | '"')) => quote = Some(c),
+            (None, c) if c.is_whitespace() => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            (None, c) => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// The settings file's JSON, empty when it holds none yet.
+fn read(file: &Path) -> anyhow::Result<Value> {
+    match fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text)
+            .with_context(|| format!("agents: {} is no JSON", file.display())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(json!({})),
+        Err(error) => Err(error).with_context(|| format!("agents: cannot read {}", file.display())),
+    }
+}
+
+/// Writes `root` to `file` whole, so a reader sees the old file or the new.
+fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
+    let name = file
+        .file_name()
+        .context("agents: the settings file has no name")?;
+    let temp = file.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    let text = serde_json::to_string_pretty(root)?;
+    fs::write(&temp, text + "\n")
+        .with_context(|| format!("agents: cannot write {}", temp.display()))?;
+    if let Ok(metadata) = fs::metadata(file) {
+        fs::set_permissions(&temp, metadata.permissions())
+            .with_context(|| format!("agents: cannot set {}'s mode", temp.display()))?;
+    }
+    fs::rename(&temp, file).with_context(|| format!("agents: cannot replace {}", file.display()))
+}

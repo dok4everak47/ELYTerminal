@@ -1,4 +1,8 @@
 # ELYTerminal: restore XDG_DATA_DIRS, report the folder, mark what this fish leaves unmarked; fish_title keeps the title.
+# The terminal's path, for an agent hook whose daemon lost its own.
+if isatty stdin; and not set -q ELYT_TTY
+    set -gx ELYT_TTY (tty)
+end
 if test -n "$ELY_FISH_XDG_DATA_DIRS"
     set -gx XDG_DATA_DIRS $ELY_FISH_XDG_DATA_DIRS
 else

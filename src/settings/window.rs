@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::{Settings, SettingsStore};
-use crate::{app::APP_ID, menus, term::BLINK};
+use crate::{agents, app::APP_ID, menus, term::BLINK};
 
 mod appearance;
 mod terminal;
@@ -98,9 +98,12 @@ pub struct SettingsWindow {
     font: Entity<TextInput>,
     /// Whether the cursor preview shows, as it blinks.
     lit: bool,
+    /// The agent hooks, as their configs said when the window last looked.
+    hooks: agents::State,
     _typed: Subscription,
     _settings: Subscription,
     _blink: Task<()>,
+    _hooks: Task<()>,
 }
 
 impl SettingsWindow {
@@ -131,9 +134,11 @@ impl SettingsWindow {
             drafts: 0,
             font,
             lit: true,
+            hooks: agents::state(),
             _typed: typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),
+            _hooks: Task::ready(()),
         }
     }
 

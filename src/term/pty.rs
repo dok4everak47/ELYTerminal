@@ -100,6 +100,8 @@ pub fn spawn(
     let mut env = HashMap::from([
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("COLORTERM".to_string(), "truecolor".to_string()),
+        // The agents' hooks stay quiet outside this app's sessions.
+        ("ELYT_HOOK".to_string(), "1".to_string()),
     ]);
     if std::env::var_os("LANG").is_none() {
         env.insert("LANG".into(), "en_US.UTF-8".into());

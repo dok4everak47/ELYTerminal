@@ -1,6 +1,6 @@
 use ely_gpui_component::Assets;
 use elyterminal::{
-    app,
+    agents, app,
     settings::SettingsStore,
     term::shell::{ShellIntegration, launch},
 };
@@ -31,6 +31,10 @@ fn run(cx: &mut App) -> anyhow::Result<()> {
 }
 
 fn main() {
+    // An agent's hook answers before any window opens.
+    if let Some(code) = agents::hook::run() {
+        std::process::exit(code);
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("elyterminal=info"))
         .init();
     application().with_assets(Assets).run(|cx: &mut App| {
