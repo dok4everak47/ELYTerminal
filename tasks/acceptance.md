@@ -94,6 +94,7 @@ What no check reached: no real KWin drew the blur; of Wayland desktops, only Hyp
 | New (+, Cmd-T), close (×, Cmd-W), select (press, Cmd-1…9, Ctrl-Tab) | T12 | 2026-10-15: + opened session 2, a press showed session 1 again | Pass |
 | A program's end closes its row; the last row closes the window | T12 | T12 review | Pass |
 | A bell in a hidden session marks its row | T12 | T12 review | Pass |
+| Sessions in one Git work tree show under a header naming it: what they are doing and how many run an agent; a press folds them; a work tree of one session shows none | T62 | `sessions::groups` tests: a work tree's sessions group where its first stood, one lists alone, a root's control characters show as pictures, the count text; `git::summary` test: the root every folder in it shares; captures through `shot`: `repo 1 working` over two sessions of one work tree with its working mark lit, its press folding both rows behind a right chevron, and a work tree of one session listing as before | Pass |
 
 ## 8. Right panel: Files
 
