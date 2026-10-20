@@ -14,10 +14,11 @@ fn the_hooks_go_into_the_agents_this_machine_has_and_come_out_again() {
     }
     let claude = home.join("claude/settings.json");
     fs::write(&claude, r#"{"model": "x", "hooks": {}}"#).expect("a settings file");
-    // SAFETY: no other test in this binary reads or writes these.
+    // SAFETY: no other test in this binary reads or writes these; Hermes' home stays absent.
     unsafe {
         env::set_var("CLAUDE_CONFIG_DIR", home.join("claude"));
         env::set_var("CODEX_HOME", home.join("codex"));
+        env::set_var("HERMES_HOME", home.join("hermes"));
     }
 
     let state = agents::state();

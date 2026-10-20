@@ -79,12 +79,12 @@ fn a_file_says_whether_its_agent_reports() {
     let folder = folder("survey");
     let file = folder.join("settings.json");
     let exe = Path::new("/opt/elyterminal");
-    assert!(!installed(&file, "claude").expect("no file reads as none"));
+    assert!(!installed(exe, &file, Agent::Claude).expect("no file reads as none"));
     let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
     write(&file, &root).expect("the file");
-    assert!(installed(&file, "claude").expect("a read"));
-    assert!(!installed(&file, "codex").expect("a read"));
-    let state = survey(&[(Agent::Claude, file.clone())]);
+    assert!(installed(exe, &file, Agent::Claude).expect("a read"));
+    assert!(!installed(exe, &file, Agent::Codex).expect("a read"));
+    let state = survey(exe, &[(Agent::Claude, file.clone())]);
     assert_eq!(
         state,
         State {
@@ -95,7 +95,7 @@ fn a_file_says_whether_its_agent_reports() {
     assert!(state.reports());
     let root = merged(root, exe, Agent::Claude, false).expect("a merge");
     write(&file, &root).expect("the file");
-    assert!(!installed(&file, "claude").expect("a read"));
+    assert!(!installed(exe, &file, Agent::Claude).expect("a read"));
 }
 
 #[test]
@@ -103,6 +103,25 @@ fn a_settings_file_that_is_no_json_is_refused_by_name() {
     let folder = folder("broken");
     let file = folder.join("settings.json");
     fs::write(&file, "{not json").expect("a file");
-    let error = installed(&file, "claude").expect_err("no read");
+    let error =
+        installed(Path::new("/opt/elyterminal"), &file, Agent::Claude).expect_err("no read");
     assert!(format!("{error:#}").contains("settings.json"), "{error:#}");
+}
+
+#[test]
+fn hermes_plugin_names_this_copy_and_only_this_copy() {
+    let folder = folder("hermes");
+    let file = folder.join("__init__.py");
+    let exe = Path::new("/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal");
+    assert!(!hermes::current(exe, &file), "no plugin reads as none");
+    let text = hermes::text(exe).expect("a plugin");
+    assert!(
+        text.contains(
+            "HOOK = \"/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal\""
+        ),
+        "{text}"
+    );
+    fs::write(&file, &text).expect("the plugin");
+    assert!(hermes::current(exe, &file));
+    assert!(!hermes::current(Path::new("/old/place/elyterminal"), &file));
 }

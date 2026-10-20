@@ -15,8 +15,8 @@ use serde_json::Value;
 /// ELYTerminal sets this in every session, so the hooks stay quiet in other terminals.
 const MARK: &str = "ELYT_HOOK";
 
-/// The agents whose configs name this program.
-pub const AGENTS: [&str; 2] = ["claude", "codex"];
+/// The agents that name this program, in their config or their plugin.
+pub const AGENTS: [&str; 3] = ["claude", "codex", "hermes"];
 
 /// The kind of question a blocked record waits for, as the hover names it.
 type Kind = &'static str;

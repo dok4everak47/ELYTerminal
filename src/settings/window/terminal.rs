@@ -120,14 +120,14 @@ impl SettingsWindow {
 fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State) -> SettingsRow {
     let row = SettingsRow::new("Agent hooks");
     if state.present.is_empty() {
-        return row.description("No Claude Code or Codex here");
+        return row.description("No Claude Code, Codex or Hermes here");
     }
-    let named = state
-        .present
-        .iter()
-        .map(|agent| agent.title())
-        .collect::<Vec<_>>()
-        .join(" and ");
+    let titles: Vec<&str> = state.present.iter().map(|agent| agent.title()).collect();
+    let named = match titles.as_slice() {
+        [only] => (*only).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => unreachable!("an agent was found"),
+    };
     let doing = if state.present.len() == 1 {
         "is doing"
     } else {

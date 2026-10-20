@@ -1,5 +1,6 @@
-//! The agent hooks: each agent's config names this program, which reports the agent's state.
+//! The agent hooks: each agent's config or plugin names this program, which reports its state.
 
+pub mod hermes;
 pub mod hook;
 #[cfg(test)]
 mod tests;
@@ -23,15 +24,17 @@ const PROGRAM: &str = "elyterminal";
 pub enum Agent {
     Claude,
     Codex,
+    Hermes,
 }
 
 impl Agent {
-    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Hermes];
 
     pub fn name(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            Agent::Hermes => "hermes",
         }
     }
 
@@ -40,6 +43,7 @@ impl Agent {
         match self {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
+            Agent::Hermes => "Hermes",
         }
     }
 
@@ -68,6 +72,8 @@ impl Agent {
                 "SessionEnd",
                 "Interrupt",
             ],
+            // Hermes reports through the events its plugin registers.
+            Agent::Hermes => &[],
         }
     }
 
@@ -75,20 +81,27 @@ impl Agent {
     pub fn config(self) -> anyhow::Result<(PathBuf, PathBuf)> {
         let home = dirs::home_dir().context("agents: the platform names no home folder")?;
         let (folder, file) = match self {
-            Agent::Claude => (
-                env::var_os("CLAUDE_CONFIG_DIR")
+            Agent::Claude => {
+                let folder = env::var_os("CLAUDE_CONFIG_DIR")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join(".claude")),
-                "settings.json",
-            ),
-            Agent::Codex => (
-                env::var_os("CODEX_HOME")
+                    .unwrap_or_else(|| home.join(".claude"));
+                let file = folder.join("settings.json");
+                (folder, file)
+            }
+            Agent::Codex => {
+                let folder = env::var_os("CODEX_HOME")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join(".codex")),
-                "hooks.json",
-            ),
+                    .unwrap_or_else(|| home.join(".codex"));
+                let file = folder.join("hooks.json");
+                (folder, file)
+            }
+            Agent::Hermes => {
+                let folder = hermes::home()?;
+                let file = hermes::folder(&folder).join("__init__.py");
+                (folder, file)
+            }
         };
-        Ok((folder.clone(), folder.join(file)))
+        Ok((folder, file))
     }
 }
 
@@ -108,6 +121,13 @@ impl State {
 
 /// The agents this machine has, and those of them whose hooks name this program.
 pub fn state() -> State {
+    let exe = match env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            log::error!("agents: the program has no path: {error}");
+            return State::default();
+        }
+    };
     let mut files = Vec::new();
     for agent in Agent::ALL {
         let Ok((folder, file)) = agent.config() else {
@@ -117,15 +137,15 @@ pub fn state() -> State {
             files.push((agent, file));
         }
     }
-    survey(&files)
+    survey(&exe, &files)
 }
 
 /// Which of `files`' agents already report; a file that cannot be read is logged and counts for none.
-pub fn survey(files: &[(Agent, PathBuf)]) -> State {
+pub fn survey(exe: &Path, files: &[(Agent, PathBuf)]) -> State {
     let mut state = State::default();
     for (agent, file) in files {
         state.present.push(*agent);
-        match installed(file, agent.name()) {
+        match installed(exe, file, *agent) {
             Ok(true) => state.installed.push(*agent),
             Ok(false) => {}
             Err(error) => log::warn!("agents: {error:#}"),
@@ -134,8 +154,11 @@ pub fn survey(files: &[(Agent, PathBuf)]) -> State {
     state
 }
 
-/// Whether `file` names this program as `agent`'s hook.
-fn installed(file: &Path, agent: &str) -> anyhow::Result<bool> {
+/// Whether `file` names this program's report of `agent`.
+fn installed(exe: &Path, file: &Path, agent: Agent) -> anyhow::Result<bool> {
+    if agent == Agent::Hermes {
+        return Ok(hermes::current(exe, file));
+    }
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
@@ -155,7 +178,7 @@ fn installed(file: &Path, agent: &str) -> anyhow::Result<bool> {
                         group
                             .get("hooks")
                             .and_then(Value::as_array)
-                            .is_some_and(|list| list.iter().any(|hook| names(hook, agent)))
+                            .is_some_and(|list| list.iter().any(|hook| names(hook, agent.name())))
                     })
                 })
             })
@@ -188,8 +211,13 @@ pub fn apply(exe: &Path, state: &State, add: bool) -> Vec<(Agent, anyhow::Result
         .collect()
 }
 
-/// Adds `agent`'s hooks to its config, or takes them out; the file it wrote.
+/// Adds `agent`'s hooks to its config, or takes them out; the file or folder it wrote.
 pub fn edit(exe: &Path, agent: Agent, add: bool) -> anyhow::Result<PathBuf> {
+    if agent == Agent::Hermes {
+        let home = hermes::home()?;
+        hermes::edit(exe, add, &home)?;
+        return Ok(hermes::folder(&home));
+    }
     let (_, file) = agent.config()?;
     let root = read(&file)?;
     let root = merged(root, exe, agent, add)?;

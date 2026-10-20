@@ -1,0 +1,3 @@
+name: elyterminal-agent-status
+version: "1.0"
+description: Report what Hermes is doing to ELYTerminal's sessions column
