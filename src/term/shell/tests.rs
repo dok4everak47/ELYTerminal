@@ -419,5 +419,13 @@ fn an_unknown_shell_starts_without_integration() {
     let dir = PathBuf::from("/nonexistent");
     let launch = launch("/bin/sh", PathBuf::from("/"), &dir).expect("a launch");
     assert_eq!(launch.program, Some(("/bin/sh".into(), Vec::new())));
-    assert!(launch.env.is_empty());
+    assert!(!launch.reports, "no integration for an unknown shell");
+    // Only the zsh hooks' path goes along, for a config to source itself.
+    assert_eq!(
+        launch.env,
+        vec![(
+            "ELY_ZSH_INTEGRATION".to_string(),
+            dir.join("zsh").display().to_string()
+        )]
+    );
 }
