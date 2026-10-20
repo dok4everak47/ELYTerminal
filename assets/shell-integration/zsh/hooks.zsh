@@ -1,5 +1,7 @@
 # ELYTerminal: report the folder and title, mark prompts and commands. Loading it twice adds nothing.
 [[ -o interactive ]] || return 0
+# An agent hook's daemon may have lost its terminal; the session's is this one.
+[[ -t 0 && -z ${ELYT_TTY-} ]] && export ELYT_TTY=$TTY
 if (( ${+precmd_functions} )) && (( ${precmd_functions[(I)_ely_precmd]} )); then
   return 0
 fi

@@ -3,9 +3,9 @@
 use std::{
     env,
     ffi::OsStr,
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -90,9 +90,11 @@ pub fn run() -> Option<i32> {
             Value::Null
         }
     };
-    let Some(reading) = reading(&event, &payload) else {
+    let Some(mut reading) = reading(&event, &payload) else {
         return Some(0);
     };
+    // A record replaces the last whole, so the prompt waits here for the events that follow it.
+    keep(&event, &payload, &mut reading);
     let Some(mut tty) = tty() else {
         eprintln!("elyterminal hook: no terminal to report to");
         return Some(0);
@@ -101,6 +103,106 @@ pub fn run() -> Option<i32> {
         eprintln!("elyterminal hook: cannot write the report: {error}");
     }
     Some(0)
+}
+
+/// The session's remembered fields, in a file named by its id or its terminal.
+#[derive(Default)]
+struct Kept {
+    title: Option<String>,
+    msg: Option<String>,
+}
+
+/// Carries the prompt and the last action across a session's reports, which replace whole.
+fn keep(event: &str, payload: &Value, record: &mut Record) {
+    let Some(file) = state_file(payload) else {
+        return;
+    };
+    match event {
+        "UserPromptSubmit" => save(&file, record.title.clone(), record.msg.clone()),
+        "SessionEnd" => match fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => eprintln!("elyterminal hook: cannot forget the prompt: {error}"),
+        },
+        _ => {
+            let kept = load(&file);
+            if record.title.is_none() {
+                record.title = kept.title.clone();
+            }
+            if record.msg.is_none() {
+                record.msg = kept.msg.clone();
+            }
+            save(
+                &file,
+                record.title.clone().or(kept.title),
+                record.msg.clone().or(kept.msg),
+            );
+        }
+    }
+}
+
+/// The file a session's prompt waits in: its id when it names one, else its terminal.
+fn state_file(payload: &Value) -> Option<PathBuf> {
+    let named = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| env::var("ELYT_TTY").ok())?;
+    let safe: String = named
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Some(env::temp_dir().join("elyterminal-hooks").join(safe))
+}
+
+/// Writes a session's fields, one per line; an error is said and no more.
+fn save(file: &Path, title: Option<String>, msg: Option<String>) {
+    if title.is_none() && msg.is_none() {
+        return;
+    }
+    if let Some(folder) = file.parent()
+        && let Err(error) = fs::create_dir_all(folder)
+    {
+        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+        return;
+    }
+    let text = format!(
+        "{}\n{}\n",
+        title.unwrap_or_default(),
+        msg.unwrap_or_default()
+    );
+    if let Err(error) = fs::write(file, text) {
+        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+    }
+}
+
+/// A session's fields, as its last report left them.
+fn load(file: &Path) -> Kept {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Kept::default(),
+        Err(error) => {
+            eprintln!("elyterminal hook: cannot read the prompt: {error}");
+            return Kept::default();
+        }
+    };
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    let (title, msg) = text.split_once('\n').unwrap_or((text, ""));
+    let field = |text: &str| {
+        Some(text)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Kept {
+        title: field(title),
+        msg: field(msg),
+    }
 }
 
 /// What `event` reports, or none when it says nothing about the agent's state.
@@ -236,171 +338,31 @@ fn tty() -> Option<File> {
                 return None;
             }
         };
-        let shown = String::from_utf8_lossy(&output.stdout);
-        let mut fields = shown.split_whitespace();
-        let (Some(parent), Some(name)) = (fields.next(), fields.next()) else {
+        let Some((parent, name)) = shown(&output.stdout) else {
             break;
         };
-        if name != "??" && name != "?" {
-            let path = PathBuf::from(format!("/dev/{name}"));
+        if let Some(name) = name {
+            let path = PathBuf::from("/dev").join(name);
             if let Ok(file) = OpenOptions::new().write(true).open(path) {
                 return Some(file);
             }
         }
-        pid = parent.parse().ok()?;
+        pid = parent;
     }
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn said(event: &str, payload: Value) -> Option<Record> {
-        reading(event, &payload)
-    }
-
-    #[test]
-    fn a_prompt_is_the_task_and_a_tool_is_the_last_action() {
-        let prompt = said(
-            "UserPromptSubmit",
-            json!({"prompt": "fix the failing auth test"}),
-        );
-        assert_eq!(
-            prompt,
-            Some(Record::state("working").title(Some("fix the failing auth test".into())))
-        );
-        let call = said(
-            "PreToolUse",
-            json!({"tool_name": "Bash", "tool_input": {"command": "cargo test auth"}}),
-        );
-        assert_eq!(
-            call,
-            Some(Record::state("working").msg(Some("Bash: cargo test auth".into())))
-        );
-        assert_eq!(
-            said("PostToolUse", json!({"tool_name": "Read"})),
-            Some(Record::state("working").msg(Some("Read".into())))
-        );
-    }
-
-    #[test]
-    fn a_permission_waits_and_a_stop_is_done() {
-        assert_eq!(
-            said(
-                "Notification",
-                json!({"notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"})
-            ),
-            Some(
-                Record::state("blocked")
-                    .kind("permission")
-                    .title(Some("Claude needs your permission to use Bash".into()))
-            )
-        );
-        assert_eq!(
-            said(
-                "PermissionRequest",
-                json!({"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}})
-            ),
-            Some(
-                Record::state("blocked")
-                    .kind("permission")
-                    .msg(Some("Bash: rm -rf build".into()))
-            )
-        );
-        assert_eq!(
-            said(
-                "Notification",
-                json!({"notification_type": "elicitation_dialog"})
-            ),
-            Some(Record::state("blocked").kind("question"))
-        );
-        assert_eq!(said("Stop", json!({})), Some(Record::state("done")));
-        assert_eq!(said("StopFailure", json!({})), Some(Record::state("error")));
-        assert_eq!(said("SessionEnd", json!({})), Some(Record::state("clear")));
-        assert_eq!(said("SubagentStop", json!({})), None);
-        assert_eq!(
-            said("Notification", json!({"notification_type": "auth_success"})),
-            None
-        );
-    }
-
-    #[test]
-    fn a_record_is_one_osc_7501_body() {
-        let blocked = sequence(
-            "claude",
-            &Record::state("blocked")
-                .kind("permission")
-                .title(Some("Fix auth".into()))
-                .msg(Some("Bash: ls".into())),
-        );
-        assert_eq!(
-            blocked,
-            "\x1b]7501;state=blocked:kind=permission:id=claude:app=claude:title=Rml4IGF1dGg=:msg=QmFzaDogbHM=\x1b\\"
-        );
-        assert_eq!(
-            sequence("codex", &Record::state("clear")),
-            "\x1b]7501;state=clear:id=codex:app=codex\x1b\\"
-        );
-    }
-
-    #[test]
-    fn the_terminal_reads_the_record_as_its_own() {
-        use crate::term::status::{self, Kind, State, Status};
-        let record = Record::state("blocked")
-            .kind("permission")
-            .title(Some("Fix auth".into()))
-            .msg(Some("Bash: ls".into()));
-        let sequence = sequence("claude", &record);
-        let body = sequence
-            .strip_prefix("\x1b]7501;")
-            .and_then(|rest| rest.strip_suffix("\x1b\\"))
-            .expect("one OSC 7501 sequence");
-        let read = status::read(body.as_bytes(), sequence.len()).expect("the terminal takes it");
-        let Status::Report(id, said) = read else {
-            panic!("no report but {read:?}");
-        };
-        assert_eq!(id, "claude");
-        assert_eq!(said.state, State::Blocked);
-        assert_eq!(said.kind, Some(Kind::Permission));
-        assert_eq!(said.app.as_deref(), Some("claude"));
-        assert_eq!(said.title.as_deref(), Some("Fix auth"));
-        assert_eq!(said.msg.as_deref(), Some("Bash: ls"));
-    }
-
-    #[test]
-    fn a_long_tool_name_is_cut_before_the_terminal_drops_it() {
-        let name = format!("\u{1b}{}", "x".repeat(5000));
-        let record = said(
-            "PreToolUse",
-            json!({"tool_name": name, "tool_input": {"command": "y".repeat(5000)}}),
-        )
-        .expect("a record");
-        let msg = record.msg.clone().expect("a message");
-        assert!(msg.len() <= 120, "{} bytes", msg.len());
-        assert!(!msg.chars().any(char::is_control), "{msg}");
-        let sequence = sequence("claude", &record);
-        let body = sequence
-            .strip_prefix("\x1b]7501;")
-            .and_then(|rest| rest.strip_suffix("\x1b\\"))
-            .expect("one OSC 7501 sequence");
-        assert!(
-            crate::term::status::read(body.as_bytes(), sequence.len()).is_some(),
-            "the terminal takes it"
-        );
-        let failed =
-            said("PostToolUseFailure", json!({"tool_name": "z".repeat(5000)})).expect("a record");
-        assert!(
-            failed.msg.expect("a message").len() <= 120,
-            "the suffix fits too"
-        );
-    }
-
-    #[test]
-    fn a_text_goes_on_one_line_and_is_cut_on_a_character_edge() {
-        assert_eq!(clip("a\nb\tc  d", 100), "a b c d");
-        assert_eq!(clip("héllo", 2), "h");
-        assert_eq!(clip("ééé", 4), "éé");
-    }
+/// The parent and terminal `ps` shows for one process, `??` naming no terminal.
+fn shown(stdout: &[u8]) -> Option<(u32, Option<String>)> {
+    let shown = String::from_utf8_lossy(stdout);
+    let mut fields = shown.split_whitespace();
+    let parent = fields.next()?.parse().ok()?;
+    let name = fields
+        .next()
+        .filter(|name| *name != "??" && *name != "?")
+        .map(str::to_owned);
+    Some((parent, name))
 }
+
+#[cfg(test)]
+mod tests;

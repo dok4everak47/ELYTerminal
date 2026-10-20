@@ -100,6 +100,8 @@ pub struct SettingsWindow {
     lit: bool,
     /// The agent hooks, as their configs said when the window last looked.
     hooks: agents::State,
+    /// Whether the configs have been read yet, which holds the row until they are.
+    hooks_ready: bool,
     _typed: Subscription,
     _settings: Subscription,
     _blink: Task<()>,
@@ -134,12 +136,26 @@ impl SettingsWindow {
             drafts: 0,
             font,
             lit: true,
-            hooks: agents::state(),
+            hooks: agents::State::default(),
+            hooks_ready: false,
             _typed: typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),
-            _hooks: Task::ready(()),
+            _hooks: Self::read_hooks(cx),
         }
+    }
+
+    /// Reads the agents' configs off the main thread, so a slow home folder holds no window.
+    fn read_hooks(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let state = cx.background_spawn(async { agents::state() }).await;
+            this.update(cx, |this, cx| {
+                this.hooks = state;
+                this.hooks_ready = true;
+                cx.notify();
+            })
+            .ok();
+        })
     }
 
     /// Blinks the cursor preview as a terminal blinks its cursor, while it shows.

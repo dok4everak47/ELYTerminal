@@ -2,10 +2,12 @@
 
 use std::{
     env, fs,
-    io::{ErrorKind, Read},
+    fs::File,
+    io::ErrorKind,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -45,11 +47,83 @@ pub fn text(exe: &Path) -> anyhow::Result<String> {
     Ok(PY.replace("@EXE@", &program))
 }
 
-/// Whether the plugin on disk is this copy's, both of its files.
-pub fn current(exe: &Path, file: &Path) -> bool {
-    let manifest = file.with_file_name(MANIFEST);
-    fs::read_to_string(&manifest).is_ok_and(|kept| kept == YAML)
-        && text(exe).is_ok_and(|text| fs::read_to_string(file).is_ok_and(|kept| kept == text))
+/// Whether Hermes has this copy's plugin, both files, and has it enabled.
+pub fn current(exe: &Path, home: &Path) -> anyhow::Result<bool> {
+    let folder = folder(home);
+    let manifest = folder.join(MANIFEST);
+    let manifest = match fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("agents: cannot read {}", manifest.display()));
+        }
+    };
+    let plugin = folder.join(PLUGIN);
+    let kept = match fs::read_to_string(&plugin) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("agents: cannot read {}", plugin.display()));
+        }
+    };
+    Ok(manifest == YAML && kept == text(exe)? && enabled(home)?)
+}
+
+/// Whether Hermes' own config lists the plugin as enabled.
+fn enabled(home: &Path) -> anyhow::Result<bool> {
+    let file = home.join("config.yaml");
+    let text = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("agents: cannot read {}", file.display()));
+        }
+    };
+    let mut plugins = false;
+    let mut list = None;
+    let mut on = false;
+    let mut off = false;
+    for (number, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or_default().trim_end();
+        let key = line.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if line.len() == key.len() {
+            plugins = key == "plugins:";
+            list = None;
+            continue;
+        }
+        if !plugins {
+            continue;
+        }
+        if let Some(item) = key.strip_prefix("- ") {
+            match list {
+                Some("enabled") if item.trim() == NAME => on = true,
+                Some("disabled") if item.trim() == NAME => off = true,
+                _ => {}
+            }
+            continue;
+        }
+        list = None;
+        let Some((name, value)) = key.split_once(':') else {
+            bail!("agents: {} line {}: no key", file.display(), number + 1);
+        };
+        match (name.trim(), value.trim()) {
+            ("enabled", "") | ("enabled", "~") | ("enabled", "null") => list = Some("enabled"),
+            ("disabled", "") | ("disabled", "~") | ("disabled", "null") => list = Some("disabled"),
+            ("enabled", "[]") | ("disabled", "[]") => {}
+            ("enabled", _) | ("disabled", _) => bail!(
+                "agents: {} line {}: the plugins' {} is no block list",
+                file.display(),
+                number + 1,
+                name.trim()
+            ),
+            _ => {}
+        }
+    }
+    Ok(on && !off)
 }
 
 /// Writes the plugin and has Hermes enable it, or has Hermes remove it.
@@ -57,23 +131,32 @@ pub fn edit(exe: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
     let folder = folder(home);
     let hermes = program()?;
     if add && let Err(error) = write(exe, &folder) {
-        leave_none(&folder);
-        return Err(error);
+        return Err(leaving(error, &folder));
     }
-    let done = run(&hermes, add, home);
-    if add && done.is_err() {
+    let done = run(&hermes, add, home, WAIT);
+    match done {
         // Enabling failed: leave no plugin Hermes has not taken.
-        leave_none(&folder);
+        Err(error) if add => Err(leaving(error, &folder)),
+        done => done,
     }
-    done
+}
+
+/// `error`, with why the plugin a failed install wrote stays behind.
+fn leaving(error: anyhow::Error, folder: &Path) -> anyhow::Error {
+    match leave_none(folder) {
+        Ok(()) => error,
+        Err(left) => error.context(format!("{left:#}")),
+    }
 }
 
 /// Removes what an install wrote, since Hermes has not taken it.
-fn leave_none(folder: &Path) {
+fn leave_none(folder: &Path) -> anyhow::Result<()> {
     match fs::remove_dir_all(folder) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => log::warn!("agents: cannot remove {}: {error}", folder.display()),
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            Err(error).with_context(|| format!("agents: cannot remove {}", folder.display()))
+        }
     }
 }
 
@@ -90,8 +173,8 @@ pub(crate) fn write(exe: &Path, folder: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `hermes plugins enable` or `remove`, on the same home this app found, and no longer than `WAIT`.
-fn run(hermes: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
+/// `hermes plugins enable` or `remove`, on the same home this app found, and no longer than `wait`.
+pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyhow::Result<()> {
     let doing = if add { "enable" } else { "remove" };
     let mut command = Command::new(hermes);
     if add {
@@ -99,51 +182,79 @@ fn run(hermes: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
     } else {
         command.args(["plugins", "remove", NAME]);
     }
+    let (out, err) = (spill(), spill());
+    let out_file =
+        File::create(&out).with_context(|| format!("agents: cannot open {}", out.display()))?;
+    let err_file = match File::create(&err) {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = fs::remove_file(&out);
+            return Err(error).with_context(|| format!("agents: cannot open {}", err.display()));
+        }
+    };
+    // Files, not pipes: a descendant that holds them open holds nothing of ours.
     let mut child = command
         .env("HERMES_HOME", home)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(Stdio::from(out_file))
+        .stderr(Stdio::from(err_file))
         .spawn()
         .with_context(|| format!("agents: cannot run {}", hermes.display()))?;
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < WAIT => thread::sleep(Duration::from_millis(50)),
+            Ok(None) if started.elapsed() < wait => thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                clear(&[&out, &err]);
                 bail!(
                     "agents: hermes {doing} {NAME} took over {} s",
-                    WAIT.as_secs()
+                    wait.as_secs()
                 );
             }
-            Err(error) => bail!("agents: cannot run {}: {error}", hermes.display()),
+            Err(error) => {
+                clear(&[&out, &err]);
+                bail!("agents: cannot run {}: {error}", hermes.display());
+            }
         }
     };
-    let mut out = String::new();
-    let mut err = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        pipe.read_to_string(&mut out)
-            .with_context(|| format!("agents: cannot read hermes {doing}'s output"))?;
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        pipe.read_to_string(&mut err)
-            .with_context(|| format!("agents: cannot read hermes {doing}'s error"))?;
-    }
+    let said = fs::read_to_string(&out)
+        .with_context(|| format!("agents: cannot read hermes {doing}'s output"))?;
+    let errs = fs::read_to_string(&err)
+        .with_context(|| format!("agents: cannot read hermes {doing}'s error"))?;
+    clear(&[&out, &err]);
     if !status.success() {
         bail!(
             "agents: hermes {doing} {NAME} failed: {status}: {}",
-            err.trim()
+            errs.trim()
         );
     }
     log::debug!(
         "agents: hermes {} {NAME}: {}",
         if add { "enabled" } else { "removed" },
-        out.trim()
+        said.trim()
     );
     Ok(())
+}
+
+/// A file Hermes' output goes to, named for this process and call.
+fn spill() -> PathBuf {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    env::temp_dir().join(format!("elyterminal-hermes-{}-{count}", std::process::id()))
+}
+
+/// Removes what `run` spilled.
+fn clear(paths: &[&Path]) {
+    for path in paths {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => log::warn!("agents: cannot remove {}: {error}", path.display()),
+        }
+    }
 }
 
 /// The `hermes` program: on `PATH`, or where its installer puts it.

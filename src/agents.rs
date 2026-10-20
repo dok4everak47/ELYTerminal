@@ -154,10 +154,10 @@ pub fn survey(exe: &Path, files: &[(Agent, PathBuf)]) -> State {
     state
 }
 
-/// Whether `file` names this program's report of `agent`.
+/// Whether `file` names this program's report of `agent` under every event it writes.
 fn installed(exe: &Path, file: &Path, agent: Agent) -> anyhow::Result<bool> {
     if agent == Agent::Hermes {
-        return Ok(hermes::current(exe, file));
+        return hermes::current(exe, &hermes::home()?);
     }
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -172,15 +172,20 @@ fn installed(exe: &Path, file: &Path, agent: Agent) -> anyhow::Result<bool> {
         .get("hooks")
         .and_then(Value::as_object)
         .is_some_and(|hooks| {
-            hooks.values().any(|list| {
-                list.as_array().is_some_and(|groups| {
-                    groups.iter().any(|group| {
-                        group
-                            .get("hooks")
-                            .and_then(Value::as_array)
-                            .is_some_and(|list| list.iter().any(|hook| names(hook, agent.name())))
+            agent.events().iter().all(|event| {
+                hooks
+                    .get(*event)
+                    .and_then(Value::as_array)
+                    .is_some_and(|groups| {
+                        groups.iter().any(|group| {
+                            group
+                                .get("hooks")
+                                .and_then(Value::as_array)
+                                .is_some_and(|list| {
+                                    list.iter().any(|hook| names(hook, agent.name()))
+                                })
+                        })
                     })
-                })
             })
         });
     Ok(found)

@@ -1,4 +1,9 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 
@@ -121,6 +126,38 @@ fn a_file_says_whether_its_agent_reports() {
 }
 
 #[test]
+fn a_partial_install_reads_as_none_and_install_fills_it() {
+    let folder = folder("partial");
+    let file = folder.join("settings.json");
+    let exe = Path::new("/opt/elyterminal");
+    let one = json!({"hooks": {"Stop": [group("/opt/elyterminal hook claude Stop")]}});
+    write(&file, &one).expect("the file");
+    assert!(
+        !installed(exe, &file, Agent::Claude).expect("a read"),
+        "one event of ten is no install"
+    );
+    let root = merged(one, exe, Agent::Claude, true).expect("a merge");
+    write(&file, &root).expect("the file");
+    assert!(installed(exe, &file, Agent::Claude).expect("a read"));
+}
+
+#[test]
+fn removing_one_agent_leaves_the_other_agent_hook() {
+    let exe = Path::new("/opt/elyterminal");
+    let before = json!({"hooks": {"Stop": [
+        group("/opt/elyterminal hook codex Stop"),
+        group("/opt/elyterminal hook claude Stop"),
+    ]}});
+    let after = merged(before, exe, Agent::Claude, false).expect("a merge");
+    let stop = after["hooks"]["Stop"].as_array().expect("a list");
+    assert_eq!(stop.len(), 1);
+    assert_eq!(
+        stop[0]["hooks"][0]["command"],
+        "/opt/elyterminal hook codex Stop"
+    );
+}
+
+#[test]
 fn a_settings_file_that_is_no_json_is_refused_by_name() {
     let folder = folder("broken");
     let file = folder.join("settings.json");
@@ -132,10 +169,13 @@ fn a_settings_file_that_is_no_json_is_refused_by_name() {
 
 #[test]
 fn hermes_plugin_names_this_copy_and_only_this_copy() {
-    let folder = folder("hermes");
-    let file = folder.join("__init__.py");
+    let home = folder("hermes");
+    let plugin = hermes::folder(&home);
     let exe = Path::new("/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal");
-    assert!(!hermes::current(exe, &file), "no plugin reads as none");
+    assert!(
+        !hermes::current(exe, &home).expect("a read"),
+        "no plugin reads as none"
+    );
     let text = hermes::text(exe).expect("a plugin");
     assert!(
         text.contains(
@@ -143,11 +183,89 @@ fn hermes_plugin_names_this_copy_and_only_this_copy() {
         ),
         "{text}"
     );
-    hermes::write(exe, &folder).expect("the plugin");
-    assert!(hermes::current(exe, &file));
-    assert!(!hermes::current(Path::new("/old/place/elyterminal"), &file));
-    fs::remove_file(folder.join("plugin.yaml")).expect("the manifest goes");
-    assert!(!hermes::current(exe, &file), "both files are the plugin");
+    hermes::write(exe, &plugin).expect("the plugin");
+    assert!(
+        !hermes::current(exe, &home).expect("a read"),
+        "written but not enabled yet"
+    );
+    fs::write(
+        home.join("config.yaml"),
+        "# hand-written\nplugins:\n  enabled:\n    - coucou\n    - elyterminal-agent-status\n  disabled: []\n",
+    )
+    .expect("a config");
+    assert!(hermes::current(exe, &home).expect("a read"));
+    assert!(!hermes::current(Path::new("/old/place/elyterminal"), &home).expect("a read"));
+    fs::remove_file(plugin.join("plugin.yaml")).expect("the manifest goes");
+    assert!(
+        !hermes::current(exe, &home).expect("a read"),
+        "both files are the plugin"
+    );
+}
+
+#[test]
+fn a_plugin_hermes_disabled_is_not_installed() {
+    let home = folder("hermes-disabled");
+    let plugin = hermes::folder(&home);
+    let exe = Path::new("/opt/elyterminal");
+    hermes::write(exe, &plugin).expect("the plugin");
+    let config = home.join("config.yaml");
+    fs::write(
+        &config,
+        "plugins:\n  enabled:\n    - elyterminal-agent-status\n",
+    )
+    .expect("a config");
+    assert!(hermes::current(exe, &home).expect("a read"));
+    fs::write(
+        &config,
+        "plugins:\n  enabled:\n    - elyterminal-agent-status\n  disabled:\n    - elyterminal-agent-status\n",
+    )
+    .expect("a config");
+    assert!(
+        !hermes::current(exe, &home).expect("a read"),
+        "disabled wins"
+    );
+    fs::write(&config, "plugins:\n  enabled: [coucou]\n").expect("a config");
+    let error = hermes::current(exe, &home).expect_err("a flow list is no block list");
+    assert!(format!("{error:#}").contains("config.yaml"), "{error:#}");
+}
+
+/// A fake Hermes of `script`, executable, in a folder of its own.
+fn fake_hermes(name: &str, script: &str) -> PathBuf {
+    let folder = folder(name);
+    let fake = folder.join("hermes");
+    fs::write(&fake, script).expect("a fake");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("an executable");
+    fake
+}
+
+#[test]
+fn a_hermes_whose_child_holds_its_output_does_not_hold_the_button() {
+    let fake = fake_hermes("hermes-hold", "#!/bin/sh\n(sleep 10) &\nexit 0\n");
+    let started = Instant::now();
+    hermes::run(
+        &fake,
+        true,
+        fake.parent().expect("a home"),
+        Duration::from_secs(10),
+    )
+    .expect("a run");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the descendant holds a file, not a pipe"
+    );
+}
+
+#[test]
+fn a_hermes_that_will_not_finish_is_named_stuck() {
+    let fake = fake_hermes("hermes-stuck", "#!/bin/sh\nsleep 10\n");
+    let error = hermes::run(
+        &fake,
+        true,
+        fake.parent().expect("a home"),
+        Duration::from_millis(100),
+    )
+    .expect_err("a stuck hermes");
+    assert!(format!("{error:#}").contains("took over"), "{error:#}");
 }
 
 #[test]

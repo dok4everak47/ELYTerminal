@@ -109,7 +109,7 @@ impl SettingsWindow {
                     .description("Peeks over the window, her face as your sessions are")
                     .control(ely),
             )
-            .row(hooks_row(&this, &self.hooks));
+            .row(hooks_row(&this, &self.hooks, self.hooks_ready));
         let keys = SettingsSection::new("Shortcuts")
             .row(KeyboardShortcutsList::new(shortcuts(cx), &self.search));
         div().flex().flex_col().gap_6().child(section).child(keys)
@@ -117,8 +117,11 @@ impl SettingsWindow {
 }
 
 /// The agents' hooks, and the press that installs or removes them.
-fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State) -> SettingsRow {
+fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State, ready: bool) -> SettingsRow {
     let row = SettingsRow::new("Agent hooks");
+    if !ready {
+        return row.description("Reading the agents' configs");
+    }
     if state.present.is_empty() {
         return row.description("No Claude Code, Codex or Hermes here");
     }

@@ -1,0 +1,245 @@
+use super::*;
+use serde_json::json;
+
+fn said(event: &str, payload: Value) -> Option<Record> {
+    reading(event, &payload)
+}
+
+#[test]
+fn a_prompt_is_the_task_and_a_tool_is_the_last_action() {
+    let prompt = said(
+        "UserPromptSubmit",
+        json!({"prompt": "fix the failing auth test"}),
+    );
+    assert_eq!(
+        prompt,
+        Some(Record::state("working").title(Some("fix the failing auth test".into())))
+    );
+    let call = said(
+        "PreToolUse",
+        json!({"tool_name": "Bash", "tool_input": {"command": "cargo test auth"}}),
+    );
+    assert_eq!(
+        call,
+        Some(Record::state("working").msg(Some("Bash: cargo test auth".into())))
+    );
+    assert_eq!(
+        said("PostToolUse", json!({"tool_name": "Read"})),
+        Some(Record::state("working").msg(Some("Read".into())))
+    );
+}
+
+#[test]
+fn a_permission_waits_and_a_stop_is_done() {
+    assert_eq!(
+        said(
+            "Notification",
+            json!({"notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"})
+        ),
+        Some(
+            Record::state("blocked")
+                .kind("permission")
+                .title(Some("Claude needs your permission to use Bash".into()))
+        )
+    );
+    assert_eq!(
+        said(
+            "PermissionRequest",
+            json!({"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}})
+        ),
+        Some(
+            Record::state("blocked")
+                .kind("permission")
+                .msg(Some("Bash: rm -rf build".into()))
+        )
+    );
+    assert_eq!(
+        said(
+            "Notification",
+            json!({"notification_type": "elicitation_dialog"})
+        ),
+        Some(Record::state("blocked").kind("question"))
+    );
+    assert_eq!(said("Stop", json!({})), Some(Record::state("done")));
+    assert_eq!(said("StopFailure", json!({})), Some(Record::state("error")));
+    assert_eq!(said("SessionEnd", json!({})), Some(Record::state("clear")));
+    assert_eq!(said("SubagentStop", json!({})), None);
+    assert_eq!(
+        said("Notification", json!({"notification_type": "auth_success"})),
+        None
+    );
+}
+
+#[test]
+fn a_record_is_one_osc_7501_body() {
+    let blocked = sequence(
+        "claude",
+        &Record::state("blocked")
+            .kind("permission")
+            .title(Some("Fix auth".into()))
+            .msg(Some("Bash: ls".into())),
+    );
+    assert_eq!(
+        blocked,
+        "\x1b]7501;state=blocked:kind=permission:id=claude:app=claude:title=Rml4IGF1dGg=:msg=QmFzaDogbHM=\x1b\\"
+    );
+    assert_eq!(
+        sequence("codex", &Record::state("clear")),
+        "\x1b]7501;state=clear:id=codex:app=codex\x1b\\"
+    );
+}
+
+/// One record as the terminal reads it, through the OSC 7501 parser both sides share.
+fn through(record: &Record) -> crate::term::status::Status {
+    use crate::term::status;
+    let sequence = sequence("claude", record);
+    let body = sequence
+        .strip_prefix("\x1b]7501;")
+        .and_then(|rest| rest.strip_suffix("\x1b\\"))
+        .expect("one OSC 7501 sequence");
+    status::read(body.as_bytes(), sequence.len()).expect("the terminal takes it")
+}
+
+#[test]
+fn every_record_the_hook_writes_is_one_the_terminal_reads() {
+    use crate::term::status::{Kind, State, Status};
+    let cases: [(&str, Value, State, Option<Kind>); 12] = [
+        ("SessionStart", json!({}), State::Idle, None),
+        (
+            "UserPromptSubmit",
+            json!({"prompt": "fix auth"}),
+            State::Working,
+            None,
+        ),
+        (
+            "PreToolUse",
+            json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            State::Working,
+            None,
+        ),
+        (
+            "PostToolUse",
+            json!({"tool_name": "Read"}),
+            State::Working,
+            None,
+        ),
+        (
+            "PostToolUseFailure",
+            json!({"tool_name": "Read"}),
+            State::Working,
+            None,
+        ),
+        (
+            "PermissionRequest",
+            json!({"tool_name": "Bash"}),
+            State::Blocked,
+            Some(Kind::Permission),
+        ),
+        (
+            "Notification",
+            json!({"notification_type": "permission_prompt"}),
+            State::Blocked,
+            Some(Kind::Permission),
+        ),
+        (
+            "Notification",
+            json!({"notification_type": "elicitation_dialog"}),
+            State::Blocked,
+            Some(Kind::Question),
+        ),
+        (
+            "Notification",
+            json!({"notification_type": "idle_prompt"}),
+            State::Done,
+            None,
+        ),
+        ("Stop", json!({}), State::Done, None),
+        ("Interrupt", json!({}), State::Done, None),
+        ("StopFailure", json!({}), State::Error, None),
+    ];
+    for (event, payload, state, kind) in cases {
+        let record = reading(event, &payload).unwrap_or_else(|| panic!("{event} says nothing"));
+        let Status::Report(id, read) = through(&record) else {
+            panic!("{event} is no report");
+        };
+        assert_eq!(id, "claude", "{event}");
+        assert_eq!(read.state, state, "{event}");
+        assert_eq!(read.kind, kind, "{event}");
+        assert_eq!(read.app.as_deref(), Some("claude"), "{event}");
+    }
+    let clear = reading("SessionEnd", &json!({})).expect("a record");
+    assert_eq!(through(&clear), Status::Clear(Some("claude".into())));
+}
+
+#[test]
+fn the_terminal_reads_the_record_as_its_own() {
+    use crate::term::status::{Kind, State, Status};
+    let record = Record::state("blocked")
+        .kind("permission")
+        .title(Some("Fix auth".into()))
+        .msg(Some("Bash: ls".into()));
+    let Status::Report(id, said) = through(&record) else {
+        panic!("no report");
+    };
+    assert_eq!(id, "claude");
+    assert_eq!(said.state, State::Blocked);
+    assert_eq!(said.kind, Some(Kind::Permission));
+    assert_eq!(said.app.as_deref(), Some("claude"));
+    assert_eq!(said.title.as_deref(), Some("Fix auth"));
+    assert_eq!(said.msg.as_deref(), Some("Bash: ls"));
+}
+
+#[test]
+fn a_prompt_waits_for_the_tools_that_follow_it() {
+    let payload = json!({"session_id": format!("elyterminal-hook-test-{}", std::process::id())});
+    let event = |event: &str, said: Value| {
+        let mut record = reading(event, &said).expect("a record");
+        keep(event, &payload, &mut record);
+        record
+    };
+    event("UserPromptSubmit", json!({"prompt": "fix auth"}));
+    let call = event("PreToolUse", json!({"tool_name": "Bash"}));
+    assert_eq!(call.title.as_deref(), Some("fix auth"), "the task stays");
+    let stop = event("Stop", json!({}));
+    assert_eq!(stop.title.as_deref(), Some("fix auth"));
+    assert_eq!(stop.msg.as_deref(), Some("Bash"), "and the action with it");
+    event("SessionEnd", json!({}));
+    let later = event("PreToolUse", json!({"tool_name": "Read"}));
+    assert_eq!(later.title, None, "a new session starts clean");
+}
+
+#[test]
+fn a_long_tool_name_is_cut_before_the_terminal_drops_it() {
+    let name = format!("\u{1b}{}", "x".repeat(5000));
+    let record = said(
+        "PreToolUse",
+        json!({"tool_name": name, "tool_input": {"command": "y".repeat(5000)}}),
+    )
+    .expect("a record");
+    let msg = record.msg.clone().expect("a message");
+    assert!(msg.len() <= 120, "{} bytes", msg.len());
+    assert!(!msg.chars().any(char::is_control), "{msg}");
+    through(&record);
+    let failed =
+        said("PostToolUseFailure", json!({"tool_name": "z".repeat(5000)})).expect("a record");
+    assert!(
+        failed.msg.expect("a message").len() <= 120,
+        "the suffix fits too"
+    );
+}
+
+#[test]
+fn a_text_goes_on_one_line_and_is_cut_on_a_character_edge() {
+    assert_eq!(clip("a\nb\tc  d", 100), "a b c d");
+    assert_eq!(clip("héllo", 2), "h");
+    assert_eq!(clip("ééé", 4), "éé");
+}
+
+#[test]
+fn ps_names_a_parent_and_its_terminal() {
+    assert_eq!(shown(b"  1 ttys001\n"), Some((1, Some("ttys001".into()))));
+    assert_eq!(shown(b"  1 ??\n"), Some((1, None)));
+    assert_eq!(shown(b"42 ?"), Some((42, None)));
+    assert_eq!(shown(b"garbage"), None);
+    assert_eq!(shown(b""), None);
+}
