@@ -178,6 +178,24 @@ fn an_event_that_reports_another_event_is_no_install() {
 }
 
 #[test]
+fn an_existing_temp_is_no_way_in() {
+    use std::os::unix::fs::symlink;
+    let folder = folder("temp-link");
+    let file = folder.join("settings.json");
+    let victim = folder.join("victim");
+    fs::write(&victim, "kept").expect("a file");
+    fs::write(&file, "{}").expect("a config");
+    // The name an older copy wrote; the write now never opens an existing entry.
+    let temp = folder.join(format!(".settings.json.{}.tmp", std::process::id()));
+    symlink(&victim, &temp).expect("a link");
+    let exe = Path::new("/opt/elyterminal");
+    let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
+    write(&file, &root).expect("the write");
+    assert_eq!(fs::read_to_string(&victim).expect("the victim"), "kept");
+    assert!(installed(exe, &file, Agent::Claude).expect("a read"));
+}
+
+#[test]
 fn a_new_config_is_private_and_an_existing_mode_stays() {
     use std::os::unix::fs::PermissionsExt;
     let folder = folder("modes");
@@ -275,6 +293,24 @@ fn a_plugin_hermes_disabled_is_not_installed() {
     assert!(
         !hermes::current(exe, &home).expect("a read"),
         "disabled wins"
+    );
+    fs::write(
+        &config,
+        "plugins:\n  enabled:\n    - \"elyterminal-agent-status\"\n  disabled:\n    - \"elyterminal-agent-status\"\n",
+    )
+    .expect("a config");
+    assert!(
+        !hermes::current(exe, &home).expect("a read"),
+        "a quoted name counts alike"
+    );
+    fs::write(
+        &config,
+        "plugins:\n  enabled:\n    - 'elyterminal-agent-status'\n",
+    )
+    .expect("a config");
+    assert!(
+        hermes::current(exe, &home).expect("a read"),
+        "a quoted enabled name counts"
     );
     fs::write(&config, "plugins:\n  enabled: [coucou]\n").expect("a config");
     let error = hermes::current(exe, &home).expect_err("a flow list is no block list");

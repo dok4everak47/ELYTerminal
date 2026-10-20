@@ -11,6 +11,8 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -18,6 +20,9 @@ use serde_json::Value;
 
 /// ELYTerminal sets this in every session, so the hooks stay quiet in other terminals.
 const MARK: &str = "ELYT_HOOK";
+
+/// Names a hook's temp files apart within its process.
+static COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// The agents that name this program, in their config or their plugin.
 pub const AGENTS: [&str; 3] = ["claude", "codex", "hermes"];
@@ -268,21 +273,44 @@ fn save(file: &Path, title: Option<String>, msg: Option<String>) {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let temp = file.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
-    let write = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temp)
-        .and_then(|mut temp| temp.write_all(text.as_bytes()));
-    match write.and_then(|()| fs::rename(&temp, file)) {
-        Ok(()) => {}
-        Err(error) => {
-            eprintln!("elyterminal hook: cannot keep the prompt: {error}");
-            let _ = fs::remove_file(&temp);
+    for _ in 0..8 {
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|age| age.subsec_nanos())
+            .unwrap_or(0);
+        let temp = file.with_file_name(format!(
+            ".{name}.{}.{nanos}.{count}.tmp",
+            std::process::id()
+        ));
+        let opened = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp);
+        let mut temp_file = match opened {
+            Ok(temp_file) => temp_file,
+            // A name is taken: another is no guess of anyone's.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+                return;
+            }
+        };
+        let write = temp_file
+            .write_all(text.as_bytes())
+            .and_then(|()| temp_file.sync_all());
+        drop(temp_file);
+        match write.and_then(|()| fs::rename(&temp, file)) {
+            Ok(()) => return,
+            Err(error) => {
+                eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+                let _ = fs::remove_file(&temp);
+                return;
+            }
         }
     }
+    eprintln!("elyterminal hook: no temp file beside {}", file.display());
 }
 
 /// A session's fields, as its last report left them.

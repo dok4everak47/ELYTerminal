@@ -108,8 +108,8 @@ fn enabled(home: &Path) -> anyhow::Result<bool> {
         }
         if let Some(item) = key.strip_prefix("- ") {
             match list {
-                Some("enabled") if item.trim() == NAME => on = true,
-                Some("disabled") if item.trim() == NAME => off = true,
+                Some("enabled") if scalar(item) == NAME => on = true,
+                Some("disabled") if scalar(item) == NAME => off = true,
                 _ => {}
             }
             continue;
@@ -132,6 +132,20 @@ fn enabled(home: &Path) -> anyhow::Result<bool> {
         }
     }
     Ok(on && !off)
+}
+
+/// A block list's item with the quotes YAML may put around it taken off.
+fn scalar(item: &str) -> &str {
+    let item = item.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = item
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner;
+        }
+    }
+    item
 }
 
 /// Writes the plugin and has Hermes enable it, or has Hermes remove it.

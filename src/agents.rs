@@ -12,9 +12,11 @@ use std::{
     io::{ErrorKind, Write as _},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::Context as _;
+use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
 /// The program name a hook command names, whatever copy of the app wrote it.
@@ -389,31 +391,56 @@ fn read(file: &Path) -> anyhow::Result<Value> {
 /// Writes `root` to `file` whole, so a reader sees the old file or the new.
 fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
     let file = target(file)?;
-    let name = file
-        .file_name()
-        .context("agents: the settings file has no name")?;
-    let temp = file.with_file_name(format!(
-        ".{}.{}.tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
     // A config the user keeps private stays private, and a new one is theirs alone.
     let mode = fs::metadata(&file)
         .map(|meta| meta.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    let text = serde_json::to_string_pretty(root)?;
-    let mut temp_file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(mode)
-        .open(&temp)
-        .with_context(|| format!("agents: cannot write {}", temp.display()))?;
-    temp_file
-        .write_all((text + "\n").as_bytes())
-        .with_context(|| format!("agents: cannot write {}", temp.display()))?;
+    let text = serde_json::to_string_pretty(root)? + "\n";
+    let (temp, mut temp_file) = pour(&file)?;
+    let wrote = temp_file
+        .write_all(text.as_bytes())
+        .and_then(|()| temp_file.set_permissions(fs::Permissions::from_mode(mode)));
     drop(temp_file);
+    if let Err(error) = wrote {
+        let _ = fs::remove_file(&temp);
+        return Err(error).with_context(|| format!("agents: cannot write {}", temp.display()));
+    }
     fs::rename(&temp, &file).with_context(|| format!("agents: cannot replace {}", file.display()))
+}
+
+/// A new file beside `file`, of a name no other process can guess, never an existing entry.
+fn pour(file: &Path) -> anyhow::Result<(PathBuf, fs::File)> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = file
+        .file_name()
+        .context("agents: the settings file has no name")?
+        .to_string_lossy()
+        .into_owned();
+    for _ in 0..8 {
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|age| age.subsec_nanos())
+            .unwrap_or(0);
+        let temp = file.with_file_name(format!(
+            ".{name}.{}.{nanos}.{count}.tmp",
+            std::process::id()
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)
+        {
+            Ok(temp_file) => return Ok((temp, temp_file)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("agents: cannot write {}", temp.display()));
+            }
+        }
+    }
+    bail!("agents: no temp file beside {}", file.display())
 }
 
 /// The file itself, or the file a symlink names, so a dotfile link stays a link.

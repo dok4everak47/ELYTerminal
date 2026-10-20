@@ -24,7 +24,9 @@ def _report(event, payload):
 
 
 def _session(kwargs):
-    return {"session_id": kwargs.get("session_id") or ""}
+    return {
+        "session_id": kwargs.get("session_id") or kwargs.get("session_key") or ""
+    }
 
 
 def _text(value):
