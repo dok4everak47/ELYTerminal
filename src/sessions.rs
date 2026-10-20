@@ -6,10 +6,10 @@ use std::{
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton},
     lists::ListItem,
-    primitives::{Icon, IconName, Tooltip},
-    theme::{ActiveTheme, ControlSize, IconSize},
+    primitives::{Icon, IconName},
+    theme::{ActiveTheme, ControlSize},
 };
-use gpui::{AnyElement, App, Entity, SharedString, Subscription, Task, div, prelude::*, rems};
+use gpui::{AnyElement, App, Entity, SharedString, Subscription, Task, div, prelude::*};
 
 use crate::{
     git,
@@ -20,6 +20,8 @@ use crate::{
 pub mod groups;
 pub mod orb;
 mod pending;
+pub mod sprite;
+mod status;
 
 use orb::Look;
 
@@ -53,14 +55,37 @@ impl Session {
         look(view.records().shown().map(|(_, record)| record), failed)
     }
 
-    /// Notes the look its mark takes `now`; true while the mark moves.
+    /// Notes the look its mark takes `now`; true while the mark or its critter moves.
     pub fn note(&mut self, now: Instant, cx: &App) -> bool {
         let shows = self.looks(cx);
         if self.look.map(|(shown, _)| shown) != shows {
             self.look = shows.map(|shows| (shows, now));
         }
-        self.look
-            .is_some_and(|(look, since)| orb::moves(look, now.saturating_duration_since(since)))
+        let Some((look, since)) = self.look else {
+            return false;
+        };
+        let elapsed = now.saturating_duration_since(since);
+        if orb::moves(look, elapsed)
+            || matches!(look, Look::Done) && elapsed < crate::workspace::sigil::FLARE
+        {
+            return true;
+        }
+        self.critter(now, cx)
+            .is_some_and(|(_, mood, _)| mood.moves() && !cx.theme().reduced_motion)
+    }
+
+    /// The agent its row shows and the mood it is in now, with the mood's age.
+    pub fn critter(
+        &self,
+        now: Instant,
+        cx: &App,
+    ) -> Option<(Agent, sprite::Mood, std::time::Duration)> {
+        let view = self.terminal.read(cx);
+        let agent = view.agent?;
+        let (look, since) = self.look?;
+        let elapsed = now.saturating_duration_since(since);
+        let record = view.records().shown().map(|(_, record)| record);
+        Some((agent, sprite::Mood::of(look, elapsed, record), elapsed))
     }
 }
 
@@ -145,17 +170,24 @@ pub fn row(
     if let Some(facts) = facts(terminal.agent, session.summary.as_ref()) {
         item = item.detail(facts);
     }
-    let mark = mark(session, now, cx);
+    let lead = match session.critter(now, cx) {
+        Some((agent, mood, elapsed)) => Some(status::tipped(
+            session,
+            sprite::avatar(agent, mood, elapsed, cx),
+            cx,
+        )),
+        None => status::mark(session, now, cx),
+    };
     let bell = session
         .bell
         .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    if mark.is_some() || bell.is_some() {
+    if lead.is_some() || bell.is_some() {
         item = item.leading(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
-                .children(mark)
+                .children(lead)
                 .children(bell),
         );
     }
@@ -180,50 +212,6 @@ pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
             (Some((State::Idle, _)), false) => Look::Idle,
             (None, false) => return None,
         },
-    )
-}
-
-/// The session's mark: its look's dots in its state's color; hover lists the records.
-fn mark(session: &Session, now: Instant, cx: &App) -> Option<AnyElement> {
-    let (look, since) = session.look?;
-    let theme = cx.theme();
-    let colors = &theme.colors;
-    let color = match look {
-        Look::Working(_) => colors.info,
-        Look::Waiting => colors.warning,
-        Look::Error => colors.danger,
-        Look::Done => colors.success,
-        Look::Idle => colors.fg_muted,
-    };
-    let pid = session.terminal.read(cx).pid() as usize;
-    // Hover reads the records as they stand, so an open one follows them, and scrolls within the window.
-    let watched = session.terminal.downgrade();
-    let tip = Tooltip::rich(move |window, cx| {
-        let lines = watched.upgrade().map_or_else(Vec::new, |terminal| {
-            let view = terminal.read(cx);
-            hover(view.records(), view.ended().filter(|&code| code != 0))
-        });
-        let room = window.viewport_size().height - rems(3.).to_pixels(window.rem_size());
-        div()
-            .id("session-hover")
-            .max_h(room)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .children(lines)
-            .into_any_element()
-    });
-    // Every mark takes a 24-pixel box, so the title stays put as the state changes.
-    Some(
-        div()
-            .id(("session-status", pid))
-            .size(theme.icon_size(IconSize::Xl))
-            .flex()
-            .items_center()
-            .justify_center()
-            .hoverable_tooltip(tip)
-            .child(orb::lattice(look, color, now, since))
-            .into_any_element(),
     )
 }
 

@@ -84,6 +84,8 @@ Ghostty is the bar for what the terminal does. ELYTerminal owns its engine on `a
 - The mark is 3 by 3 dots that move: work ripples, or fills by its progress; waiting dips; a settled state draws its shape, then holds still.
 - Sessions whose folders lie in one Git work tree show under a header naming it: what they are doing, `1 working · 1 waiting`, and how many run an agent; a press folds them. A work tree holding one session shows no header.
 - Claude Code, Codex and Hermes report what they are doing to their session, through hooks Settings › Terminal installs in each agent's own config and takes out again — Claude Code's and Codex's a command of their JSON, Hermes a plugin of its own: the prompt as the task, the tool they run and its argument, a permission they wait on, their end. The record feeds the row's mark and its hover, as OSC 7501 does.
+- The sessions column shows its agents living, after Tellurion: an agent's row leads with a pixel critter in its state's color, its mood following what the session reports — reading, editing, running, thinking, waiting, shaking on an error, sparkling after a finish — and a session with no agent keeps its 3 by 3-dot mark.
+- The column's header carries a sigil: the orb at its heart, one pixel per working agent orbiting it, amber ticks while one waits, and a gold ring after a finish.
 - System notifications on macOS and Linux: a session that starts waiting, finishes or fails, and a program's OSC 9, 777 or 99 notification, post one while the window is not active or the session is hidden, one a session every 3 seconds at most; it names the session, and a press on it shows the window and the session. On macOS only the app bundle posts them.
 
 ## 8. Right panel: Files

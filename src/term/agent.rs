@@ -29,6 +29,7 @@ pub enum Agent {
     Mistral,
     Kiro,
     Antigravity,
+    Hermes,
 }
 
 impl Agent {
@@ -51,6 +52,7 @@ impl Agent {
             Self::Mistral => "Mistral",
             Self::Kiro => "Kiro",
             Self::Antigravity => "Antigravity",
+            Self::Hermes => "Hermes",
         }
     }
 }
@@ -73,6 +75,7 @@ const NAMES: &[(&str, Agent)] = &[
     ("mistral", Agent::Mistral),
     ("kiro", Agent::Kiro),
     ("antigravity", Agent::Antigravity),
+    ("hermes", Agent::Hermes),
 ];
 
 /// A path's file name, without its folders.

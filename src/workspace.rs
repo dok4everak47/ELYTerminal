@@ -29,6 +29,7 @@ use crate::{
 
 mod column;
 mod events;
+pub(crate) mod sigil;
 mod widths;
 
 use column::column_toggle;
@@ -390,9 +391,17 @@ impl Render for Workspace {
                 .on_click(move |_, window, cx| {
                     workspace.update(cx, |this, cx| this.new_session(window, cx))
                 });
+            let pulse = sigil::pulse(&self.sessions, now);
             shell = shell.column(
                 self.side_column(Side::Sessions, cx)
-                    .leading(left)
+                    .leading(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(sigil::sigil(pulse, now, cx))
+                            .child(left),
+                    )
                     .action(new)
                     .child(
                         div()
