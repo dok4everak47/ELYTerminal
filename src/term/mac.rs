@@ -4,9 +4,19 @@ use anyhow::Context as _;
 use block::ConcreteBlock;
 use objc::{
     class, msg_send,
-    runtime::{BOOL, NO, Object},
+    runtime::{BOOL, NO, Object, YES},
     sel, sel_impl,
 };
+
+/// Whether the system asks for motion to be reduced.
+pub fn reduced_motion() -> bool {
+    // SAFETY: AppKit's shared workspace answers on the main thread, where gpui renders.
+    unsafe {
+        let workspace: *mut Object = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let reduced: BOOL = msg_send![workspace, accessibilityDisplayShouldReduceMotion];
+        reduced == YES
+    }
+}
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {

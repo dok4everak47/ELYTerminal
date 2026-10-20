@@ -12,8 +12,8 @@ use super::orb::Look;
 use crate::term::{Agent, Record};
 
 /// One step of the critter's film, and how long a finished one celebrates.
-const FRAME: f64 = 0.16;
-const CELEBRATE: Duration = Duration::from_secs(6);
+pub const FRAME: Duration = Duration::from_millis(200);
+const CELEBRATE: Duration = Duration::from_secs(5);
 
 /// What the critter looks like it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +37,13 @@ impl Mood {
             Look::Done if elapsed < CELEBRATE => Mood::Celebrating,
             Look::Done | Look::Idle => Mood::Idle,
             Look::Working(_) => match tool(record) {
-                "Read" | "Grep" | "Glob" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch"
-                | "ToolSearch" | "web_search" => Mood::Reading,
-                "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => Mood::Editing,
-                "Bash" | "BashOutput" | "exec_command" | "shell" | "local_shell" => Mood::Running,
+                "Read" | "read_file" | "Grep" | "search_files" | "Glob" | "LS"
+                | "list_directory" | "NotebookRead" | "WebFetch" | "WebSearch" | "web_search"
+                | "ToolSearch" => Mood::Reading,
+                "Edit" | "Write" | "write_file" | "MultiEdit" | "NotebookEdit" | "apply_patch"
+                | "patch" => Mood::Editing,
+                "Bash" | "BashOutput" | "exec_command" | "shell" | "local_shell" | "terminal"
+                | "execute_code" => Mood::Running,
                 _ => Mood::Thinking,
             },
         }
@@ -52,18 +55,18 @@ impl Mood {
     }
 
     fn frame(self, elapsed: Duration) -> u64 {
-        (elapsed.as_secs_f64() / FRAME) as u64
+        (elapsed.as_millis() / FRAME.as_millis()) as u64
     }
 
     fn loop_len(self) -> u64 {
         match self {
-            Mood::Reading => 24,
-            Mood::Thinking => 48,
-            Mood::Editing => 10,
+            Mood::Thinking => 30,
+            Mood::Reading => 16,
+            Mood::Editing => 8,
             Mood::Running => 6,
             Mood::Waiting => 12,
-            Mood::Celebrating => 40,
-            Mood::Failed => 120,
+            Mood::Celebrating => 25,
+            Mood::Failed => 60,
             Mood::Idle => 1,
         }
     }
@@ -96,31 +99,30 @@ fn eyes(mood: Mood, frame: u64) -> Eyes {
             Eyes::Right,
             Eyes::Center,
         ][(frame / 2 % 6) as usize],
-        Mood::Celebrating if frame % 10 < 5 => Eyes::Closed,
-        Mood::Thinking if frame % 16 < 8 => Eyes::Right,
+        Mood::Celebrating if frame % 6 < 3 => Eyes::Closed,
+        Mood::Thinking if frame.is_multiple_of(10) => Eyes::Right,
         Mood::Idle => Eyes::Center,
-        _ if frame.is_multiple_of(34) => Eyes::Closed,
         _ => Eyes::Center,
     }
 }
 
-fn bob(mood: Mood, frame: u64) -> f32 {
+fn hop(mood: Mood, frame: u64) -> f32 {
     match mood {
-        Mood::Waiting | Mood::Celebrating if frame % 6 < 3 => -2.,
-        Mood::Editing if !frame.is_multiple_of(2) => -1.,
+        Mood::Waiting if frame % 8 < 4 => -1.,
+        Mood::Celebrating if frame.is_multiple_of(2) => -2.,
         _ => 0.,
     }
 }
 
-fn jitter(mood: Mood, frame: u64) -> f32 {
-    if mood == Mood::Failed && frame % 30 < 6 {
+fn shake(mood: Mood, frame: u64) -> f32 {
+    if mood == Mood::Failed && frame % 20 < 5 {
         if frame.is_multiple_of(2) { -1. } else { 1. }
     } else {
         0.
     }
 }
 
-/// The critter's pixels: `o` its body, `k` ink, `y` gold, anything else paper.
+/// The critter's pixels: `o` body, `k` ink.
 fn art(agent: Agent, eyes: Eyes) -> &'static [&'static str] {
     match agent {
         Agent::Claude => match eyes {
@@ -129,59 +131,81 @@ fn art(agent: Agent, eyes: Eyes) -> &'static [&'static str] {
             Eyes::Right => &CLAUDE_RIGHT,
             Eyes::Closed => &CLAUDE_CLOSED,
         },
+        Agent::Codex => &CODEX,
         Agent::Hermes => &HERMES,
         _ => &GENERIC,
     }
 }
 
-const CLAUDE_CENTER: [&str; 6] = [
-    "..oooooooo..",
-    "..okooooko..",
-    "oooooooooooo",
-    "oooooooooooo",
-    "..oooooooo..",
-    "..o.o..o.o..",
+const CLAUDE_CENTER: [&str; 8] = [
+    "....o....",
+    "...ooo...",
+    "..ooooo..",
+    ".ooooooo.",
+    ".okooook.",
+    ".ooooooo.",
+    "..ooooo..",
+    "..o.o.o..",
 ];
-const CLAUDE_LEFT: [&str; 6] = [
-    "..oooooooo..",
-    "..kooookoo..",
-    "oooooooooooo",
-    "oooooooooooo",
-    "..oooooooo..",
-    "..o.o..o.o..",
+const CLAUDE_LEFT: [&str; 8] = [
+    "....o....",
+    "...ooo...",
+    "..ooooo..",
+    ".ooooooo.",
+    ".kooooko.",
+    ".ooooooo.",
+    "..ooooo..",
+    "..o.o.o..",
 ];
-const CLAUDE_RIGHT: [&str; 6] = [
-    "..oooooooo..",
-    "..ookooook..",
-    "oooooooooooo",
-    "oooooooooooo",
-    "..oooooooo..",
-    "..o.o..o.o..",
+const CLAUDE_RIGHT: [&str; 8] = [
+    "....o....",
+    "...ooo...",
+    "..ooooo..",
+    ".ooooooo.",
+    ".ookoook.",
+    ".ooooooo.",
+    "..ooooo..",
+    "..o.o.o..",
 ];
-const CLAUDE_CLOSED: [&str; 6] = [
-    "..oooooooo..",
-    "..oooooooo..",
-    "oooooooooooo",
-    "oooooooooooo",
-    "..oooooooo..",
-    "..o.o..o.o..",
+const CLAUDE_CLOSED: [&str; 8] = [
+    "....o....",
+    "...ooo...",
+    "..ooooo..",
+    ".ooooooo.",
+    ".ooooooo.",
+    ".ooooooo.",
+    "..ooooo..",
+    "..o.o.o..",
 ];
-const HERMES: [&str; 7] = [
-    "...oooo...",
-    "..oyyyo...",
-    "..oy.oyo..",
-    "...ooo....",
-    ".oooooo...",
-    "o.oooo.o..",
-    "..o..o....",
+const CODEX: [&str; 8] = [
+    "..ooooo..",
+    ".ooooooo.",
+    ".okkkkko.",
+    ".ooooooo.",
+    "..ooooo..",
+    "..o...o..",
+    ".oo...oo.",
+    ".........",
 ];
-const GENERIC: [&str; 6] = [
-    "..oooooo..",
-    ".o......o.",
-    ".o.yy.y.o.",
-    ".o......o.",
-    "..oooooo..",
-    "..o....o..",
+const HERMES: [&str; 8] = [
+    "o.......o",
+    "oo.....oo",
+    ".oo.o.oo.",
+    "..ooooo..",
+    ".ooyyooo.",
+    "..ooooo..",
+    ".oo...oo.",
+    "o.......o",
+];
+const GENERIC: [&str; 8] = [
+    ".ooooooo.",
+    "ooooooooo",
+    "ooookoooo",
+    "ooookoooo",
+    "ooooooooo",
+    ".ooooooo.",
+    "..o...o..",
+    ".........",
 ];
 
 /// A 24-pixel critter for `agent` in `mood`, `elapsed` after the mood began.
@@ -197,10 +221,14 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
     };
     let ink = colors.bg;
     let radius = theme.radius(Radius::Sm);
-    let stepped = theme.reduced_motion.then_some(0);
-    let frame = stepped.unwrap_or_else(|| mood.frame(elapsed)) % mood.loop_len().max(1);
+    let still = theme.reduced_motion || cx.reduce_motion();
+    let frame = if still {
+        0
+    } else {
+        mood.frame(elapsed) % mood.loop_len().max(1)
+    };
     let eyes = eyes(mood, frame);
-    let (dx, dy) = (jitter(mood, frame), bob(mood, frame));
+    let (dx, dy) = (shake(mood, frame), hop(mood, frame));
     let pixels: Vec<(f32, f32, Hsla)> = art(agent, eyes)
         .iter()
         .enumerate()
@@ -247,7 +275,7 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// The mood's marks beside the critter: `(x, y, side, color)` from its centre.
+/// The mood's marks beside the critter: `(x, y, side, color)` from its centre, inside the box.
 fn decorate(
     mood: Mood,
     frame: u64,
@@ -257,59 +285,58 @@ fn decorate(
     match mood {
         Mood::Thinking => {
             for i in 0..3 {
-                let on = (frame / 3) % 4 > i as u64;
+                let lit = (frame / 4) % 4 > i as u64;
                 marks.push((
-                    4. + i as f32 * 3.,
-                    -8. - i as f32 * 3.,
-                    2.5,
-                    colors.fg.opacity(if on { 0.95 } else { 0.2 }),
+                    -5. + i as f32 * 5.,
+                    -8.,
+                    2.,
+                    colors.fg.opacity(if lit { 0.9 } else { 0.25 }),
                 ));
             }
         }
         Mood::Reading => {
-            let y = -6. + (frame % 8) as f32 * 1.8;
-            marks.push((-9., y, 1.5, colors.accent));
-        }
-        Mood::Editing => {
-            for i in 0..4 {
-                if (frame + i * 3) % 5 < 2 {
-                    marks.push((-8. + i as f32 * 3., 8., 2., colors.warning));
-                }
+            if frame % 4 < 2 {
+                marks.push((-8., 6., 2., colors.accent));
+                marks.push((-8., 8., 2., colors.accent));
+            } else {
+                marks.push((-6., 6., 2., colors.accent));
+                marks.push((-6., 8., 2., colors.accent));
             }
         }
+        Mood::Editing => {
+            let dy = if frame.is_multiple_of(2) { 0. } else { 1. };
+            marks.push((7., -1. + dy, 2., colors.warning));
+            marks.push((7., 1. + dy, 2., colors.warning));
+            marks.push((7., 3. + dy, 2., colors.warning));
+        }
         Mood::Running => {
-            let on = if frame % 6 < 3 { 1. } else { 0.3 };
-            marks.push((8., -2., 2., colors.accent.opacity(on)));
-            marks.push((10., 0., 1.5, colors.accent.opacity(on)));
+            let on = frame % 4 < 2;
+            let color = colors.accent.opacity(if on { 1. } else { 0.35 });
+            marks.push((7., -2., 2., color));
+            marks.push((7., 0., 2., color));
         }
         Mood::Waiting => {
             if frame % 4 < 2 {
-                marks.push((0., -10., 2., colors.warning));
-                marks.push((2., -8., 2., colors.warning));
+                marks.push((6., -8., 2., colors.warning));
+                marks.push((6., -6., 2., colors.warning));
+                marks.push((6., -3., 2., colors.warning));
             }
         }
         Mood::Celebrating => {
-            let spots = [
-                (-8., -8.),
-                (7., -9.),
-                (-9., 4.),
-                (8., 5.),
-                (0., -10.),
-                (-5., 8.),
-                (6., 8.),
-            ];
-            for (i, (x, y)) in spots.iter().enumerate() {
-                if (frame + i as u64 * 2) % 7 < 3 {
+            let corners = [(-8., -8.), (6., -8.), (-8., 6.), (6., 6.)];
+            for (i, (x, y)) in corners.iter().enumerate() {
+                if (frame / 2 + i as u64) % 3 < 2 {
                     marks.push((*x, *y, 2., colors.success));
+                    marks.push((*x + 2., *y, 1.5, colors.warning));
                 }
             }
         }
         Mood::Failed => {
             let color = colors.danger.opacity(if frame % 8 < 4 { 1. } else { 0.4 });
-            for d in -2..=2 {
+            for d in 0..3 {
                 let d = d as f32;
-                marks.push((7. + d, -8. + d, 1.5, color));
-                marks.push((7. + d, -8. - d, 1.5, color));
+                marks.push((5. + d, -8. + d, 1.5, color));
+                marks.push((5. + d, -4. - d, 1.5, color));
             }
         }
         Mood::Idle => {}
@@ -341,11 +368,15 @@ mod tests {
         assert_eq!(of("Edit: a.rs"), Mood::Editing);
         assert_eq!(of("Bash: cargo test"), Mood::Running);
         assert_eq!(of("TodoWrite: x"), Mood::Thinking);
+        assert_eq!(of("read_file: /x"), Mood::Reading);
+        assert_eq!(of("write_file: /x"), Mood::Editing);
+        assert_eq!(of("terminal: ls"), Mood::Running);
+        assert_eq!(of("execute_code: x"), Mood::Running);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
     }
 
     #[test]
-    fn a_finished_session_celebrates_six_seconds() {
+    fn a_finished_session_celebrates_five_seconds() {
         let done = Look::Done;
         assert_eq!(
             Mood::of(done, Duration::from_secs(1), None),
@@ -357,14 +388,30 @@ mod tests {
     }
 
     #[test]
-    fn idle_eyes_stay_open_and_a_blink_closes_them() {
-        assert_eq!(eyes(Mood::Idle, 0), Eyes::Center);
-        assert_eq!(eyes(Mood::Thinking, 0), Eyes::Right);
-        assert_eq!(eyes(Mood::Thinking, 24), Eyes::Center);
-        assert_eq!(eyes(Mood::Failed, 34), Eyes::Closed);
-        assert_eq!(bob(Mood::Waiting, 0), -2.);
-        assert_eq!(bob(Mood::Idle, 0), 0.);
-        assert_eq!(jitter(Mood::Failed, 0), -1.);
-        assert_eq!(jitter(Mood::Failed, 10), 0.);
+    fn every_mood_speaks_inside_the_box() {
+        let colors = ely_gpui_component::theme::Palette::dark(false);
+        for mood in [
+            Mood::Idle,
+            Mood::Thinking,
+            Mood::Reading,
+            Mood::Editing,
+            Mood::Running,
+            Mood::Waiting,
+            Mood::Celebrating,
+            Mood::Failed,
+        ] {
+            for frame in 0..mood.loop_len() {
+                for (x, y, side, _) in decorate(mood, frame, &colors) {
+                    assert!(
+                        x + 12. >= 0. && x + 12. + side <= 24.,
+                        "{mood:?} frame {frame}: x {x} leaves the box"
+                    );
+                    assert!(
+                        y + 12. >= 0. && y + 12. + side <= 24.,
+                        "{mood:?} frame {frame}: y {y} leaves the box"
+                    );
+                }
+            }
+        }
     }
 }

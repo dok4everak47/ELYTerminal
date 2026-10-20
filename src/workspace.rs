@@ -1,10 +1,13 @@
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton, SegmentedControl},
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
-    theme::ControlSize,
+    theme::{ControlSize, Theme},
     typography::Caption,
 };
 use gpui::{
@@ -18,7 +21,7 @@ use crate::{
     files::Files,
     git::panel::{Acted, GitPanel},
     menus,
-    sessions::{self, Session, groups::Folded, orb},
+    sessions::{self, Session, groups::Folded},
     settings::{PanelTab, Settings, SettingsStore, StartIn, window::OpenSettings},
     term::{
         Events, Launch, Pty, TerminalView, config,
@@ -30,6 +33,7 @@ use crate::{
 mod column;
 mod events;
 pub(crate) mod sigil;
+mod ticking;
 mod widths;
 
 use column::column_toggle;
@@ -102,7 +106,7 @@ pub struct Workspace {
     /// The repositories whose session groups are folded.
     folded: Folded,
     /// Draws the window at each step of the status marks while one shown moves.
-    ticking: Option<Task<()>>,
+    ticking: Option<(Duration, Task<()>)>,
     _settings: Subscription,
     _acted: Subscription,
 }
@@ -171,31 +175,6 @@ impl Workspace {
             _events: events,
         });
         self.read_summary(self.sessions.len() - 1, cx);
-    }
-
-    /// Notes each session's mark `now`, and draws the window at each step while one shown moves.
-    fn tick(&mut self, now: Instant, cx: &mut Context<Self>) {
-        let mut moving = false;
-        for session in &mut self.sessions {
-            moving |= session.note(now, cx);
-        }
-        let moving = moving && SettingsStore::get(cx).show_sessions;
-        if moving == self.ticking.is_some() {
-            return;
-        }
-        log::debug!("app: status marks {}", if moving { "move" } else { "rest" });
-        self.ticking = moving.then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(orb::wait(Instant::now()))
-                        .await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
-                    }
-                }
-            })
-        });
     }
 
     /// A session of the shell the settings name, in home or the shown session's folder.
@@ -333,6 +312,11 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.background.fit(window);
         let now = Instant::now();
+        let still = ticking::reduced_motion();
+        if cx.reduce_motion() != still {
+            cx.set_reduce_motion(still);
+            cx.global_mut::<Theme>().reduced_motion = still;
+        }
         self.tick(now, cx);
         let settings = SettingsStore::get(cx);
         let workspace = cx.entity();
@@ -391,17 +375,27 @@ impl Render for Workspace {
                 .on_click(move |_, window, cx| {
                     workspace.update(cx, |this, cx| this.new_session(window, cx))
                 });
-            let pulse = sigil::pulse(&self.sessions, now);
+            // Narrow, the header keeps its toggle and action; the sigil needs room of its own.
+            let width = self.dragged.sessions.unwrap_or(settings.sessions_width);
+            let leading = if width >= 220. {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(sigil::sigil(
+                        sigil::pulse(&self.sessions, now, cx),
+                        now,
+                        still,
+                        cx,
+                    ))
+                    .child(left)
+                    .into_any_element()
+            } else {
+                left.into_any_element()
+            };
             shell = shell.column(
                 self.side_column(Side::Sessions, cx)
-                    .leading(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(sigil::sigil(pulse, now, cx))
-                            .child(left),
-                    )
+                    .leading(leading)
                     .action(new)
                     .child(
                         div()

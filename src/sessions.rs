@@ -1,6 +1,6 @@
 use std::{
     path::{MAIN_SEPARATOR, Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use ely_gpui_component::{
@@ -55,23 +55,28 @@ impl Session {
         look(view.records().shown().map(|(_, record)| record), failed)
     }
 
-    /// Notes the look its mark takes `now`; true while the mark or its critter moves.
-    pub fn note(&mut self, now: Instant, cx: &App) -> bool {
+    /// Notes the look its mark takes `now`; the step a moving mark or critter needs, if any.
+    pub fn note(&mut self, now: Instant, cx: &App) -> Option<Duration> {
         let shows = self.looks(cx);
         if self.look.map(|(shown, _)| shown) != shows {
             self.look = shows.map(|shows| (shows, now));
         }
-        let Some((look, since)) = self.look else {
-            return false;
-        };
-        let elapsed = now.saturating_duration_since(since);
-        if orb::moves(look, elapsed)
-            || matches!(look, Look::Done) && elapsed < crate::workspace::sigil::FLARE
-        {
-            return true;
+        if cx.reduce_motion() || cx.theme().reduced_motion {
+            return None;
         }
-        self.critter(now, cx)
-            .is_some_and(|(_, mood, _)| mood.moves() && !cx.theme().reduced_motion)
+        let (look, since) = self.look?;
+        let elapsed = now.saturating_duration_since(since);
+        if self
+            .critter(now, cx)
+            .is_some_and(|(_, mood, _)| mood.moves())
+        {
+            return Some(sprite::FRAME);
+        }
+        if orb::moves(look, elapsed) {
+            return Some(orb::STEP);
+        }
+        (matches!(look, Look::Done) && elapsed < crate::workspace::sigil::FLARE)
+            .then_some(sprite::FRAME)
     }
 
     /// The agent its row shows and the mood it is in now, with the mood's age.
@@ -82,7 +87,7 @@ impl Session {
     ) -> Option<(Agent, sprite::Mood, std::time::Duration)> {
         let view = self.terminal.read(cx);
         let agent = view.agent?;
-        let (look, since) = self.look?;
+        let (look, since) = self.look.unwrap_or((Look::Idle, now));
         let elapsed = now.saturating_duration_since(since);
         let record = view.records().shown().map(|(_, record)| record);
         Some((agent, sprite::Mood::of(look, elapsed, record), elapsed))

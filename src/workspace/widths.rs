@@ -19,7 +19,7 @@ pub(super) enum Side {
 /// Widths a drag shows that the settings do not hold yet.
 #[derive(Default)]
 pub(super) struct Dragged {
-    sessions: Option<f32>,
+    pub(super) sessions: Option<f32>,
     panel: Option<f32>,
     saving: Option<Task<()>>,
 }
