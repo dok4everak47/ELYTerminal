@@ -109,14 +109,14 @@ const SHELLS: &[&str] = &[
 ];
 
 /// Under reduced motion, when a still frame would change, so the window wakes once then.
-pub fn wake(look: Look, elapsed: Duration) -> Option<Duration> {
+pub fn wake(look: Look, elapsed: Duration, sigil: bool) -> Option<Duration> {
     if !matches!(look, Look::Done) {
         return None;
     }
     let left = CELEBRATE.saturating_sub(elapsed);
     let mut wait = (!left.is_zero()).then_some(left);
     let flare = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
-    if !flare.is_zero() {
+    if sigil && !flare.is_zero() {
         wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
     }
     wait
@@ -127,7 +127,8 @@ fn tool(record: Option<&Record>) -> &str {
     let msg = record
         .and_then(|record| record.msg.as_deref())
         .unwrap_or_default();
-    msg.split(':').next().unwrap_or_default().trim()
+    let head = msg.split(':').next().unwrap_or_default().trim();
+    head.strip_suffix(" failed").unwrap_or(head)
 }
 
 /// Where the critter's eyes look.
@@ -412,6 +413,18 @@ mod tests {
         assert_eq!(of("terminal: ls"), Mood::Running);
         assert_eq!(of("execute_code: x"), Mood::Running);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
+        assert_eq!(of("Read failed"), Mood::Reading);
+        assert_eq!(of("Bash failed"), Mood::Running);
+    }
+
+    #[test]
+    fn a_wake_counts_the_gild_only_while_the_sigil_shows() {
+        assert_eq!(wake(Look::Done, Duration::ZERO, false), Some(CELEBRATE));
+        assert_eq!(
+            wake(Look::Done, Duration::ZERO, true),
+            Some(crate::workspace::sigil::FLARE)
+        );
+        assert_eq!(wake(Look::Working(None), Duration::ZERO, true), None);
     }
 
     #[test]

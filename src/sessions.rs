@@ -68,7 +68,7 @@ impl Session {
         if row {
             if let Some((_, mood, _)) = critter {
                 if reduced {
-                    return sprite::wake(look, elapsed);
+                    return sprite::wake(look, elapsed, sigil);
                 }
                 return mood.moves().then_some(sprite::FRAME);
             }

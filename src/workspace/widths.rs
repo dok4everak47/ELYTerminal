@@ -20,7 +20,7 @@ pub(super) enum Side {
 #[derive(Default)]
 pub(super) struct Dragged {
     pub(super) sessions: Option<f32>,
-    panel: Option<f32>,
+    pub(super) panel: Option<f32>,
     saving: Option<Task<()>>,
 }
 

@@ -66,15 +66,20 @@ pub fn pulse(sessions: &[Session], now: Instant, cx: &App) -> Pulse {
             _ => {}
         }
     }
-    pulse.working = pulse.working.min(8);
     pulse
 }
 
-/// The working slots lit at `frame`, nearest the beat's head first: `(slot, opacity)`.
-fn work_slots(working: usize, frame: u64) -> Vec<(usize, f32)> {
-    let head = (frame % 8) as usize;
-    (0..working.min(8))
-        .map(|back| ((head + 8 - back) % 8, 1. - back as f32 * 0.12))
+/// The working slots lit at `frame`, nearest the beat's head first: `(slot, count, opacity)`.
+fn work_slots(working: usize, frame: u64) -> Vec<(usize, usize, f32)> {
+    let head = (frame % working.max(1) as u64) as usize;
+    (0..working)
+        .map(|back| {
+            (
+                (head + working - back) % working,
+                working,
+                1. - back as f32 * 0.08,
+            )
+        })
         .collect()
 }
 
@@ -92,9 +97,12 @@ fn place(i: usize, count: usize, radius: f32, offset: f64) -> (f32, f32) {
     )
 }
 
-/// Whether the header has room for the sigil: a wide enough window and column.
-pub fn shown(viewport: f32, width: f32) -> bool {
-    viewport >= 900. && width >= 220.
+/// The terminal column's least width, so both side columns and it fit before the sigil shows.
+const TERMINAL: f32 = 300.;
+
+/// Whether the header has room for the sigil, the window's whole row of columns considered.
+pub fn shown(viewport: f32, sessions: f32, panel: f32) -> bool {
+    sessions >= 220. && viewport >= sessions + panel + TERMINAL
 }
 
 /// A 30-pixel sigil: the orb in the most pressing state, each signal on a ring of its own.
@@ -136,11 +144,11 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
                 .bg(color),
         )
     }
-    // Each working agent's slot, in the working color, even while another waits or fails.
-    for (slot, opacity) in work_slots(pulse.working, frame) {
+    // A slot for each working agent, in the working color, even while another waits or fails.
+    for (slot, count, opacity) in work_slots(pulse.working, frame) {
         box_ = dot(
             box_,
-            place(slot, 8, RING, TAU / 16.),
+            place(slot, count, RING, TAU / (2. * count as f64)),
             2.,
             colors.info.opacity(opacity),
         );
@@ -157,6 +165,8 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
     }
     if let Some(at) = pulse.finished {
         let age = now.saturating_duration_since(at);
+        let step = FRAME.as_millis() as u64;
+        let age = Duration::from_millis(age.as_millis() as u64 / step * step);
         if age < FLARE {
             let fade = if still {
                 0.6
@@ -190,6 +200,7 @@ mod tests {
             finished: None,
         };
         assert_eq!(work_slots(pulse.working, 0).len(), 2, "work slots stay lit");
+        assert_eq!(work_slots(9, 0).len(), 9, "every working agent gets a slot");
         assert!(alert_on(pulse.waiting, pulse.failed, 0, false));
         let pulse = Pulse {
             failed: true,
@@ -202,6 +213,13 @@ mod tests {
             alert_on(true, false, 2, true),
             "and holds under reduced motion"
         );
+    }
+
+    #[test]
+    fn the_sigil_needs_a_whole_row_of_columns() {
+        assert!(shown(1272., 240., 320.), "a roomy window shows it");
+        assert!(!shown(900., 220., 700.), "a squeezed row drops it");
+        assert!(!shown(1200., 200., 320.), "a narrow column drops it");
     }
 
     #[test]
