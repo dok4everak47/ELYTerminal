@@ -6,7 +6,7 @@ use ely_gpui_component::{
     primitives::IconName,
     theme::ControlSize,
 };
-use gpui::{App, Entity, ParentElement};
+use gpui::{App, Entity, ParentElement, SharedString};
 
 use super::Workspace;
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
         self, Session,
         groups::{self, Folded, Row},
     },
-    settings::Settings,
+    settings::{PanelTab, Settings, SettingsStore},
 };
 
 /// A header button that hides or shows a column, saved.
@@ -87,4 +87,20 @@ pub fn list(
             lines
         });
     List::new().children(rows)
+}
+
+/// Shows Git or Files in the right column, as the settings keep it.
+pub fn show_tab(value: &SharedString, cx: &mut App) {
+    let panel = match value.as_ref() {
+        "git" => PanelTab::Git,
+        "files" => PanelTab::Files,
+        other => unreachable!("app: no {other} tab"),
+    };
+    if SettingsStore::get(cx).panel == panel {
+        return;
+    }
+    match SettingsStore::update(cx, |settings| settings.panel = panel) {
+        Ok(()) => log::info!("app: the right column shows {panel:?}"),
+        Err(error) => log::error!("app: the right column stays: {error:#}"),
+    }
 }

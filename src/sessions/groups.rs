@@ -135,33 +135,34 @@ fn chevron(folded: bool) -> IconName {
 
 /// What the group's sessions are doing, as a header says it, and how many run an agent.
 fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
-    let (mut working, mut waiting, mut done, mut failed, mut agents) = (0, 0, 0, 0, 0);
+    let (mut counts, mut agents) = ([0usize; 4], 0);
     for index in &group.sessions {
         let session = &sessions[*index];
-        match session.looks(cx) {
-            Some(Look::Working(_)) => working += 1,
-            Some(Look::Waiting) => waiting += 1,
-            Some(Look::Done) => done += 1,
-            Some(Look::Error) => failed += 1,
-            Some(Look::Idle) | None => {}
+        let at = match session.looks(cx) {
+            Some(Look::Working(_)) => Some(0),
+            Some(Look::Waiting) => Some(1),
+            Some(Look::Done) => Some(2),
+            Some(Look::Error) => Some(3),
+            Some(Look::Idle) | None => None,
+        };
+        if let Some(at) = at {
+            counts[at] += 1;
         }
-        if session.terminal.read(cx).agent.is_some() {
-            agents += 1;
-        }
+        agents += usize::from(session.terminal.read(cx).agent.is_some());
     }
-    let counted = [
-        (working, "working"),
-        (waiting, "waiting"),
-        (done, "done"),
-        (failed, "failed"),
-    ];
-    let said = counted
+    said(counts, agents)
+}
+
+/// What a header says of `counts` — working, waiting, done, failed — and of the agents, a state no session is in left out.
+fn said(counts: [usize; 4], agents: usize) -> Vec<String> {
+    let told = counts
         .into_iter()
+        .zip(["working", "waiting", "done", "failed"])
         .filter(|(count, _)| *count > 0)
         .map(|(count, word)| format!("{count} {word}"));
     let agents =
         (agents > 0).then(|| format!("{agents} agent{}", if agents == 1 { "" } else { "s" }));
-    said.chain(agents).collect()
+    told.chain(agents).collect()
 }
 
 #[cfg(test)]
@@ -200,5 +201,16 @@ mod tests {
     fn a_root_s_name_shows_each_control_character_as_its_picture() {
         assert_eq!(name(Path::new("/w/a\nb")), "a␊b");
         assert_eq!(name(Path::new("/")), "/");
+    }
+
+    #[test]
+    fn a_header_counts_each_state_where_it_stands_then_the_agents() {
+        assert_eq!(said([2, 1, 0, 0], 0).join(" · "), "2 working · 1 waiting");
+        assert_eq!(
+            said([0, 0, 3, 1], 1).join(" · "),
+            "3 done · 1 failed · 1 agent"
+        );
+        assert_eq!(said([0, 0, 0, 0], 2).join(" · "), "2 agents");
+        assert!(said([0, 0, 0, 0], 0).is_empty());
     }
 }

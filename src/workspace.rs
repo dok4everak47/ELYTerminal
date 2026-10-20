@@ -9,8 +9,8 @@ use ely_gpui_component::{
 };
 use gpui::{
     Action, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, Render, SharedString, StatefulInteractiveElement,
-    StyleRefinement, Styled, Subscription, Task, Window, actions, div, prelude::FluentBuilder,
+    IntoElement, KeyBinding, ParentElement, Render, StatefulInteractiveElement, StyleRefinement,
+    Styled, Subscription, Task, Window, actions, div, prelude::FluentBuilder,
 };
 
 use crate::{
@@ -270,7 +270,7 @@ impl Workspace {
         }
     }
 
-    /// Its sessions, in their rows' order.
+    /// Its sessions, in their index order.
     pub fn sessions(&self) -> &[Session] {
         &self.sessions
     }
@@ -278,6 +278,12 @@ impl Workspace {
     /// Folds the sessions of the work tree at `root` under one header, or unfolds them.
     pub fn fold(&mut self, root: &Path, cx: &mut Context<Self>) {
         self.folded.toggle(root);
+        let state = if self.folded.has(root) {
+            "folded"
+        } else {
+            "unfolded"
+        };
+        log::info!("app: {}'s sessions {state}", root.display());
         cx.notify();
     }
 
@@ -319,22 +325,6 @@ impl Workspace {
         let count = self.sessions.len();
         let by = if forward { 1 } else { count - 1 };
         self.select((self.active + by) % count, window, cx);
-    }
-}
-
-/// Shows Git or Files in the right column, as the settings keep it.
-fn show_tab(value: &SharedString, cx: &mut App) {
-    let panel = match value.as_ref() {
-        "git" => PanelTab::Git,
-        "files" => PanelTab::Files,
-        other => unreachable!("app: no {other} tab"),
-    };
-    if SettingsStore::get(cx).panel == panel {
-        return;
-    }
-    match SettingsStore::update(cx, |settings| settings.panel = panel) {
-        Ok(()) => log::info!("app: the right column shows {panel:?}"),
-        Err(error) => log::error!("app: the right column stays: {error:#}"),
     }
 }
 
@@ -426,7 +416,7 @@ impl Render for Workspace {
                 .segment("git", "Git", None)
                 .segment("files", "Files", None)
                 .size(ControlSize::Sm)
-                .on_change(|value, _, cx| show_tab(value, cx));
+                .on_change(|value, _, cx| column::show_tab(value, cx));
             let quiet = self
                 .sessions
                 .get(self.active)

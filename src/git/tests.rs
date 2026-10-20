@@ -441,4 +441,23 @@ fn a_discard_restores_edits_and_deletes_new_files() {
     assert_eq!(state.untracked, [change("nested/", GitStatus::Untracked)]);
 }
 
+#[test]
+fn a_summary_names_the_work_tree_every_folder_in_it_lies_in() {
+    let root = repository("summary-root");
+    write(&root, "src/main.rs", "fn main() {}\n");
+    let work_tree = summary(&root).expect("a read").expect("a work tree");
+    assert_eq!(
+        work_tree.root,
+        root.canonicalize().expect("the root's own path")
+    );
+    let nested = summary(&root.join("src"))
+        .expect("a read")
+        .expect("a work tree");
+    assert_eq!(
+        nested.root, work_tree.root,
+        "a folder under it shares the root"
+    );
+    assert_eq!(summary(&folder("summary-none")).expect("a read"), None);
+}
+
 mod diffs;
