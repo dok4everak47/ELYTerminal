@@ -1,3 +1,13 @@
 name: elyterminal-agent-status
 version: "1.0"
 description: Report what Hermes is doing to ELYTerminal's sessions column
+provides_hooks:
+  - on_session_start
+  - pre_llm_call
+  - pre_tool_call
+  - post_tool_call
+  - pre_approval_request
+  - on_human_input_request
+  - on_session_end
+  - on_session_reset
+  - on_session_finalize

@@ -39,7 +39,7 @@ fn a_permission_waits_and_a_stop_is_done() {
         Some(
             Record::state("blocked")
                 .kind("permission")
-                .title(Some("Claude needs your permission to use Bash".into()))
+                .msg(Some("Claude needs your permission to use Bash".into()))
         )
     );
     assert_eq!(
@@ -194,18 +194,82 @@ fn a_prompt_waits_for_the_tools_that_follow_it() {
     let payload = json!({"session_id": format!("elyterminal-hook-test-{}", std::process::id())});
     let event = |event: &str, said: Value| {
         let mut record = reading(event, &said).expect("a record");
-        keep(event, &payload, &mut record);
+        keep("claude", event, &payload, &mut record);
         record
     };
     event("UserPromptSubmit", json!({"prompt": "fix auth"}));
     let call = event("PreToolUse", json!({"tool_name": "Bash"}));
     assert_eq!(call.title.as_deref(), Some("fix auth"), "the task stays");
+    let blocked = event(
+        "Notification",
+        json!({"notification_type": "permission_prompt", "message": "Claude needs permission"}),
+    );
+    assert_eq!(
+        blocked.title.as_deref(),
+        Some("fix auth"),
+        "a permission is no task"
+    );
+    assert_eq!(blocked.msg.as_deref(), Some("Claude needs permission"));
     let stop = event("Stop", json!({}));
     assert_eq!(stop.title.as_deref(), Some("fix auth"));
-    assert_eq!(stop.msg.as_deref(), Some("Bash"), "and the action with it");
+    assert_eq!(
+        stop.msg.as_deref(),
+        Some("Claude needs permission"),
+        "and the last action with it"
+    );
     event("SessionEnd", json!({}));
     let later = event("PreToolUse", json!({"tool_name": "Read"}));
     assert_eq!(later.title, None, "a new session starts clean");
+}
+
+#[test]
+fn a_prompt_is_kept_in_a_private_folder_and_a_link_is_not_followed() {
+    use std::{os::unix::fs::PermissionsExt, os::unix::fs::symlink};
+    let payload = json!({"session_id": format!("elyterminal-hook-privacy-{}", std::process::id())});
+    let mut record = Record::state("working").title(Some("the task".into()));
+    keep("claude", "UserPromptSubmit", &payload, &mut record);
+    let file = state_file("claude", &payload).expect("a file");
+    let dir = file.parent().expect("a folder").to_path_buf();
+    let mode =
+        |path: &std::path::Path| fs::metadata(path).expect("a file").permissions().mode() & 0o777;
+    assert_eq!(mode(&dir), 0o700, "the folder is this user's alone");
+    assert_eq!(mode(&file), 0o600, "and so is the prompt");
+    let victim = dir.join("victim");
+    fs::write(&victim, "kept").expect("a file");
+    fs::remove_file(&file).expect("the prompt goes");
+    symlink(&victim, &file).expect("a link");
+    let mut record = Record::state("working").title(Some("planted".into()));
+    keep("claude", "UserPromptSubmit", &payload, &mut record);
+    assert_eq!(fs::read_to_string(&victim).expect("the victim"), "kept");
+    let kind = fs::symlink_metadata(&file).expect("the prompt").file_type();
+    assert!(!kind.is_symlink(), "the link is replaced, not followed");
+    let _ = fs::remove_file(&file);
+    let _ = fs::remove_file(file.with_extension("lock"));
+    let _ = fs::remove_file(&victim);
+}
+
+#[test]
+fn a_prompt_survives_parallel_tools() {
+    let payload =
+        json!({"session_id": format!("elyterminal-hook-parallel-{}", std::process::id())});
+    let mut record = Record::state("working").title(Some("the task".into()));
+    keep("claude", "UserPromptSubmit", &payload, &mut record);
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            let payload = payload.clone();
+            scope.spawn(move || {
+                let mut record = Record::state("working").msg(Some("Bash".into()));
+                keep("claude", "PreToolUse", &payload, &mut record);
+            });
+        }
+    });
+    let mut stop = Record::state("done");
+    keep("claude", "Stop", &payload, &mut stop);
+    assert_eq!(stop.title.as_deref(), Some("the task"));
+    assert_eq!(stop.msg.as_deref(), Some("Bash"));
+    let file = state_file("claude", &payload).expect("a file");
+    let _ = fs::remove_file(&file);
+    let _ = fs::remove_file(file.with_extension("lock"));
 }
 
 #[test]

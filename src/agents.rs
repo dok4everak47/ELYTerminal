@@ -9,7 +9,8 @@ use std::{
     env,
     ffi::OsStr,
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Write as _},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -129,33 +130,51 @@ pub fn state() -> State {
             return State::default();
         }
     };
-    let mut files = Vec::new();
+    let mut state = State::default();
     for agent in Agent::ALL {
-        let Ok((folder, file)) = agent.config() else {
-            continue;
+        let (folder, file) = match agent.config() {
+            Ok(found) => found,
+            Err(error) => {
+                state.failed.push(format!("{error:#}"));
+                continue;
+            }
         };
-        if folder.is_dir() {
-            files.push((agent, file));
+        match fs::metadata(&folder) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => continue,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => {
+                state
+                    .failed
+                    .push(format!("agents: cannot read {}: {error}", folder.display()));
+                continue;
+            }
         }
+        seen(&mut state, &exe, agent, &file);
     }
-    survey(&exe, &files)
+    state
 }
 
 /// Which of `files`' agents already report; a file that cannot be read is named and counts for none.
 pub fn survey(exe: &Path, files: &[(Agent, PathBuf)]) -> State {
     let mut state = State::default();
     for (agent, file) in files {
-        state.present.push(*agent);
-        match installed(exe, file, *agent) {
-            Ok(true) => state.installed.push(*agent),
-            Ok(false) => {}
-            Err(error) => {
-                log::warn!("agents: {error:#}");
-                state.failed.push(format!("{error:#}"));
-            }
-        }
+        seen(&mut state, exe, *agent, file);
     }
     state
+}
+
+/// Notes one present agent and whether it already reports.
+fn seen(state: &mut State, exe: &Path, agent: Agent, file: &Path) {
+    state.present.push(agent);
+    match installed(exe, file, agent) {
+        Ok(true) => state.installed.push(agent),
+        Ok(false) => {}
+        Err(error) => {
+            log::warn!("agents: {error:#}");
+            state.failed.push(format!("{error:#}"));
+        }
+    }
 }
 
 /// Whether `file` names this program's report of `agent` under every event it writes.
@@ -186,7 +205,7 @@ fn installed(exe: &Path, file: &Path, agent: Agent) -> anyhow::Result<bool> {
                                 .get("hooks")
                                 .and_then(Value::as_array)
                                 .is_some_and(|list| {
-                                    list.iter().any(|hook| names(hook, agent.name()))
+                                    list.iter().any(|hook| reports(hook, agent.name(), event))
                                 })
                         })
                     })
@@ -294,6 +313,19 @@ fn names(hook: &Value, agent: &str) -> bool {
         && words[2] == agent
 }
 
+/// Whether one hook is this program's report of `agent` under `event`.
+fn reports(hook: &Value, agent: &str, event: &str) -> bool {
+    let Some(command) = hook.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    let words = words(command);
+    words.len() >= 4
+        && Path::new(&words[0]).file_name() == Some(OsStr::new(PROGRAM))
+        && words[1] == "hook"
+        && words[2] == agent
+        && words[3] == event
+}
+
 /// The command that reports one `event` of `agent`.
 fn command(exe: &Path, agent: &str, event: &str) -> anyhow::Result<String> {
     Ok(format!("{} hook {agent} {event}", quoted(exe)?))
@@ -360,14 +392,27 @@ fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
     let name = file
         .file_name()
         .context("agents: the settings file has no name")?;
-    let temp = file.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    let temp = file.with_file_name(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    // A config the user keeps private stays private, and a new one is theirs alone.
+    let mode = fs::metadata(&file)
+        .map(|meta| meta.permissions().mode() & 0o777)
+        .unwrap_or(0o600);
     let text = serde_json::to_string_pretty(root)?;
-    fs::write(&temp, text + "\n")
+    let mut temp_file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode)
+        .open(&temp)
         .with_context(|| format!("agents: cannot write {}", temp.display()))?;
-    if let Ok(metadata) = fs::metadata(&file) {
-        fs::set_permissions(&temp, metadata.permissions())
-            .with_context(|| format!("agents: cannot set {}'s mode", temp.display()))?;
-    }
+    temp_file
+        .write_all((text + "\n").as_bytes())
+        .with_context(|| format!("agents: cannot write {}", temp.display()))?;
+    drop(temp_file);
     fs::rename(&temp, &file).with_context(|| format!("agents: cannot replace {}", file.display()))
 }
 

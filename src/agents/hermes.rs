@@ -91,7 +91,15 @@ fn enabled(home: &Path) -> anyhow::Result<bool> {
             continue;
         }
         if line.len() == key.len() {
-            plugins = key == "plugins:";
+            let (name, value) = key.split_once(':').unwrap_or((key, ""));
+            if name.trim() == "plugins" && !value.trim().is_empty() {
+                bail!(
+                    "agents: {} line {}: plugins is no block",
+                    file.display(),
+                    number + 1
+                );
+            }
+            plugins = name.trim() == "plugins" && value.trim().is_empty();
             list = None;
             continue;
         }

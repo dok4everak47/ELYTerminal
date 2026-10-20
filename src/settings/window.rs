@@ -102,6 +102,8 @@ pub struct SettingsWindow {
     hooks: agents::State,
     /// Whether the configs have been read yet, which holds the row until they are.
     hooks_ready: bool,
+    /// Whether an install or removal is running, which holds the button until it ends.
+    hooks_busy: bool,
     _typed: Subscription,
     _settings: Subscription,
     _blink: Task<()>,
@@ -138,6 +140,7 @@ impl SettingsWindow {
             lit: true,
             hooks: agents::State::default(),
             hooks_ready: false,
+            hooks_busy: false,
             _typed: typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),

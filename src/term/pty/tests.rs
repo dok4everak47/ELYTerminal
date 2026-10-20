@@ -345,3 +345,13 @@ fn sizes_hold_at_least_two_by_one_and_cap_at_the_kernel() {
     let size = fit(0, 0, (8, 16));
     assert_eq!((size.num_cols, size.num_lines), (2, 1));
 }
+
+#[test]
+fn a_session_starts_without_an_outer_terminal() {
+    // SAFETY: this process's own variable, set for one test; the pty command removes it.
+    unsafe { std::env::set_var("ELYT_TTY", "/dev/null") };
+    let ran = run("printf %s \"${ELYT_TTY-unset}\"", (80, 24));
+    // SAFETY: the same variable, put back as it was.
+    unsafe { std::env::remove_var("ELYT_TTY") };
+    assert!(ran.text.contains("unset"), "{:?}", ran.text);
+}

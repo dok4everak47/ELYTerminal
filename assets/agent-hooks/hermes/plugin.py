@@ -23,19 +23,41 @@ def _report(event, payload):
         pass
 
 
+def _session(kwargs):
+    return {"session_id": kwargs.get("session_id") or ""}
+
+
+def _text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = []
+        for part in value:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                parts.append(part["text"])
+        return "\n".join(parts)
+    return ""
+
+
 def _tool(kwargs):
     return {
         "tool_name": kwargs.get("tool_name") or kwargs.get("tool") or "",
         "tool_input": kwargs.get("args") or kwargs.get("tool_input") or {},
+        **_session(kwargs),
     }
 
 
 def _started(**kwargs):
-    _report("SessionStart", {})
+    _report("SessionStart", _session(kwargs))
 
 
 def _prompt(**kwargs):
-    _report("UserPromptSubmit", {"prompt": kwargs.get("user_message") or ""})
+    _report(
+        "UserPromptSubmit",
+        {"prompt": _text(kwargs.get("user_message")), **_session(kwargs)},
+    )
 
 
 def _tool_started(**kwargs):
@@ -47,23 +69,34 @@ def _tool_done(**kwargs):
 
 
 def _approval(command="", description="", **kwargs):
-    _report("PermissionRequest", {
-        "tool_name": "approval",
-        "tool_input": {"command": command or description},
-    })
+    _report(
+        "PermissionRequest",
+        {
+            "tool_name": "approval",
+            "tool_input": {"command": command or description},
+            **_session(kwargs),
+        },
+    )
 
 
 def _input(kind="", prompt="", **kwargs):
     asked = "permission_prompt" if kind in ("approval", "sudo") else "elicitation_dialog"
-    _report("Notification", {"notification_type": asked, "message": prompt})
+    _report(
+        "Notification",
+        {"notification_type": asked, "message": prompt, **_session(kwargs)},
+    )
 
 
 def _ended(failed=False, interrupted=False, **kwargs):
-    _report("StopFailure" if failed or interrupted else "Stop", {})
+    _report("StopFailure" if failed or interrupted else "Stop", _session(kwargs))
 
 
 def _reset(**kwargs):
-    _report("SessionEnd", {})
+    _report("SessionEnd", _session(kwargs))
+
+
+def _finalized(**kwargs):
+    _report("SessionEnd", _session(kwargs))
 
 
 def register(ctx):
@@ -75,3 +108,4 @@ def register(ctx):
     ctx.register_hook("on_human_input_request", _input)
     ctx.register_hook("on_session_end", _ended)
     ctx.register_hook("on_session_reset", _reset)
+    ctx.register_hook("on_session_finalize", _finalized)

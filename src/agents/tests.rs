@@ -159,6 +159,41 @@ fn a_partial_install_reads_as_none_and_install_fills_it() {
 }
 
 #[test]
+fn an_event_that_reports_another_event_is_no_install() {
+    let folder = folder("wrong-event");
+    let file = folder.join("settings.json");
+    let exe = Path::new("/opt/elyterminal");
+    let mut hooks = serde_json::Map::new();
+    for event in Agent::Claude.events() {
+        hooks.insert(
+            (*event).into(),
+            json!([group("/opt/elyterminal hook claude Stop")]),
+        );
+    }
+    write(&file, &json!({"hooks": hooks})).expect("the file");
+    assert!(
+        !installed(exe, &file, Agent::Claude).expect("a read"),
+        "a Stop command under every event reports no prompt"
+    );
+}
+
+#[test]
+fn a_new_config_is_private_and_an_existing_mode_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("modes");
+    let file = folder.join("settings.json");
+    let exe = Path::new("/opt/elyterminal");
+    let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
+    write(&file, &root).expect("the write");
+    let mode =
+        |file: &std::path::Path| fs::metadata(file).expect("the file").permissions().mode() & 0o777;
+    assert_eq!(mode(&file), 0o600, "a new config is the user's alone");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("a mode");
+    write(&file, &root).expect("the write");
+    assert_eq!(mode(&file), 0o640, "an existing mode stays");
+}
+
+#[test]
 fn removing_one_agent_leaves_the_other_agent_hook() {
     let exe = Path::new("/opt/elyterminal");
     let before = json!({"hooks": {"Stop": [
@@ -244,6 +279,9 @@ fn a_plugin_hermes_disabled_is_not_installed() {
     fs::write(&config, "plugins:\n  enabled: [coucou]\n").expect("a config");
     let error = hermes::current(exe, &home).expect_err("a flow list is no block list");
     assert!(format!("{error:#}").contains("config.yaml"), "{error:#}");
+    fs::write(&config, "plugins: {enabled: [elyterminal-agent-status]}\n").expect("a config");
+    let error = hermes::current(exe, &home).expect_err("a flow mapping is no block");
+    assert!(format!("{error:#}").contains("no block"), "{error:#}");
 }
 
 /// A fake Hermes of `script`, executable, in a folder of its own.

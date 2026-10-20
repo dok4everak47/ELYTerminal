@@ -109,7 +109,12 @@ impl SettingsWindow {
                     .description("Peeks over the window, her face as your sessions are")
                     .control(ely),
             )
-            .row(hooks_row(&this, &self.hooks, self.hooks_ready));
+            .row(hooks_row(
+                &this,
+                &self.hooks,
+                self.hooks_ready,
+                self.hooks_busy,
+            ));
         let keys = SettingsSection::new("Shortcuts")
             .row(KeyboardShortcutsList::new(shortcuts(cx), &self.search));
         div().flex().flex_col().gap_6().child(section).child(keys)
@@ -117,7 +122,12 @@ impl SettingsWindow {
 }
 
 /// The agents' hooks, and the press that installs or removes them.
-fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State, ready: bool) -> SettingsRow {
+fn hooks_row(
+    this: &Entity<SettingsWindow>,
+    state: &agents::State,
+    ready: bool,
+    busy: bool,
+) -> SettingsRow {
     let row = SettingsRow::new("Agent hooks");
     if !ready {
         return row.description("Reading the agents' configs");
@@ -148,14 +158,17 @@ fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State, ready: bool) 
         .control(
             Button::new("agent-hooks", label)
                 .size(ControlSize::Sm)
+                .disabled(busy)
+                .loading(busy)
                 .on_click(press),
         )
 }
 
 /// Installs the agents' hooks in their configs off the main thread, or takes them out.
 fn toggle_hooks(this: &Entity<SettingsWindow>, cx: &mut App) {
-    let state = this.read(cx).hooks.clone();
-    let add = !state.reports();
+    if this.read(cx).hooks_busy {
+        return;
+    }
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => {
@@ -167,26 +180,22 @@ fn toggle_hooks(this: &Entity<SettingsWindow>, cx: &mut App) {
             return;
         }
     };
-    log::info!(
-        "settings: agent hooks {} for {}",
-        if add { "install" } else { "removal" },
-        state
-            .present
-            .iter()
-            .map(|agent| agent.name())
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
+    log::info!("settings: agent hooks: the button pressed");
     this.update(cx, |this, cx| {
+        this.hooks_busy = true;
+        cx.notify();
         this._hooks = cx.spawn(async move |this, cx| {
             let (done, fresh) = cx
                 .background_spawn(async move {
+                    // The fresh read decides too, so a click never installs what another took out.
                     let state = agents::state();
+                    let add = !state.reports();
                     (agents::apply(&exe, &state, add), agents::state())
                 })
                 .await;
             this.update(cx, |this, cx| {
                 this.hooks = fresh;
+                this.hooks_busy = false;
                 let failed: Vec<String> = done
                     .iter()
                     .filter_map(|(agent, done)| {

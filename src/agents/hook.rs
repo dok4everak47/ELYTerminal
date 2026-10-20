@@ -3,8 +3,12 @@
 use std::{
     env,
     ffi::OsStr,
-    fs::{self, File, OpenOptions},
+    fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read, Write},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -94,7 +98,7 @@ pub fn run() -> Option<i32> {
         return Some(0);
     };
     // A record replaces the last whole, so the prompt waits here for the events that follow it.
-    keep(&event, &payload, &mut reading);
+    keep(&agent, &event, &payload, &mut reading);
     let Some(mut tty) = tty() else {
         eprintln!("elyterminal hook: no terminal to report to");
         return Some(0);
@@ -105,7 +109,7 @@ pub fn run() -> Option<i32> {
     Some(0)
 }
 
-/// The session's remembered fields, in a file named by its id or its terminal.
+/// The session's remembered fields, in a file named by its agent and id.
 #[derive(Default)]
 struct Kept {
     title: Option<String>,
@@ -113,8 +117,11 @@ struct Kept {
 }
 
 /// Carries the prompt and the last action across a session's reports, which replace whole.
-fn keep(event: &str, payload: &Value, record: &mut Record) {
-    let Some(file) = state_file(payload) else {
+fn keep(agent: &str, event: &str, payload: &Value, record: &mut Record) {
+    let Some(file) = state_file(agent, payload) else {
+        return;
+    };
+    let Some(_lock) = held(&file.with_extension("lock")) else {
         return;
     };
     match event {
@@ -126,26 +133,22 @@ fn keep(event: &str, payload: &Value, record: &mut Record) {
         },
         _ => {
             let kept = load(&file);
-            if record.title.is_none() {
-                record.title = kept.title.clone();
-            }
+            // Only a prompt is the task; a permission's words are its message.
+            record.title = kept.title.clone();
             if record.msg.is_none() {
                 record.msg = kept.msg.clone();
             }
-            save(
-                &file,
-                record.title.clone().or(kept.title),
-                record.msg.clone().or(kept.msg),
-            );
+            save(&file, record.title.clone(), record.msg.clone());
         }
     }
 }
 
-/// The file a session's prompt waits in: its id when it names one, else its terminal.
-fn state_file(payload: &Value) -> Option<PathBuf> {
+/// The file a session's prompt waits in: its agent and id, else its terminal.
+fn state_file(agent: &str, payload: &Value) -> Option<PathBuf> {
     let named = payload
         .get("session_id")
         .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
         .map(str::to_owned)
         .or_else(|| env::var("ELYT_TTY").ok())?;
     let safe: String = named
@@ -158,18 +161,102 @@ fn state_file(payload: &Value) -> Option<PathBuf> {
             }
         })
         .collect();
-    Some(env::temp_dir().join("elyterminal-hooks").join(safe))
+    Some(state_dir()?.join(format!("{agent}-{safe}")))
 }
 
-/// Writes a session's fields, one per line; an error is said and no more.
+/// The folder the prompts wait in, this user's alone: no other may read one or plant a link.
+fn state_dir() -> Option<PathBuf> {
+    let dir = env::temp_dir().join(format!(
+        "elyterminal-hooks-{}",
+        // SAFETY: geteuid reads the process's own credentials.
+        unsafe { libc::geteuid() }
+    ));
+    for round in 0..2 {
+        match fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {
+                if meta.permissions().mode() & 0o777 != 0o700
+                    && let Err(error) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                {
+                    eprintln!(
+                        "elyterminal hook: cannot keep {} private: {error}",
+                        dir.display()
+                    );
+                    return None;
+                }
+                return Some(dir);
+            }
+            Ok(_) => {
+                eprintln!("elyterminal hook: {} is no folder", dir.display());
+                return None;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let mut builder = DirBuilder::new();
+                builder.mode(0o700);
+                match builder.create(&dir) {
+                    Ok(()) => return Some(dir),
+                    // Another hook made it first: look at what it made.
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
+                    Err(error) => {
+                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display());
+                        return None;
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!(
+                    "elyterminal hook: cannot look at {}: {error}",
+                    dir.display()
+                );
+                return None;
+            }
+        }
+    }
+    None
+}
+
+/// Holds one session's lock, so a hook's read and write do not meet another's.
+struct Held(File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: the file is open, and unlocking a lock this process holds is safe.
+        unsafe {
+            libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
+/// Takes the lock on `file`, waiting for the hook that holds it.
+fn held(file: &Path) -> Option<Held> {
+    let lock = match OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(file)
+    {
+        Ok(lock) => lock,
+        Err(error) => {
+            eprintln!("elyterminal hook: cannot lock {}: {error}", file.display());
+            return None;
+        }
+    };
+    // SAFETY: flock on an open file descriptor, which it never closes.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        eprintln!(
+            "elyterminal hook: cannot lock {}: {}",
+            file.display(),
+            io::Error::last_os_error()
+        );
+        return None;
+    }
+    Some(Held(lock))
+}
+
+/// Writes a session's fields whole, one per line, through a file of its own.
 fn save(file: &Path, title: Option<String>, msg: Option<String>) {
     if title.is_none() && msg.is_none() {
-        return;
-    }
-    if let Some(folder) = file.parent()
-        && let Err(error) = fs::create_dir_all(folder)
-    {
-        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
         return;
     }
     let text = format!(
@@ -177,8 +264,24 @@ fn save(file: &Path, title: Option<String>, msg: Option<String>) {
         title.unwrap_or_default(),
         msg.unwrap_or_default()
     );
-    if let Err(error) = fs::write(file, text) {
-        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+    let name = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = file.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let write = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temp)
+        .and_then(|mut temp| temp.write_all(text.as_bytes()));
+    match write.and_then(|()| fs::rename(&temp, file)) {
+        Ok(()) => {}
+        Err(error) => {
+            eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+            let _ = fs::remove_file(&temp);
+        }
     }
 }
 
@@ -227,12 +330,12 @@ fn reading(event: &str, payload: &Value) -> Option<Record> {
             Some("permission_prompt") => Some(
                 Record::state("blocked")
                     .kind("permission")
-                    .title(text(payload, &["message"]).map(|message| clip(&message, 192))),
+                    .msg(text(payload, &["message"]).map(|message| clip(&message, 120))),
             ),
             Some("elicitation_dialog") => Some(
                 Record::state("blocked")
                     .kind("question")
-                    .title(text(payload, &["message"]).map(|message| clip(&message, 192))),
+                    .msg(text(payload, &["message"]).map(|message| clip(&message, 120))),
             ),
             Some("idle_prompt") => Some(Record::state("done")),
             _ => None,
