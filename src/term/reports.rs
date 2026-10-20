@@ -124,11 +124,14 @@ impl TerminalView {
 
     /// Notes the state its row shows; a change goes to the owner, and one to waiting, done or error posts.
     pub(super) fn restate(&mut self, cx: &mut Context<Self>) {
+        let before = self.records.shows();
         if self.records.restate() {
             let state = self.records.shows();
-            log::info!("terminal {}: its row shows {state:?}", self.pty.pid);
+            if state != before {
+                log::info!("terminal {}: its row shows {state:?}", self.pty.pid);
+                self.tell_state(cx);
+            }
             cx.emit(TerminalEvent::Shows(state));
-            self.tell_state(cx);
         }
     }
 

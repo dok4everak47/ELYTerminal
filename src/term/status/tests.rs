@@ -393,3 +393,18 @@ fn each_change_of_the_state_a_row_shows_is_noted() {
     assert!(records.restate());
     assert_eq!(records.shows(), None);
 }
+
+#[test]
+fn a_tool_change_in_one_state_is_noted_too() {
+    let mut records = Records::default();
+    let tool = |msg: &str| {
+        let mut record = record(State::Working, None);
+        record.msg = Some(msg.into());
+        record
+    };
+    records.report(String::new(), tool("Read: a.rs"));
+    assert!(records.restate());
+    records.report(String::new(), tool("Edit: a.rs"));
+    assert!(records.restate(), "a new tool draws the row again");
+    assert_eq!(records.shows(), Some(State::Working));
+}

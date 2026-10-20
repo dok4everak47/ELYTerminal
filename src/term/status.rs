@@ -200,6 +200,8 @@ pub struct Records {
     reported: bool,
     /// The state a row showed at the last note.
     shows: Option<State>,
+    /// The record a row showed at the last note, its tools and words too.
+    noted: Option<Record>,
 }
 
 impl Records {
@@ -319,11 +321,12 @@ impl Records {
         })
     }
 
-    /// Notes the state a row shows now; true when it changed since the last note.
+    /// Notes the record a row shows now; true when any of it changed since the last note.
     pub fn restate(&mut self) -> bool {
-        let now = self.shown().map(|(_, record)| record.state);
-        let changed = now != self.shows;
-        self.shows = now;
+        let now = self.shown().map(|(_, record)| record.clone());
+        let changed = now != self.noted;
+        self.shows = now.as_ref().map(|record| record.state);
+        self.noted = now;
         changed
     }
 

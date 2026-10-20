@@ -108,6 +108,20 @@ const SHELLS: &[&str] = &[
     "terminal",
 ];
 
+/// Under reduced motion, when a still frame would change, so the window wakes once then.
+pub fn wake(look: Look, elapsed: Duration) -> Option<Duration> {
+    if !matches!(look, Look::Done) {
+        return None;
+    }
+    let left = CELEBRATE.saturating_sub(elapsed);
+    let mut wait = (!left.is_zero()).then_some(left);
+    let flare = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
+    if !flare.is_zero() {
+        wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
+    }
+    wait
+}
+
 /// The first word of the shown record's message: the tool a hook named.
 fn tool(record: Option<&Record>) -> &str {
     let msg = record

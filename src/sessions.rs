@@ -56,39 +56,42 @@ impl Session {
     }
 
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
-    pub fn note(&mut self, now: Instant, cx: &App, visible: bool) -> Option<Duration> {
+    pub fn note(&mut self, now: Instant, cx: &App, row: bool, sigil: bool) -> Option<Duration> {
         let shows = self.looks(cx);
         if self.look.map(|(shown, _)| shown) != shows {
             self.look = shows.map(|shows| (shows, now));
         }
-        if !visible {
-            return None;
-        }
         let (look, since) = self.look?;
         let elapsed = now.saturating_duration_since(since);
-        if cx.reduce_motion() || cx.theme().reduced_motion {
-            return self.boundary(look, elapsed, cx);
+        let critter = self.critter(now, cx);
+        let reduced = cx.reduce_motion() || cx.theme().reduced_motion;
+        if row {
+            if let Some((_, mood, _)) = critter {
+                if reduced {
+                    return sprite::wake(look, elapsed);
+                }
+                return mood.moves().then_some(sprite::FRAME);
+            }
+            return orb::moves(look, elapsed).then_some(orb::STEP);
         }
-        if let Some((_, mood, _)) = self.critter(now, cx) {
-            return mood.moves().then_some(sprite::FRAME);
-        }
-        orb::moves(look, elapsed).then_some(orb::STEP)
-    }
-
-    /// Under reduced motion, when the still frame would change, so the window wakes once then.
-    fn boundary(&self, look: Look, elapsed: Duration, cx: &App) -> Option<Duration> {
-        if !matches!(look, Look::Done) {
+        if !sigil || critter.is_none() {
             return None;
         }
-        let left = sprite::CELEBRATE.saturating_sub(elapsed);
-        let mut wait = (!left.is_zero()).then_some(left);
-        if self.terminal.read(cx).agent.is_some() {
-            let flare = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
-            if !flare.is_zero() {
-                wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
+        // The sigil speaks for this agent even with its row folded away.
+        match look {
+            Look::Done => {
+                let left = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
+                if left.is_zero() {
+                    None
+                } else if reduced {
+                    Some(left)
+                } else {
+                    Some(sprite::FRAME)
+                }
             }
+            Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(sprite::FRAME),
+            _ => None,
         }
-        wait
     }
 
     /// The agent its row shows and the mood it is in now, with the mood's age.
