@@ -122,6 +122,9 @@ fn hooks_row(this: &Entity<SettingsWindow>, state: &agents::State, ready: bool) 
     if !ready {
         return row.description("Reading the agents' configs");
     }
+    if let Some(why) = state.failed.first() {
+        return row.description(why.clone());
+    }
     if state.present.is_empty() {
         return row.description("No Claude Code, Codex or Hermes here");
     }

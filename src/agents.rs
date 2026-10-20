@@ -105,11 +105,12 @@ impl Agent {
     }
 }
 
-/// Which agents this machine has, and which of them already report.
+/// Which agents this machine has, which of them already report, and what could not be read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub present: Vec<Agent>,
     pub installed: Vec<Agent>,
+    pub failed: Vec<String>,
 }
 
 impl State {
@@ -140,7 +141,7 @@ pub fn state() -> State {
     survey(&exe, &files)
 }
 
-/// Which of `files`' agents already report; a file that cannot be read is logged and counts for none.
+/// Which of `files`' agents already report; a file that cannot be read is named and counts for none.
 pub fn survey(exe: &Path, files: &[(Agent, PathBuf)]) -> State {
     let mut state = State::default();
     for (agent, file) in files {
@@ -148,7 +149,10 @@ pub fn survey(exe: &Path, files: &[(Agent, PathBuf)]) -> State {
         match installed(exe, file, *agent) {
             Ok(true) => state.installed.push(*agent),
             Ok(false) => {}
-            Err(error) => log::warn!("agents: {error:#}"),
+            Err(error) => {
+                log::warn!("agents: {error:#}");
+                state.failed.push(format!("{error:#}"));
+            }
         }
     }
     state

@@ -193,13 +193,19 @@ pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyh
         }
     };
     // Files, not pipes: a descendant that holds them open holds nothing of ours.
-    let mut child = command
+    let mut child = match command
         .env("HERMES_HOME", home)
         .stdin(Stdio::null())
         .stdout(Stdio::from(out_file))
         .stderr(Stdio::from(err_file))
         .spawn()
-        .with_context(|| format!("agents: cannot run {}", hermes.display()))?;
+    {
+        Ok(child) => child,
+        Err(error) => {
+            clear(&[&out, &err]);
+            return Err(error).with_context(|| format!("agents: cannot run {}", hermes.display()));
+        }
+    };
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {

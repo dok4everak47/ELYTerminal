@@ -116,13 +116,30 @@ fn a_file_says_whether_its_agent_reports() {
         state,
         State {
             present: vec![Agent::Claude],
-            installed: vec![Agent::Claude]
+            installed: vec![Agent::Claude],
+            failed: Vec::new(),
         }
     );
     assert!(state.reports());
     let root = merged(root, exe, Agent::Claude, false).expect("a merge");
     write(&file, &root).expect("the file");
     assert!(!installed(exe, &file, Agent::Claude).expect("a read"));
+}
+
+#[test]
+fn an_unreadable_config_is_named_in_the_state() {
+    let folder = folder("survey-broken");
+    let file = folder.join("settings.json");
+    fs::write(&file, "{not json").expect("a file");
+    let state = survey(Path::new("/opt/elyterminal"), &[(Agent::Claude, file)]);
+    assert_eq!(state.present, vec![Agent::Claude]);
+    assert!(state.installed.is_empty());
+    assert_eq!(state.failed.len(), 1);
+    assert!(
+        state.failed[0].contains("settings.json"),
+        "{:?}",
+        state.failed
+    );
 }
 
 #[test]
