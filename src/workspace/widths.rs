@@ -4,7 +4,7 @@ use ely_gpui_component::shell::ShellColumn;
 use gpui::{Context, Pixels, Task, px};
 
 use super::Workspace;
-use crate::settings::{COLUMN, SettingsStore};
+use crate::settings::{COLUMN, Settings, SettingsStore};
 
 /// How long a dragged border rests before its width is saved.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -25,6 +25,17 @@ pub(super) struct Dragged {
 }
 
 impl Workspace {
+    /// The width a side column takes from the window, none while it hides.
+    pub(super) fn side_width(&self, side: Side, settings: &Settings, shown: bool) -> f32 {
+        if !shown {
+            return 0.;
+        }
+        match side {
+            Side::Sessions => self.dragged.sessions.unwrap_or(settings.sessions_width),
+            Side::Panel => self.dragged.panel.unwrap_or(settings.panel_width),
+        }
+    }
+
     /// Column `side`, as wide as it was dragged or saved.
     pub(super) fn side_column(&self, side: Side, cx: &Context<Self>) -> ShellColumn {
         let settings = SettingsStore::get(cx);

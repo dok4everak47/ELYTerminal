@@ -78,6 +78,16 @@ const NAMES: &[(&str, Agent)] = &[
     ("hermes", Agent::Hermes),
 ];
 
+impl Agent {
+    /// The agent `name` calls itself: a hook's app, or a program's name.
+    pub fn named(name: &str) -> Option<Agent> {
+        NAMES
+            .iter()
+            .find(|(each, _)| each.eq_ignore_ascii_case(name))
+            .map(|(_, agent)| *agent)
+    }
+}
+
 /// A path's file name, without its folders.
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)

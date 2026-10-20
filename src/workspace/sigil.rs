@@ -41,7 +41,7 @@ pub struct Pulse {
 pub fn pulse(sessions: &[Session], now: Instant, cx: &App) -> Pulse {
     let mut pulse = Pulse::default();
     for session in sessions {
-        if session.terminal.read(cx).agent.is_none() {
+        if crate::sessions::sprite::agent(session, cx).is_none() {
             continue;
         }
         let Some((look, since)) = session.look else {
@@ -77,7 +77,7 @@ fn work_slots(working: usize, frame: u64) -> Vec<(usize, usize, f32)> {
             (
                 (head + working - back) % working,
                 working,
-                1. - back as f32 * 0.08,
+                1. - back as f32 * 0.6 / working as f32,
             )
         })
         .collect()
@@ -201,6 +201,10 @@ mod tests {
         };
         assert_eq!(work_slots(pulse.working, 0).len(), 2, "work slots stay lit");
         assert_eq!(work_slots(9, 0).len(), 9, "every working agent gets a slot");
+        assert!(
+            work_slots(14, 0).iter().all(|(.., opacity)| *opacity > 0.),
+            "every slot is still visible"
+        );
         assert!(alert_on(pulse.waiting, pulse.failed, 0, false));
         let pulse = Pulse {
             failed: true,
@@ -220,6 +224,7 @@ mod tests {
         assert!(shown(1272., 240., 320.), "a roomy window shows it");
         assert!(!shown(900., 220., 700.), "a squeezed row drops it");
         assert!(!shown(1200., 200., 320.), "a narrow column drops it");
+        assert!(shown(900., 220., 0.), "a hidden right column takes no room");
     }
 
     #[test]

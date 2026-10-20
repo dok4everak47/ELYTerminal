@@ -321,12 +321,12 @@ impl Render for Workspace {
         let still = cx.reduce_motion() || cx.theme().reduced_motion;
         let viewport = f32::from(window.viewport_size().width);
         let settings = SettingsStore::get(cx);
-        let (show_sessions, width, panel) = (
-            settings.show_sessions,
-            self.dragged.sessions.unwrap_or(settings.sessions_width),
-            self.dragged.panel.unwrap_or(settings.panel_width),
-        );
-        let sigil_shown = show_sessions && sigil::shown(viewport, width, panel);
+        let sigil_shown = settings.show_sessions
+            && sigil::shown(
+                viewport,
+                self.side_width(Side::Sessions, settings, true),
+                self.side_width(Side::Panel, settings, settings.show_panel),
+            );
         self.tick(now, sigil_shown, cx);
         let settings = SettingsStore::get(cx);
         let workspace = cx.entity();
