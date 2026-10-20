@@ -249,6 +249,13 @@ fn a_prompt_is_kept_in_a_private_folder_and_a_link_is_not_followed() {
 }
 
 #[test]
+fn session_ids_that_would_flatten_alike_stay_apart() {
+    let a = state_file("claude", &json!({"session_id": "session:1"})).expect("a file");
+    let b = state_file("claude", &json!({"session_id": "session_1"})).expect("a file");
+    assert_ne!(a, b, "the id is encoded, not flattened");
+}
+
+#[test]
 fn a_prompt_survives_parallel_tools() {
     let payload =
         json!({"session_id": format!("elyterminal-hook-parallel-{}", std::process::id())});

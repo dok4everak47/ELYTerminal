@@ -11,18 +11,15 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
+use super::pour;
+
 /// ELYTerminal sets this in every session, so the hooks stay quiet in other terminals.
 const MARK: &str = "ELYT_HOOK";
-
-/// Names a hook's temp files apart within its process.
-static COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// The agents that name this program, in their config or their plugin.
 pub const AGENTS: [&str; 3] = ["claude", "codex", "hermes"];
@@ -156,16 +153,15 @@ fn state_file(agent: &str, payload: &Value) -> Option<PathBuf> {
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
         .or_else(|| env::var("ELYT_TTY").ok())?;
-    let safe: String = named
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe: String = {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut safe = String::with_capacity(named.len() * 2);
+        for byte in named.bytes() {
+            safe.push(HEX[(byte >> 4) as usize] as char);
+            safe.push(HEX[(byte & 0xf) as usize] as char);
+        }
+        safe
+    };
     Some(state_dir()?.join(format!("{agent}-{safe}")))
 }
 
@@ -198,7 +194,19 @@ fn state_dir() -> Option<PathBuf> {
                 let mut builder = DirBuilder::new();
                 builder.mode(0o700);
                 match builder.create(&dir) {
-                    Ok(()) => return Some(dir),
+                    Ok(()) => {
+                        // The umask may strip bits: the folder gets the mode asked for.
+                        if let Err(error) =
+                            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                        {
+                            eprintln!(
+                                "elyterminal hook: cannot keep {} private: {error}",
+                                dir.display()
+                            );
+                            return None;
+                        }
+                        return Some(dir);
+                    }
                     // Another hook made it first: look at what it made.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
                     Err(error) => {
@@ -247,6 +255,14 @@ fn held(file: &Path) -> Option<Held> {
             return None;
         }
     };
+    // The umask may strip bits: the lock gets the mode asked for, or it cannot be used again.
+    if let Err(error) = lock.set_permissions(fs::Permissions::from_mode(0o600)) {
+        eprintln!(
+            "elyterminal hook: cannot keep {} private: {error}",
+            file.display()
+        );
+        return None;
+    }
     // SAFETY: flock on an open file descriptor, which it never closes.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         eprintln!(
@@ -269,48 +285,26 @@ fn save(file: &Path, title: Option<String>, msg: Option<String>) {
         title.unwrap_or_default(),
         msg.unwrap_or_default()
     );
-    let name = file
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    for _ in 0..8 {
-        let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|age| age.subsec_nanos())
-            .unwrap_or(0);
-        let temp = file.with_file_name(format!(
-            ".{name}.{}.{nanos}.{count}.tmp",
-            std::process::id()
-        ));
-        let opened = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp);
-        let mut temp_file = match opened {
-            Ok(temp_file) => temp_file,
-            // A name is taken: another is no guess of anyone's.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                eprintln!("elyterminal hook: cannot keep the prompt: {error}");
-                return;
-            }
-        };
-        let write = temp_file
-            .write_all(text.as_bytes())
-            .and_then(|()| temp_file.sync_all());
-        drop(temp_file);
-        match write.and_then(|()| fs::rename(&temp, file)) {
-            Ok(()) => return,
-            Err(error) => {
-                eprintln!("elyterminal hook: cannot keep the prompt: {error}");
-                let _ = fs::remove_file(&temp);
-                return;
-            }
+    let (temp, mut temp_file) = match pour(file, 0o600) {
+        Ok(poured) => poured,
+        Err(error) => {
+            eprintln!("elyterminal hook: cannot keep the prompt: {error:#}");
+            return;
         }
+    };
+    let wrote = temp_file
+        .write_all(text.as_bytes())
+        .and_then(|()| temp_file.sync_all());
+    drop(temp_file);
+    if let Err(error) = wrote {
+        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+        let _ = fs::remove_file(&temp);
+        return;
     }
-    eprintln!("elyterminal hook: no temp file beside {}", file.display());
+    if let Err(error) = fs::rename(&temp, file) {
+        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+        let _ = fs::remove_file(&temp);
+    }
 }
 
 /// A session's fields, as its last report left them.

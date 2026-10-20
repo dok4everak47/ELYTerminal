@@ -2,17 +2,17 @@
 
 use std::{
     env, fs,
-    fs::File,
     io::ErrorKind,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context as _, bail};
+
+use super::pour;
 
 /// The plugin's name, the files it is made of, and what they hold.
 pub const NAME: &str = "elyterminal-agent-status";
@@ -204,17 +204,19 @@ pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyh
     } else {
         command.args(["plugins", "remove", NAME]);
     }
-    let (out, err) = (spill(), spill());
-    let out_file =
-        File::create(&out).with_context(|| format!("agents: cannot open {}", out.display()))?;
-    let err_file = match File::create(&err) {
-        Ok(file) => file,
+    // Files, not pipes: a descendant that holds them open holds nothing of ours.
+    let base = env::temp_dir().join("elyterminal-hermes");
+    let (out, out_file) = match pour(&base, 0o600) {
+        Ok(spilled) => spilled,
+        Err(error) => bail!("agents: cannot open hermes {doing}'s output: {error:#}"),
+    };
+    let (err, err_file) = match pour(&base, 0o600) {
+        Ok(spilled) => spilled,
         Err(error) => {
             let _ = fs::remove_file(&out);
-            return Err(error).with_context(|| format!("agents: cannot open {}", err.display()));
+            bail!("agents: cannot open hermes {doing}'s error: {error:#}");
         }
     };
-    // Files, not pipes: a descendant that holds them open holds nothing of ours.
     let mut child = match command
         .env("HERMES_HOME", home)
         .stdin(Stdio::null())
@@ -265,13 +267,6 @@ pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyh
         said.trim()
     );
     Ok(())
-}
-
-/// A file Hermes' output goes to, named for this process and call.
-fn spill() -> PathBuf {
-    static COUNT: AtomicU64 = AtomicU64::new(0);
-    let count = COUNT.fetch_add(1, Ordering::Relaxed);
-    env::temp_dir().join(format!("elyterminal-hermes-{}-{count}", std::process::id()))
 }
 
 /// Removes what `run` spilled.

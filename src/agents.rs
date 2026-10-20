@@ -396,10 +396,8 @@ fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
         .map(|meta| meta.permissions().mode() & 0o777)
         .unwrap_or(0o600);
     let text = serde_json::to_string_pretty(root)? + "\n";
-    let (temp, mut temp_file) = pour(&file)?;
-    let wrote = temp_file
-        .write_all(text.as_bytes())
-        .and_then(|()| temp_file.set_permissions(fs::Permissions::from_mode(mode)));
+    let (temp, mut temp_file) = pour(&file, mode)?;
+    let wrote = temp_file.write_all(text.as_bytes());
     drop(temp_file);
     if let Err(error) = wrote {
         let _ = fs::remove_file(&temp);
@@ -408,31 +406,47 @@ fn write(file: &Path, root: &Value) -> anyhow::Result<()> {
     fs::rename(&temp, &file).with_context(|| format!("agents: cannot replace {}", file.display()))
 }
 
-/// A new file beside `file`, of a name no other process can guess, never an existing entry.
-fn pour(file: &Path) -> anyhow::Result<(PathBuf, fs::File)> {
+/// A new file beside `base` of a name none can guess, at `mode`, never an existing entry.
+pub(crate) fn pour(base: &Path, mode: u32) -> anyhow::Result<(PathBuf, fs::File)> {
+    pour_with(base, mode, |count| {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|age| age.subsec_nanos())
+            .unwrap_or(0);
+        format!("{}.{nanos}.{count}", std::process::id())
+    })
+}
+
+/// `pour` with the name's own part from `tag`, which a test fixes to take one.
+fn pour_with(
+    base: &Path,
+    mode: u32,
+    tag: impl Fn(u64) -> String,
+) -> anyhow::Result<(PathBuf, fs::File)> {
     static COUNT: AtomicU64 = AtomicU64::new(0);
-    let name = file
+    let name = base
         .file_name()
         .context("agents: the settings file has no name")?
         .to_string_lossy()
         .into_owned();
     for _ in 0..8 {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|age| age.subsec_nanos())
-            .unwrap_or(0);
-        let temp = file.with_file_name(format!(
-            ".{name}.{}.{nanos}.{count}.tmp",
-            std::process::id()
-        ));
+        let temp = base.with_file_name(format!(".{name}.{}.tmp", tag(count)));
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o600)
+            .mode(mode)
             .open(&temp)
         {
-            Ok(temp_file) => return Ok((temp, temp_file)),
+            Ok(file) => {
+                // The umask may have stripped bits: the file gets the mode asked for.
+                if let Err(error) = file.set_permissions(fs::Permissions::from_mode(mode)) {
+                    let _ = fs::remove_file(&temp);
+                    return Err(error)
+                        .with_context(|| format!("agents: cannot set {}'s mode", temp.display()));
+                }
+                return Ok((temp, file));
+            }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => {
                 return Err(error)
@@ -440,7 +454,7 @@ fn pour(file: &Path) -> anyhow::Result<(PathBuf, fs::File)> {
             }
         }
     }
-    bail!("agents: no temp file beside {}", file.display())
+    bail!("agents: no temp file beside {}", base.display())
 }
 
 /// The file itself, or the file a symlink names, so a dotfile link stays a link.

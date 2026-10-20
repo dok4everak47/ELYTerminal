@@ -196,6 +196,37 @@ fn an_existing_temp_is_no_way_in() {
 }
 
 #[test]
+fn a_temp_name_that_is_taken_is_never_followed() {
+    use std::os::unix::fs::symlink;
+    let folder = folder("pour-link");
+    let base = folder.join("settings.json");
+    let victim = folder.join("victim");
+    fs::write(&victim, "kept").expect("a file");
+    // A tag held fixed takes one name; the link at it is never opened.
+    let temp = folder.join(".settings.json.tag.tmp");
+    symlink(&victim, &temp).expect("a link");
+    let error = pour_with(&base, 0o600, |_| "tag".into()).expect_err("a taken name");
+    assert!(format!("{error:#}").contains("no temp file"), "{error:#}");
+    assert_eq!(fs::read_to_string(&victim).expect("the victim"), "kept");
+    let kind = fs::symlink_metadata(&temp).expect("the link").file_type();
+    assert!(kind.is_symlink(), "the entry stays what it was");
+}
+
+#[test]
+fn a_new_temp_is_its_own_and_gets_the_mode_asked_for() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("pour");
+    let base = folder.join("settings.json");
+    let (first, _file) = pour(&base, 0o600).expect("a temp");
+    let (second, _file) = pour(&base, 0o600).expect("another");
+    assert_ne!(first, second, "each temp is its own name");
+    let mode = fs::metadata(&first).expect("the temp").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "the mode asked for, not the umask's");
+    let _ = fs::remove_file(first);
+    let _ = fs::remove_file(second);
+}
+
+#[test]
 fn a_new_config_is_private_and_an_existing_mode_stays() {
     use std::os::unix::fs::PermissionsExt;
     let folder = folder("modes");
