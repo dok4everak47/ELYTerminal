@@ -55,20 +55,40 @@ impl Session {
         look(view.records().shown().map(|(_, record)| record), failed)
     }
 
-    /// Notes the look its mark takes `now`; the step a moving mark or critter needs, if any.
-    pub fn note(&mut self, now: Instant, cx: &App) -> Option<Duration> {
+    /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
+    pub fn note(&mut self, now: Instant, cx: &App, visible: bool) -> Option<Duration> {
         let shows = self.looks(cx);
         if self.look.map(|(shown, _)| shown) != shows {
             self.look = shows.map(|shows| (shows, now));
         }
-        if cx.reduce_motion() || cx.theme().reduced_motion {
+        if !visible {
             return None;
         }
         let (look, since) = self.look?;
+        let elapsed = now.saturating_duration_since(since);
+        if cx.reduce_motion() || cx.theme().reduced_motion {
+            return self.boundary(look, elapsed, cx);
+        }
         if let Some((_, mood, _)) = self.critter(now, cx) {
             return mood.moves().then_some(sprite::FRAME);
         }
-        orb::moves(look, now.saturating_duration_since(since)).then_some(orb::STEP)
+        orb::moves(look, elapsed).then_some(orb::STEP)
+    }
+
+    /// Under reduced motion, when the still frame would change, so the window wakes once then.
+    fn boundary(&self, look: Look, elapsed: Duration, cx: &App) -> Option<Duration> {
+        if !matches!(look, Look::Done) {
+            return None;
+        }
+        let left = sprite::CELEBRATE.saturating_sub(elapsed);
+        let mut wait = (!left.is_zero()).then_some(left);
+        if self.terminal.read(cx).agent.is_some() {
+            let flare = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
+            if !flare.is_zero() {
+                wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
+            }
+        }
+        wait
     }
 
     /// The agent its row shows and the mood it is in now, with the mood's age.

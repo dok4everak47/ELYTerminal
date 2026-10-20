@@ -7,7 +7,7 @@ use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton, SegmentedControl},
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
-    theme::{ControlSize, Theme},
+    theme::{ActiveTheme, ControlSize, Theme},
     typography::Caption,
 };
 use gpui::{
@@ -312,12 +312,23 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.background.fit(window);
         let now = Instant::now();
-        let still = ticking::reduced_motion();
-        if cx.reduce_motion() != still {
-            cx.set_reduce_motion(still);
-            cx.global_mut::<Theme>().reduced_motion = still;
+        if let Some(wish) = ticking::reduced_motion()
+            && cx.reduce_motion() != wish
+        {
+            cx.set_reduce_motion(wish);
+            cx.global_mut::<Theme>().reduced_motion = wish;
         }
-        self.tick(now, cx);
+        let still = cx.reduce_motion() || cx.theme().reduced_motion;
+        let viewport = f32::from(window.viewport_size().width);
+        let (show_sessions, width) = {
+            let settings = SettingsStore::get(cx);
+            (
+                settings.show_sessions,
+                self.dragged.sessions.unwrap_or(settings.sessions_width),
+            )
+        };
+        let sigil_shown = show_sessions && sigil::shown(viewport, width);
+        self.tick(now, sigil_shown, cx);
         let settings = SettingsStore::get(cx);
         let workspace = cx.entity();
         let tip =
@@ -376,9 +387,7 @@ impl Render for Workspace {
                     workspace.update(cx, |this, cx| this.new_session(window, cx))
                 });
             // Narrow, the header keeps its toggle and action; the sigil needs room of its own.
-            let roomy = f32::from(window.viewport_size().width) >= 900.;
-            let width = self.dragged.sessions.unwrap_or(settings.sessions_width);
-            let leading = if roomy && width >= 220. {
+            let leading = if sigil_shown {
                 div()
                     .flex()
                     .items_center()

@@ -21,7 +21,8 @@ pub const FLARE: Duration = Duration::from_secs(2);
 /// The sigil's box and its rings: the working and inner rings, then the finish's own.
 const SIZE: f32 = 30.;
 const MID: f32 = 15.;
-const RING: f32 = 10.;
+const RING: f32 = 8.5;
+const ALERT: f32 = 11.;
 const OUTER: f32 = 13.;
 
 /// What the window's sessions are doing.
@@ -77,8 +78,8 @@ fn work_slots(working: usize, frame: u64) -> Vec<(usize, f32)> {
         .collect()
 }
 
-/// Whether the inner ring blinks now: waiting, or an error with no wait.
-fn inner_on(waiting: bool, failed: bool, frame: u64, still: bool) -> bool {
+/// Whether the middle ring blinks now: waiting, or an error with no wait.
+fn alert_on(waiting: bool, failed: bool, frame: u64, still: bool) -> bool {
     (waiting || failed) && (still || frame % 4 < 2)
 }
 
@@ -89,6 +90,11 @@ fn place(i: usize, count: usize, radius: f32, offset: f64) -> (f32, f32) {
         (MID as f64 + radius as f64 * angle.cos()) as f32 - 1.,
         (MID as f64 + radius as f64 * angle.sin()) as f32 - 1.,
     )
+}
+
+/// Whether the header has room for the sigil: a wide enough window and column.
+pub fn shown(viewport: f32, width: f32) -> bool {
+    viewport >= 900. && width >= 220.
 }
 
 /// A 30-pixel sigil: the orb in the most pressing state, each signal on a ring of its own.
@@ -104,13 +110,13 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
         (Look::Idle, colors.fg_muted)
     };
     let since = pulse.since.unwrap_or_else(|| now - Duration::from_secs(1));
-    // Frozen, the core keeps the frame it first showed.
-    let clock = if still { since } else { now };
+    // Frozen, the core keeps the frame it first showed; otherwise it steps on the sigil's beat.
     let frame = if still {
         0
     } else {
         (now.saturating_duration_since(since).as_millis() / FRAME.as_millis()) as u64
     };
+    let clock = since + FRAME * frame as u32;
     let mut box_ = div()
         .relative()
         .size(px(SIZE))
@@ -130,23 +136,23 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
                 .bg(color),
         )
     }
-    // Each working agent's slot, even while another waits or fails.
+    // Each working agent's slot, in the working color, even while another waits or fails.
     for (slot, opacity) in work_slots(pulse.working, frame) {
         box_ = dot(
             box_,
             place(slot, 8, RING, TAU / 16.),
             2.,
-            color.opacity(opacity),
+            colors.info.opacity(opacity),
         );
     }
-    if inner_on(pulse.waiting, pulse.failed, frame, still) {
+    if alert_on(pulse.waiting, pulse.failed, frame, still) {
         let color = if pulse.waiting {
             colors.warning
         } else {
             colors.danger
         };
         for slot in 0..4 {
-            box_ = dot(box_, place(slot, 4, RING, 0.), 2., color);
+            box_ = dot(box_, place(slot, 4, ALERT, 0.), 2., color);
         }
     }
     if let Some(at) = pulse.finished {
@@ -184,16 +190,16 @@ mod tests {
             finished: None,
         };
         assert_eq!(work_slots(pulse.working, 0).len(), 2, "work slots stay lit");
-        assert!(inner_on(pulse.waiting, pulse.failed, 0, false));
+        assert!(alert_on(pulse.waiting, pulse.failed, 0, false));
         let pulse = Pulse {
             failed: true,
             ..pulse
         };
         assert_eq!(work_slots(pulse.working, 3).len(), 2);
-        assert!(inner_on(pulse.waiting, pulse.failed, 0, false));
-        assert!(!inner_on(true, false, 2, false), "the blink rests");
+        assert!(alert_on(pulse.waiting, pulse.failed, 0, false));
+        assert!(!alert_on(true, false, 2, false), "the blink rests");
         assert!(
-            inner_on(true, false, 2, true),
+            alert_on(true, false, 2, true),
             "and holds under reduced motion"
         );
     }

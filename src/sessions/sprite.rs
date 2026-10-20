@@ -13,7 +13,7 @@ use crate::term::{Agent, Record};
 
 /// One step of the critter's film, and how long a finished one celebrates.
 pub const FRAME: Duration = Duration::from_millis(200);
-const CELEBRATE: Duration = Duration::from_secs(5);
+pub const CELEBRATE: Duration = Duration::from_secs(5);
 
 /// What the critter looks like it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,12 +354,15 @@ fn decorate(
             }
         }
         Mood::Failed => {
-            let color = colors.danger.opacity(if frame % 8 < 4 { 1. } else { 0.4 });
-            for d in 0..3 {
-                let d = d as f32;
-                marks.push((5. + d, -8. + d, 1.5, color));
-                marks.push((5. + d, -4. - d, 1.5, color));
-            }
+            // A crack stepping down the corner, lit on its own three-beat.
+            let color = colors.danger.opacity(if (frame / 3).is_multiple_of(3) {
+                0.3
+            } else {
+                0.9
+            });
+            marks.push((6., -8., 1.5, color));
+            marks.push((4., -6., 1.5, color));
+            marks.push((6., -4., 1.5, color));
         }
         Mood::Idle => {}
     }

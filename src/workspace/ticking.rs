@@ -7,24 +7,35 @@ use gpui::Context;
 use super::Workspace;
 use crate::settings::SettingsStore;
 
-/// Whether the system asks for motion to be reduced.
-pub(super) fn reduced_motion() -> bool {
+/// The system's wish about motion: known on macOS, where AppKit answers.
+pub(super) fn reduced_motion() -> Option<bool> {
     #[cfg(target_os = "macos")]
     {
-        crate::term::mac::reduced_motion()
+        Some(crate::term::mac::reduced_motion())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        false
+        None
     }
 }
 
 impl Workspace {
     /// Notes each session's mark `now`, and draws the window at each step while one shown moves.
-    pub(super) fn tick(&mut self, now: Instant, cx: &mut Context<Self>) {
+    pub(super) fn tick(&mut self, now: Instant, sigil_shown: bool, cx: &mut Context<Self>) {
+        // A folded session's row is not drawn; its critter still speaks through the sigil when shown.
+        let visible: Vec<bool> = self
+            .sessions
+            .iter()
+            .map(|session| {
+                !session
+                    .summary
+                    .as_ref()
+                    .is_some_and(|summary| self.folded.has(&summary.root))
+            })
+            .collect();
         let mut step: Option<Duration> = None;
-        for session in &mut self.sessions {
-            if let Some(one) = session.note(now, cx) {
+        for (index, session) in self.sessions.iter_mut().enumerate() {
+            if let Some(one) = session.note(now, cx, visible[index] || sigil_shown) {
                 step = Some(step.map_or(one, |step| step.min(one)));
             }
         }
