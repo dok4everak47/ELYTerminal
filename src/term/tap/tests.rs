@@ -160,15 +160,28 @@ fn a_local_uri_gives_its_decoded_folder() {
         folder("file:///%E4%B8%AD".as_bytes()),
         Some(PathBuf::from("/中"))
     );
-    // kitty's own integration names the same folder under its scheme.
+}
+
+#[test]
+fn kitty_shell_cwd_keeps_its_path_as_it_stands() {
     let host = gethostname::gethostname().into_string().expect("host");
-    let kitty = format!("kitty-shell-cwd://{host}/w");
-    assert_eq!(folder(kitty.as_bytes()), Some(PathBuf::from("/w")));
+    // Kitty's integration sends `$PWD` unencoded, so a `%` in a name stays one.
+    let kitty = format!("kitty-shell-cwd://{host}/tmp/100%20off");
+    assert_eq!(
+        folder(kitty.as_bytes()),
+        Some(PathBuf::from("/tmp/100%20off"))
+    );
     assert_eq!(
         folder(b"kitty-shell-cwd://elsewhere.invalid/tmp"),
         None,
         "another host's folder is none"
     );
+    let raw = [
+        format!("kitty-shell-cwd://{host}/").into_bytes(),
+        vec![0xFF],
+    ]
+    .concat();
+    assert_eq!(folder(&raw), None, "a path not in UTF-8 is none");
 }
 
 #[test]

@@ -339,10 +339,11 @@ const PARAMS: usize = 32;
 
 /// The local folder an OSC 7 names, under `file://` or kitty's `kitty-shell-cwd://`; another host's folder is none.
 pub(crate) fn folder(body: &[u8]) -> Option<PathBuf> {
-    let rest = body
-        .strip_prefix(b"file://")
-        .or_else(|| body.strip_prefix(b"kitty-shell-cwd://"));
-    let Some(rest) = rest else {
+    let (rest, encoded) = if let Some(rest) = body.strip_prefix(b"file://") {
+        (rest, true)
+    } else if let Some(rest) = body.strip_prefix(b"kitty-shell-cwd://") {
+        (rest, false)
+    } else {
         log::warn!(
             "pty: OSC 7 without file:// or kitty-shell-cwd:// ({})",
             String::from_utf8_lossy(body)
@@ -361,12 +362,18 @@ pub(crate) fn folder(body: &[u8]) -> Option<PathBuf> {
         log::debug!("pty: OSC 7 from host {host}, not this one");
         return None;
     }
-    let path = match decode(&rest[slash..]) {
-        Some(path) => path,
-        None => {
-            log::warn!("pty: OSC 7 path is not UTF-8 after decoding");
-            return None;
-        }
+    // Kitty's scheme carries `$PWD` as it stands; only `file://` is a percent-encoded URI.
+    let path = if encoded {
+        decode(&rest[slash..])
+    } else {
+        std::str::from_utf8(&rest[slash..]).ok().map(str::to_owned)
+    };
+    let Some(path) = path else {
+        log::warn!(
+            "pty: OSC 7 path is not UTF-8 ({})",
+            String::from_utf8_lossy(&rest[slash..])
+        );
+        return None;
     };
     Some(PathBuf::from(path))
 }
