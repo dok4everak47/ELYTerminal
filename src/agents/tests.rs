@@ -286,6 +286,19 @@ fn a_hermes_that_will_not_finish_is_named_stuck() {
 }
 
 #[test]
+fn a_cleanup_that_cannot_names_its_failure_beside_the_first() {
+    let home = folder("hermes-leaving");
+    let plugin = home.join("plugins");
+    fs::create_dir_all(&plugin).expect("a plugin folder");
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o555)).expect("a locked parent");
+    let error = hermes::leaving(anyhow::anyhow!("agents: the enable failed"), &plugin);
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o755)).expect("an unlocked parent");
+    let said = format!("{error:#}");
+    assert!(said.contains("cannot remove"), "{said}");
+    assert!(said.contains("the enable failed"), "{said}");
+}
+
+#[test]
 fn a_hook_under_an_event_this_release_forgot_goes_too() {
     let before = json!({"hooks": {
         "SubagentStop": [group("/old/elyterminal hook claude SubagentStop")],

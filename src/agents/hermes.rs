@@ -142,7 +142,7 @@ pub fn edit(exe: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
 }
 
 /// `error`, with why the plugin a failed install wrote stays behind.
-fn leaving(error: anyhow::Error, folder: &Path) -> anyhow::Error {
+pub(crate) fn leaving(error: anyhow::Error, folder: &Path) -> anyhow::Error {
     match leave_none(folder) {
         Ok(()) => error,
         Err(left) => error.context(format!("{left:#}")),
