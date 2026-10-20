@@ -65,18 +65,10 @@ impl Session {
             return None;
         }
         let (look, since) = self.look?;
-        let elapsed = now.saturating_duration_since(since);
-        if self
-            .critter(now, cx)
-            .is_some_and(|(_, mood, _)| mood.moves())
-        {
-            return Some(sprite::FRAME);
+        if let Some((_, mood, _)) = self.critter(now, cx) {
+            return mood.moves().then_some(sprite::FRAME);
         }
-        if orb::moves(look, elapsed) {
-            return Some(orb::STEP);
-        }
-        (matches!(look, Look::Done) && elapsed < crate::workspace::sigil::FLARE)
-            .then_some(sprite::FRAME)
+        orb::moves(look, now.saturating_duration_since(since)).then_some(orb::STEP)
     }
 
     /// The agent its row shows and the mood it is in now, with the mood's age.

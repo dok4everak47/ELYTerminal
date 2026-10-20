@@ -109,12 +109,6 @@ fn clock(now: Instant) -> Duration {
     now.saturating_duration_since(*START.get_or_init(|| now))
 }
 
-/// How long until the clock's next step, a little past it.
-pub fn wait(now: Instant) -> Duration {
-    let into = clock(now).as_nanos() % STEP.as_nanos();
-    STEP - Duration::from_nanos(into as u64) + Duration::from_millis(2)
-}
-
 /// The mark's dots in `color`, `now`, its look shown since `since`.
 pub fn lattice(look: Look, color: Hsla, now: Instant, since: Instant) -> Div {
     let levels = dots(look, clock(now), now.saturating_duration_since(since));

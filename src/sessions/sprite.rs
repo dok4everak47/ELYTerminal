@@ -36,16 +36,18 @@ impl Mood {
             Look::Error => Mood::Failed,
             Look::Done if elapsed < CELEBRATE => Mood::Celebrating,
             Look::Done | Look::Idle => Mood::Idle,
-            Look::Working(_) => match tool(record) {
-                "Read" | "read_file" | "Grep" | "search_files" | "Glob" | "LS"
-                | "list_directory" | "NotebookRead" | "WebFetch" | "WebSearch" | "web_search"
-                | "ToolSearch" => Mood::Reading,
-                "Edit" | "Write" | "write_file" | "MultiEdit" | "NotebookEdit" | "apply_patch"
-                | "patch" => Mood::Editing,
-                "Bash" | "BashOutput" | "exec_command" | "shell" | "local_shell" | "terminal"
-                | "execute_code" => Mood::Running,
-                _ => Mood::Thinking,
-            },
+            Look::Working(_) => {
+                let name = tool(record);
+                if READS.contains(&name) {
+                    Mood::Reading
+                } else if WRITES.contains(&name) {
+                    Mood::Editing
+                } else if SHELLS.contains(&name) {
+                    Mood::Running
+                } else {
+                    Mood::Thinking
+                }
+            }
         }
     }
 
@@ -60,17 +62,51 @@ impl Mood {
 
     fn loop_len(self) -> u64 {
         match self {
-            Mood::Thinking => 30,
-            Mood::Reading => 16,
-            Mood::Editing => 8,
-            Mood::Running => 6,
-            Mood::Waiting => 12,
-            Mood::Celebrating => 25,
-            Mood::Failed => 60,
+            Mood::Thinking => 36,
+            Mood::Reading => 20,
+            Mood::Editing => 10,
+            Mood::Running => 7,
+            Mood::Waiting => 14,
+            Mood::Celebrating => 26,
+            Mood::Failed => 48,
             Mood::Idle => 1,
         }
     }
 }
+
+/// The tools that read, write and run, as Claude Code, Codex and Hermes name them.
+const READS: &[&str] = &[
+    "Glob",
+    "Grep",
+    "LS",
+    "NotebookRead",
+    "Read",
+    "ToolSearch",
+    "WebFetch",
+    "WebSearch",
+    "list_directory",
+    "read_file",
+    "search_files",
+    "web_search",
+];
+const WRITES: &[&str] = &[
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "Write",
+    "apply_patch",
+    "patch",
+    "write_file",
+];
+const SHELLS: &[&str] = &[
+    "Bash",
+    "BashOutput",
+    "exec_command",
+    "execute_code",
+    "local_shell",
+    "shell",
+    "terminal",
+];
 
 /// The first word of the shown record's message: the tool a hook named.
 fn tool(record: Option<&Record>) -> &str {
@@ -91,14 +127,11 @@ enum Eyes {
 
 fn eyes(mood: Mood, frame: u64) -> Eyes {
     match mood {
-        Mood::Reading => [
-            Eyes::Left,
-            Eyes::Left,
-            Eyes::Center,
-            Eyes::Right,
-            Eyes::Right,
-            Eyes::Center,
-        ][(frame / 2 % 6) as usize],
+        Mood::Reading => match (frame / 3) % 4 {
+            0 => Eyes::Left,
+            2 => Eyes::Right,
+            _ => Eyes::Center,
+        },
         Mood::Celebrating if frame % 6 < 3 => Eyes::Closed,
         Mood::Thinking if frame.is_multiple_of(10) => Eyes::Right,
         Mood::Idle => Eyes::Center,
@@ -131,7 +164,6 @@ fn art(agent: Agent, eyes: Eyes) -> &'static [&'static str] {
             Eyes::Right => &CLAUDE_RIGHT,
             Eyes::Closed => &CLAUDE_CLOSED,
         },
-        Agent::Codex => &CODEX,
         Agent::Hermes => &HERMES,
         _ => &GENERIC,
     }
@@ -176,16 +208,6 @@ const CLAUDE_CLOSED: [&str; 8] = [
     ".ooooooo.",
     "..ooooo..",
     "..o.o.o..",
-];
-const CODEX: [&str; 8] = [
-    "..ooooo..",
-    ".ooooooo.",
-    ".okkkkko.",
-    ".ooooooo.",
-    "..ooooo..",
-    "..o...o..",
-    ".oo...oo.",
-    ".........",
 ];
 const HERMES: [&str; 8] = [
     "o.......o",

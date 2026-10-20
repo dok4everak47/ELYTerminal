@@ -376,8 +376,9 @@ impl Render for Workspace {
                     workspace.update(cx, |this, cx| this.new_session(window, cx))
                 });
             // Narrow, the header keeps its toggle and action; the sigil needs room of its own.
+            let roomy = f32::from(window.viewport_size().width) >= 900.;
             let width = self.dragged.sessions.unwrap_or(settings.sessions_width);
-            let leading = if width >= 220. {
+            let leading = if roomy && width >= 220. {
                 div()
                     .flex()
                     .items_center()

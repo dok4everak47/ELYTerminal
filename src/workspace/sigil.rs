@@ -18,6 +18,12 @@ pub const FRAME: Duration = Duration::from_millis(200);
 /// How long a finished session gilds the sigil.
 pub const FLARE: Duration = Duration::from_secs(2);
 
+/// The sigil's box and its rings: the working and inner rings, then the finish's own.
+const SIZE: f32 = 30.;
+const MID: f32 = 15.;
+const RING: f32 = 10.;
+const OUTER: f32 = 13.;
+
 /// What the window's sessions are doing.
 #[derive(Clone, Copy, Default)]
 pub struct Pulse {
@@ -63,7 +69,29 @@ pub fn pulse(sessions: &[Session], now: Instant, cx: &App) -> Pulse {
     pulse
 }
 
-/// A 24-pixel sigil: the orb at its heart in the most pressing state, eight fixed slots speaking for the agents.
+/// The working slots lit at `frame`, nearest the beat's head first: `(slot, opacity)`.
+fn work_slots(working: usize, frame: u64) -> Vec<(usize, f32)> {
+    let head = (frame % 8) as usize;
+    (0..working.min(8))
+        .map(|back| ((head + 8 - back) % 8, 1. - back as f32 * 0.12))
+        .collect()
+}
+
+/// Whether the inner ring blinks now: waiting, or an error with no wait.
+fn inner_on(waiting: bool, failed: bool, frame: u64, still: bool) -> bool {
+    (waiting || failed) && (still || frame % 4 < 2)
+}
+
+/// The top-left corner of slot `i` of `count` on a ring, `radius` from the middle, turned by `offset`.
+fn place(i: usize, count: usize, radius: f32, offset: f64) -> (f32, f32) {
+    let angle = i as f64 * TAU / count as f64 + offset;
+    (
+        (MID as f64 + radius as f64 * angle.cos()) as f32 - 1.,
+        (MID as f64 + radius as f64 * angle.sin()) as f32 - 1.,
+    )
+}
+
+/// A 30-pixel sigil: the orb in the most pressing state, each signal on a ring of its own.
 pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
     let colors = &cx.theme().colors;
     let (look, color) = if pulse.waiting {
@@ -76,28 +104,21 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
         (Look::Idle, colors.fg_muted)
     };
     let since = pulse.since.unwrap_or_else(|| now - Duration::from_secs(1));
-    let mut box_ = div()
-        .relative()
-        .size(px(24.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(orb::lattice(look, color, now, since));
+    // Frozen, the core keeps the frame it first showed.
+    let clock = if still { since } else { now };
     let frame = if still {
         0
     } else {
         (now.saturating_duration_since(since).as_millis() / FRAME.as_millis()) as u64
     };
-    let slots: Vec<(f32, f32)> = (0..8)
-        .map(|i| {
-            let angle = i as f64 * TAU / 8.;
-            (
-                (12. + 9.5 * angle.cos()) as f32 - 1.,
-                (12. + 9.5 * angle.sin()) as f32 - 1.,
-            )
-        })
-        .collect();
+    let mut box_ = div()
+        .relative()
+        .size(px(SIZE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(orb::lattice(look, color, clock, since));
     fn dot(box_: Div, at: (f32, f32), side: f32, color: Hsla) -> Div {
         box_.child(
             div()
@@ -109,36 +130,85 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
                 .bg(color),
         )
     }
-    if pulse.waiting {
-        if still || frame % 4 < 2 {
-            for at in &slots {
-                box_ = dot(box_, *at, 2., colors.warning);
-            }
-        }
-    } else if pulse.failed {
-        if still || frame % 4 < 2 {
-            for at in slots.iter().step_by(2) {
-                box_ = dot(box_, *at, 2., colors.danger);
-            }
-        }
-    } else if pulse.working > 0 {
-        // The slots nearest the beat's head light, fading back along the ring.
-        let head = (frame % 8) as usize;
-        for (i, at) in slots.iter().enumerate() {
-            let back = (head + 8 - i) % 8;
-            if back < pulse.working {
-                box_ = dot(box_, *at, 2., color.opacity(1. - back as f32 * 0.12));
-            }
+    // Each working agent's slot, even while another waits or fails.
+    for (slot, opacity) in work_slots(pulse.working, frame) {
+        box_ = dot(
+            box_,
+            place(slot, 8, RING, TAU / 16.),
+            2.,
+            color.opacity(opacity),
+        );
+    }
+    if inner_on(pulse.waiting, pulse.failed, frame, still) {
+        let color = if pulse.waiting {
+            colors.warning
+        } else {
+            colors.danger
+        };
+        for slot in 0..4 {
+            box_ = dot(box_, place(slot, 4, RING, 0.), 2., color);
         }
     }
     if let Some(at) = pulse.finished {
         let age = now.saturating_duration_since(at);
         if age < FLARE {
-            let fade = 1. - age.as_secs_f32() / FLARE.as_secs_f32();
-            for slot in &slots {
-                box_ = dot(box_, *slot, 2.5, colors.warning.opacity(fade));
+            let fade = if still {
+                0.6
+            } else {
+                1. - age.as_secs_f32() / FLARE.as_secs_f32()
+            };
+            for slot in 0..8 {
+                box_ = dot(
+                    box_,
+                    place(slot, 8, OUTER, TAU / 16.),
+                    2.,
+                    colors.warning.opacity(fade),
+                );
             }
         }
     }
     box_
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waiting_and_working_keep_their_own_layers() {
+        let pulse = Pulse {
+            working: 2,
+            waiting: true,
+            failed: false,
+            since: None,
+            finished: None,
+        };
+        assert_eq!(work_slots(pulse.working, 0).len(), 2, "work slots stay lit");
+        assert!(inner_on(pulse.waiting, pulse.failed, 0, false));
+        let pulse = Pulse {
+            failed: true,
+            ..pulse
+        };
+        assert_eq!(work_slots(pulse.working, 3).len(), 2);
+        assert!(inner_on(pulse.waiting, pulse.failed, 0, false));
+        assert!(!inner_on(true, false, 2, false), "the blink rests");
+        assert!(
+            inner_on(true, false, 2, true),
+            "and holds under reduced motion"
+        );
+    }
+
+    #[test]
+    fn the_finish_has_a_ring_of_its_own() {
+        assert_ne!(
+            place(1, 8, RING, TAU / 16.),
+            place(1, 8, OUTER, TAU / 16.),
+            "the gold does not cover the work slots"
+        );
+        let (x, y) = place(0, 8, OUTER, 0.);
+        assert!(
+            x >= 0. && y >= 0. && x + 2. <= SIZE && y + 2. <= SIZE,
+            "inside the box"
+        );
+    }
 }
