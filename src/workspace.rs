@@ -1,8 +1,7 @@
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton, SegmentedControl},
-    lists::List,
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
     theme::ControlSize,
@@ -19,7 +18,7 @@ use crate::{
     files::Files,
     git::panel::{Acted, GitPanel},
     menus,
-    sessions::{self, Session, orb},
+    sessions::{self, Session, groups::Folded, orb},
     settings::{PanelTab, Settings, SettingsStore, StartIn, window::OpenSettings},
     term::{
         Events, Launch, Pty, TerminalView, config,
@@ -28,9 +27,11 @@ use crate::{
     },
 };
 
+mod column;
 mod events;
 mod widths;
 
+use column::column_toggle;
 use widths::{Dragged, Side};
 
 actions!(
@@ -97,6 +98,8 @@ pub struct Workspace {
     background: Blur,
     /// Column widths a drag shows before the settings hold them.
     dragged: Dragged,
+    /// The repositories whose session groups are folded.
+    folded: Folded,
     /// Draws the window at each step of the status marks while one shown moves.
     ticking: Option<Task<()>>,
     _settings: Subscription,
@@ -126,6 +129,7 @@ impl Workspace {
             git,
             background: Blur::new(window, SettingsStore::get(cx)),
             dragged: Dragged::default(),
+            folded: Folded::default(),
             ticking: None,
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
@@ -271,6 +275,12 @@ impl Workspace {
         &self.sessions
     }
 
+    /// Folds the sessions of the work tree at `root` under one header, or unfolds them.
+    pub fn fold(&mut self, root: &Path, cx: &mut Context<Self>) {
+        self.folded.toggle(root);
+        cx.notify();
+    }
+
     /// The shown session's title, or the app's name while its program names none.
     fn title(&self) -> &str {
         self.sessions
@@ -328,21 +338,6 @@ fn show_tab(value: &SharedString, cx: &mut App) {
     }
 }
 
-/// A header button that hides or shows a column, saved.
-fn column_toggle(
-    workspace: &Entity<Workspace>,
-    (id, icon): (&'static str, IconName),
-    tip: String,
-    flip: fn(&mut Settings),
-) -> IconButton {
-    let workspace = workspace.clone();
-    IconButton::new(id, icon)
-        .variant(ButtonVariant::Ghost)
-        .size(ControlSize::Sm)
-        .tooltip(tip)
-        .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle(flip, cx)))
-}
-
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.background.fit(window);
@@ -389,11 +384,15 @@ impl Render for Workspace {
             .children(shown);
         if settings.show_sessions {
             let home = dirs::home_dir();
-            let rows = self.sessions.iter().enumerate().map(|(index, session)| {
-                let active = index == self.active;
-                sessions::row(&workspace, index, session, active, home.as_deref(), now, cx)
-            });
-            let list = List::new().children(rows);
+            let list = column::list(
+                &workspace,
+                &self.sessions,
+                self.active,
+                home.as_deref(),
+                now,
+                &self.folded,
+                cx,
+            );
             let new = IconButton::new("new-session", IconName::Plus)
                 .variant(ButtonVariant::Ghost)
                 .size(ControlSize::Sm)

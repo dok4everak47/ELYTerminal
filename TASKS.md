@@ -167,3 +167,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 36. zsh integration behind a system ZDOTDIR
 
 - [x] T61 A zsh session's hooks load from `zsh/hooks.zsh`, which `.zshenv` sources and a config may source too, and the app exports `ELY_ZSH_INTEGRATION` naming it, which the owner needed because nix-darwin's `/etc/zshenv` exports `ZDOTDIR` before `$ZDOTDIR/.zshenv` is read: the app's own file never ran, so that zsh session reported no folder, title or prompt marks.
+
+## 37. Sessions by project
+
+- [ ] T62 Sessions whose folders lie in one work tree stand under a header naming it, which the owner asked for after Tellurion's sidebar: the root is read with the branch, so `/tmp/x` and `/private/tmp/x` group together, and a work tree holding one session shows no header, so the column looks as before. The header says what its sessions are doing, `1 working · 1 waiting`, and how many run an agent; a press folds them while the window lives. A session keeps its index, so Cmd-N names the same one wherever it stands.

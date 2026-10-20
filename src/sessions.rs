@@ -17,6 +17,7 @@ use crate::{
     workspace::{TITLE, Workspace},
 };
 
+pub mod groups;
 pub mod orb;
 mod pending;
 
@@ -460,6 +461,7 @@ mod tests {
     #[test]
     fn facts_name_the_agent_the_branch_and_the_lines() {
         let summary = |added, removed| git::Summary {
+            root: PathBuf::from("/repo"),
             branch: "main".into(),
             added,
             removed,

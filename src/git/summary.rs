@@ -1,18 +1,24 @@
-use std::path::Path;
+use std::{
+    ffi::OsString,
+    os::unix::ffi::OsStringExt,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, bail};
 
 use super::{git, said};
 
-/// A session's folder in git: the branch it is on and the lines its changes add and drop.
+/// A session's folder in git: the work tree it lies in and the branch it is on, and the lines its changes add and drop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
+    /// The work tree's root, which every session in it shares.
+    pub root: PathBuf,
     pub branch: String,
     pub added: u32,
     pub removed: u32,
 }
 
-/// Reads `folder`'s branch and the lines it changed against HEAD; none outside a work tree.
+/// Reads `folder`'s work tree, branch and the lines it changed against HEAD; none outside a work tree.
 pub fn summary(folder: &Path) -> anyhow::Result<Option<Summary>> {
     let inside = git(folder, &["rev-parse", "--is-inside-work-tree"], &[])?;
     if !inside.status.success() {
@@ -25,13 +31,29 @@ pub fn summary(folder: &Path) -> anyhow::Result<Option<Summary>> {
     if inside.stdout.trim_ascii() != b"true" {
         return Ok(None);
     }
+    let root = work_tree(folder)?;
     let branch = named(folder)?;
     let (added, removed) = changed_lines(folder)?;
     Ok(Some(Summary {
+        root,
         branch,
         added,
         removed,
     }))
+}
+
+/// The root of the work tree `folder` lies in.
+fn work_tree(folder: &Path) -> anyhow::Result<PathBuf> {
+    let output = git(folder, &["rev-parse", "--show-toplevel"], &[])?;
+    if !output.status.success() {
+        bail!(
+            "git: rev-parse --show-toplevel in {} failed: {}",
+            folder.display(),
+            said(&output)
+        );
+    }
+    let path = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    Ok(PathBuf::from(OsString::from_vec(path.to_vec())))
 }
 
 /// The branch `folder` is on; its commit while HEAD is detached, `HEAD` before the first.
