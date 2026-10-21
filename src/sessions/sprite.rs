@@ -22,11 +22,8 @@ pub const CELEBRATE: Duration = Duration::from_secs(6);
 /// The frames of an idle Claude's blink.
 const IDLE: u64 = 34;
 
-/// The box a mark takes, and the canvas GhosttyEXTREME fits its marks in.
+/// The box a mark takes; GhosttyEXTREME's decorations are drawn in its 34-point canvas and clipped here.
 const BOX: f32 = 24.;
-const CANVAS: f32 = 34.;
-/// A canvas unit in the box.
-const UNIT: f32 = BOX / CANVAS;
 
 /// What the critter looks like it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +153,7 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
         (shake(mood, frame), hop(mood, frame))
     };
     let lines = art::art(agent, eyes);
+    let pixel = art::cell(agent);
     let columns = lines.iter().map(|line| line.len()).max().unwrap_or(0) as f32;
     let rows = lines.len() as f32;
     let pixels: Vec<(f32, f32, Hsla)> = lines
@@ -173,20 +171,21 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
         marks(mood, frame)
     };
     let paint = move |bounds: Bounds<gpui::Pixels>, (): (), window: &mut Window, _: &mut App| {
-        let cell = px(2.);
+        let cell = px(pixel);
         let x0 = f32::from(bounds.origin.x);
         let y0 = f32::from(bounds.origin.y);
-        let left = x0 + (f32::from(bounds.size.width) - columns * 2.) / 2. + dx;
-        let top = y0 + (f32::from(bounds.size.height) - rows * 2.) / 2. + dy;
+        let left = x0 + (f32::from(bounds.size.width) - columns * pixel) / 2. + dx;
+        let top = y0 + (f32::from(bounds.size.height) - rows * pixel) / 2. + dy;
         for (x, y, color) in &pixels {
-            let at = point(px(left + x * 2.), px(top + y * 2.));
+            let at = point(px(left + x * pixel), px(top + y * pixel));
             window.paint_quad(gpui::fill(Bounds::new(at, size(cell, cell)), *color));
         }
         let cx = x0 + f32::from(bounds.size.width) / 2.;
         let cy = y0 + f32::from(bounds.size.height) / 2.;
+        // The source draws its marks at their own size in a 34-point canvas and clips them to the box.
         for (x, y, w, h, color) in &marks {
-            let at = point(px((cx + x * UNIT).round()), px((cy + y * UNIT).round()));
-            let side = size(px(w * UNIT), px(h * UNIT));
+            let at = point(px((cx + x).round()), px((cy + y).round()));
+            let side = size(px(*w), px(*h));
             window.paint_quad(gpui::fill(Bounds::new(at, side), *color));
         }
     };
@@ -194,6 +193,7 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
         .size(px(BOX))
         .flex_none()
         .rounded(px(6.))
+        .overflow_hidden()
         .border_1()
         .border_color(art::line())
         .bg(art::ink().opacity(0.6))
@@ -442,7 +442,9 @@ mod tests {
     }
 
     #[test]
-    fn every_mood_speaks_inside_the_box() {
+    fn every_mood_speaks_inside_the_source_canvas() {
+        // The source draws its marks in a 34-point canvas; the box clips them, so they must fit that canvas.
+        const HALF: f32 = 17.;
         for mood in [
             Mood::Idle,
             Mood::Thinking,
@@ -456,15 +458,29 @@ mod tests {
             for frame in 0..mood.loop_len() {
                 for (x, y, w, h, _) in marks(mood, frame) {
                     assert!(
-                        x * UNIT + BOX / 2. >= 0. && (x + w) * UNIT + BOX / 2. <= BOX,
-                        "{mood:?} frame {frame}: x {x} leaves the box"
+                        x >= -HALF && x + w <= HALF,
+                        "{mood:?} frame {frame}: x {x} leaves the canvas"
                     );
                     assert!(
-                        y * UNIT + BOX / 2. >= 0. && (y + h) * UNIT + BOX / 2. <= BOX,
-                        "{mood:?} frame {frame}: y {y} leaves the box"
+                        y >= -HALF && y + h <= HALF,
+                        "{mood:?} frame {frame}: y {y} leaves the canvas"
                     );
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_pixel_is_two_points_and_the_other_sprites_eight_tenths_of_one() {
+        assert_eq!(art::cell(Agent::Claude), 2.);
+        assert_eq!(art::cell(Agent::Hermes), 1.6);
+        assert_eq!(art::cell(Agent::Codex), 1.6);
+        // Claude's 12 by 6 face fills 24 by 12 of the box; the construct's 10 by 6 fills 16 by 9.6.
+        let claude = art::art(Agent::Claude, Eyes::Center);
+        let width = claude[0].len() as f32 * art::cell(Agent::Claude);
+        assert_eq!(width, BOX, "the face spans the box");
+        let construct = art::art(Agent::Codex, Eyes::Center);
+        let width = construct[0].len() as f32 * art::cell(Agent::Codex);
+        assert!((width - 16.).abs() < 0.01, "{width}");
     }
 }

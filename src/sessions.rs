@@ -81,7 +81,8 @@ impl Session {
         if !sigil || critter.is_none() {
             return None;
         }
-        // The sigil speaks for this agent even with its row folded away.
+        // The sigil speaks for this agent even with its row folded away, on the sigil's own clock.
+        let beat = crate::workspace::sigil::FRAME;
         match look {
             Look::Done => {
                 let left = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
@@ -90,10 +91,10 @@ impl Session {
                 } else if reduced {
                     Some(left)
                 } else {
-                    Some(sprite::FRAME)
+                    Some(beat)
                 }
             }
-            Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(sprite::FRAME),
+            Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(beat),
             _ => None,
         }
     }

@@ -144,6 +144,8 @@ fn brand(agent: Agent) -> u32 {
     match agent {
         Agent::Claude => CLAUDE,
         Agent::Hermes => HERMES,
+        // The source draws Codex's own mark in its text color, which the construct keeps here.
+        Agent::Codex => TEXT,
         Agent::Gemini => 0x4285F4,
         Agent::OpenCode => 0x808080,
         Agent::Amp => 0xF34E3F,
@@ -152,5 +154,13 @@ fn brand(agent: Agent) -> u32 {
         Agent::Droid => 0xFFFFFF,
         Agent::Goose => 0x101010,
         _ => UNKNOWN,
+    }
+}
+
+/// A pixel's side in points: Claude's at the source's 2, the others at its `pixel * 0.8`.
+pub(super) fn cell(agent: Agent) -> f32 {
+    match agent {
+        Agent::Claude => 2.,
+        _ => 1.6,
     }
 }
