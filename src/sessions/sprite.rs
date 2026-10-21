@@ -1,14 +1,14 @@
 //! The agent in a session's row: a pixel critter whose mood is what its session is doing.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{
-    AnyElement, App, Bounds, Hsla, IntoElement, ParentElement, Styled, Window, canvas, div, point,
-    px, size,
+    AnyElement, App, Bounds, Hsla, IntoElement, ParentElement, Styled, Window, canvas, div, px,
 };
 
 mod art;
+mod marks;
 mod tools;
 
 use super::orb::Look;
@@ -98,6 +98,19 @@ pub fn wake(look: Look, elapsed: Duration, sigil: bool) -> Option<Duration> {
     wait
 }
 
+/// The clock a critter shows `mood` from: a change of agent or mood starts it again, as the source keys its film.
+pub fn clock(
+    held: Option<(Agent, Mood, Instant)>,
+    agent: Agent,
+    mood: Mood,
+    now: Instant,
+) -> (Agent, Mood, Instant) {
+    match held {
+        Some((shown, was, since)) if shown == agent && was == mood => (agent, mood, since),
+        _ => (agent, mood, now),
+    }
+}
+
 /// The eyes `agent` shows in `mood` at `frame`, as GhosttyEXTREME moves them.
 fn eyes(agent: Agent, mood: Mood, frame: u64) -> Eyes {
     match mood {
@@ -168,26 +181,20 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
     let marks = if still {
         Vec::new()
     } else {
-        marks(mood, frame)
+        marks::marks(mood, frame)
     };
     let paint = move |bounds: Bounds<gpui::Pixels>, (): (), window: &mut Window, _: &mut App| {
-        let cell = px(pixel);
-        let x0 = f32::from(bounds.origin.x);
-        let y0 = f32::from(bounds.origin.y);
-        let left = x0 + (f32::from(bounds.size.width) - columns * pixel) / 2. + dx;
-        let top = y0 + (f32::from(bounds.size.height) - rows * pixel) / 2. + dy;
+        let center = (
+            f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.,
+            f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.,
+        );
+        let left = center.0 - columns * pixel / 2. + dx;
+        let top = center.1 - rows * pixel / 2. + dy;
         for (x, y, color) in &pixels {
-            let at = point(px(left + x * pixel), px(top + y * pixel));
-            window.paint_quad(gpui::fill(Bounds::new(at, size(cell, cell)), *color));
+            let at = (left + x * pixel - center.0, top + y * pixel - center.1);
+            marks::paint(at, (pixel, pixel), *color, center, window);
         }
-        let cx = x0 + f32::from(bounds.size.width) / 2.;
-        let cy = y0 + f32::from(bounds.size.height) / 2.;
-        // The source draws its marks at their own size in a 34-point canvas and clips them to the box.
-        for (x, y, w, h, color) in &marks {
-            let at = point(px((cx + x).round()), px((cy + y).round()));
-            let side = size(px(*w), px(*h));
-            window.paint_quad(gpui::fill(Bounds::new(at, side), *color));
-        }
+        marks::draw(&marks, center, window);
     };
     div()
         .size(px(BOX))
@@ -199,85 +206,6 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
         .bg(art::ink().opacity(0.6))
         .child(canvas(|_, _, _| (), paint).size_full())
         .into_any_element()
-}
-
-/// The mood's marks around the critter, in GhosttyEXTREME's 34-point canvas: `(x, y, w, h, color)`.
-fn marks(mood: Mood, frame: u64) -> Vec<(f32, f32, f32, f32, Hsla)> {
-    let mut marks = Vec::new();
-    match mood {
-        Mood::Thinking => {
-            for i in 0..3u64 {
-                let on = (frame / 3) % 4 > i;
-                marks.push((
-                    7. + i as f32 * 3.,
-                    -9. - i as f32 * 3.,
-                    2.5,
-                    2.5,
-                    art::text().opacity(if on { 0.95 } else { 0.2 }),
-                ));
-            }
-        }
-        Mood::Reading => {
-            let y = -7. + (frame % 8) as f32 * 2.;
-            marks.push((-12., y, 24., 1.5, art::core().opacity(0.9)));
-        }
-        Mood::Editing => {
-            for i in 0..4u64 {
-                if (frame + i * 3) % 5 < 2 {
-                    marks.push((-8. + i as f32 * 5., 10., 2.5, 2.5, art::gold()));
-                }
-            }
-        }
-        Mood::Running => {
-            let color = art::core().opacity(if frame % 6 < 3 { 1. } else { 0.3 });
-            for (x, y, side) in [
-                (12., -3., 2.5),
-                (13.5, -1.5, 2.5),
-                (12., 0., 2.5),
-                (15., 1., 2.),
-            ] {
-                marks.push((x, y, side, side, color));
-            }
-        }
-        Mood::Waiting => {
-            if frame % 4 < 2 {
-                marks.push((-1.5, -17., 3., 6., art::warn()));
-                marks.push((-1.5, -10., 3., 2.5, art::warn()));
-            }
-        }
-        Mood::Celebrating => {
-            let spots = [
-                (-12., -9.),
-                (11., -10.),
-                (-13., 5.),
-                (12., 6.),
-                (0., -14.),
-                (-6., 11.),
-                (7., 12.),
-            ];
-            for (i, (x, y)) in spots.iter().enumerate() {
-                let i = i as u64;
-                if (frame + i * 2) % 7 < 3 {
-                    marks.push((*x, *y, 2.5, 2.5, art::gold()));
-                    if (frame + i).is_multiple_of(3) {
-                        let faint = art::gold().opacity(0.6);
-                        marks.push((x - 2., y + 0.5, 2., 2., faint));
-                        marks.push((x + 2.5, y + 0.5, 2., 2., faint));
-                    }
-                }
-            }
-        }
-        Mood::Failed => {
-            let color = art::danger().opacity(if frame % 8 < 4 { 1. } else { 0.4 });
-            for d in -2..=2 {
-                let d = d as f32;
-                marks.push((11. + d, -11. + d, 2., 2., color));
-                marks.push((11. + d, -11. - d, 2., 2., color));
-            }
-        }
-        Mood::Idle => {}
-    }
-    marks
 }
 
 #[cfg(test)]
@@ -423,6 +351,33 @@ mod tests {
         assert_eq!(hop(Mood::Waiting, 0), -2.);
         assert_eq!(hop(Mood::Editing, 1), -1.);
         assert_eq!(shake(Mood::Failed, 0), -1.);
+        let running = marks::marks(Mood::Running, 0);
+        assert_eq!(running.len(), 4);
+        assert!(
+            running.iter().all(|mark| mark.w == 2. && mark.h == 2.),
+            "the source's prompt uses its 2-point default"
+        );
+    }
+
+    #[test]
+    fn a_new_mood_or_agent_starts_the_film_again() {
+        let start = Instant::now();
+        let later = start + Duration::from_secs(5);
+        let shown = Some((Agent::Claude, Mood::Reading, start));
+        assert_eq!(
+            clock(shown, Agent::Claude, Mood::Reading, later),
+            (Agent::Claude, Mood::Reading, start),
+            "a progress change keeps the film"
+        );
+        assert_eq!(
+            clock(shown, Agent::Claude, Mood::Running, later),
+            (Agent::Claude, Mood::Running, later),
+            "a new tool starts it over"
+        );
+        assert_eq!(
+            clock(shown, Agent::Hermes, Mood::Reading, later),
+            (Agent::Hermes, Mood::Reading, later)
+        );
     }
 
     #[test]
@@ -439,35 +394,6 @@ mod tests {
             step(Agent::Claude, Mood::Waiting, Duration::ZERO),
             Some(FRAME)
         );
-    }
-
-    #[test]
-    fn every_mood_speaks_inside_the_source_canvas() {
-        // The source draws its marks in a 34-point canvas; the box clips them, so they must fit that canvas.
-        const HALF: f32 = 17.;
-        for mood in [
-            Mood::Idle,
-            Mood::Thinking,
-            Mood::Reading,
-            Mood::Editing,
-            Mood::Running,
-            Mood::Waiting,
-            Mood::Celebrating,
-            Mood::Failed,
-        ] {
-            for frame in 0..mood.loop_len() {
-                for (x, y, w, h, _) in marks(mood, frame) {
-                    assert!(
-                        x >= -HALF && x + w <= HALF,
-                        "{mood:?} frame {frame}: x {x} leaves the canvas"
-                    );
-                    assert!(
-                        y >= -HALF && y + h <= HALF,
-                        "{mood:?} frame {frame}: y {y} leaves the canvas"
-                    );
-                }
-            }
-        }
     }
 
     #[test]

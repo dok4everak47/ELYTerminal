@@ -170,6 +170,7 @@ impl Workspace {
             bell: false,
             waiting: false,
             look: None,
+            mood: None,
             summary: None,
             reading: Task::ready(()),
             _events: events,

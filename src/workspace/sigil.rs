@@ -13,7 +13,7 @@ use crate::sessions::{
     orb::{self, Look},
 };
 
-/// The sigil's beat, shared with the critters.
+/// The sigil's own beat: a critter's film steps at 160 ms.
 pub const FRAME: Duration = Duration::from_millis(200);
 /// How long a finished session gilds the sigil.
 pub const FLARE: Duration = Duration::from_secs(2);

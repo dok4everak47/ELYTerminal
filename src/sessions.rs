@@ -40,6 +40,8 @@ pub struct Session {
     pub waiting: bool,
     /// The look its mark shows, and since when.
     pub look: Option<(Look, Instant)>,
+    /// The agent and mood its critter shows, and since when.
+    pub mood: Option<(Agent, sprite::Mood, Instant)>,
     /// Its folder in git: the branch and the lines it changed, once read.
     pub summary: Option<git::Summary>,
     /// The read of that summary, held while it runs.
@@ -52,7 +54,7 @@ impl Session {
     pub fn looks(&self, cx: &App) -> Option<Look> {
         let view = self.terminal.read(cx);
         let failed = view.ended().is_some_and(|code| code != 0);
-        look(view.records().shown().map(|(_, record)| record), failed)
+        orb::look(view.records().shown().map(|(_, record)| record), failed)
     }
 
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
@@ -67,14 +69,21 @@ impl Session {
         }
         let (look, since) = self.look?;
         let elapsed = now.saturating_duration_since(since);
+        let record = self
+            .terminal
+            .read(cx)
+            .records()
+            .shown()
+            .map(|(_, record)| record);
+        self.settle_mood(look, elapsed, record, now, cx);
         let critter = self.critter(now, cx);
         let reduced = cx.reduce_motion() || cx.theme().reduced_motion;
         if row {
-            if let Some((agent, mood, _)) = critter {
+            if let Some((agent, mood, shown)) = critter {
                 if reduced {
                     return sprite::wake(look, elapsed, sigil);
                 }
-                return sprite::step(agent, mood, elapsed);
+                return sprite::step(agent, mood, shown);
             }
             return orb::moves(look, elapsed).then_some(orb::STEP);
         }
@@ -99,18 +108,25 @@ impl Session {
         }
     }
 
-    /// The agent its row shows and the mood it is in now, with the mood's age.
-    pub fn critter(
-        &self,
+    /// Keys the critter's film by agent and mood, as the source keys its strips: either one changing starts it.
+    fn settle_mood(
+        &mut self,
+        look: Look,
+        elapsed: Duration,
+        record: Option<&Record>,
         now: Instant,
         cx: &App,
-    ) -> Option<(Agent, sprite::Mood, std::time::Duration)> {
+    ) {
+        let held = self.mood;
+        self.mood = status::agent(self, cx)
+            .map(|agent| sprite::clock(held, agent, sprite::Mood::of(look, elapsed, record), now));
+    }
+
+    /// The agent its row shows and the mood it is in, with how long that mood has shown.
+    pub fn critter(&self, now: Instant, cx: &App) -> Option<(Agent, sprite::Mood, Duration)> {
         let agent = status::agent(self, cx)?;
-        let view = self.terminal.read(cx);
-        let (look, since) = self.look.unwrap_or((Look::Idle, now));
-        let elapsed = now.saturating_duration_since(since);
-        let record = view.records().shown().map(|(_, record)| record);
-        Some((agent, sprite::Mood::of(look, elapsed, record), elapsed))
+        let (held, mood, since) = self.mood?;
+        (held == agent).then(|| (agent, mood, now.saturating_duration_since(since)))
     }
 }
 
@@ -223,21 +239,6 @@ pub fn row(
         .child(item)
         .children(pending)
         .into_any_element()
-}
-
-/// What a mark shows: the most pressing record's state, else a failed last command, else idle.
-pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
-    Some(
-        match (record.map(|record| (record.state, record.progress)), failed) {
-            (Some((State::Blocked, _)), _) => Look::Waiting,
-            (Some((State::Error, _)), _) => Look::Error,
-            (Some((State::Working, progress)), _) => Look::Working(progress),
-            (Some((State::Done, _)), _) => Look::Done,
-            (_, true) => Look::Error,
-            (Some((State::Idle, _)), false) => Look::Idle,
-            (None, false) => return None,
-        },
-    )
 }
 
 /// What hover shows: a line for each record, ten at most, then a failed command's status.
@@ -355,43 +356,6 @@ mod tests {
         assert_eq!(after_close(1, 1, 3), 1, "it went: the next one");
         assert_eq!(after_close(3, 3, 3), 2, "the last went: the one before");
         assert_eq!(after_close(1, 2, 3), 1, "one after it went");
-    }
-
-    #[test]
-    fn the_mark_shows_the_most_pressing_look() {
-        let record = |state, progress| Record {
-            state,
-            kind: None,
-            progress,
-            app: None,
-            title: None,
-            msg: None,
-            pgrp: None,
-        };
-        let waiting = look(Some(&record(State::Blocked, None)), true);
-        assert_eq!(
-            waiting,
-            Some(Look::Waiting),
-            "waiting outranks a failed command"
-        );
-        let working = look(Some(&record(State::Working, Some(40))), false);
-        assert_eq!(working, Some(Look::Working(Some(40))));
-        let idle = record(State::Idle, None);
-        assert_eq!(
-            look(Some(&idle), true),
-            Some(Look::Error),
-            "a failed command outranks idle"
-        );
-        assert_eq!(look(Some(&idle), false), Some(Look::Idle));
-        assert_eq!(
-            look(Some(&record(State::Done, None)), true),
-            Some(Look::Done)
-        );
-        assert_eq!(
-            look(Some(&record(State::Error, None)), false),
-            Some(Look::Error)
-        );
-        assert_eq!(look(None, false), None);
     }
 
     #[test]

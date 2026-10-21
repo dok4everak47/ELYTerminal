@@ -9,6 +9,8 @@ use std::{
 
 use gpui::{Div, Hsla, ParentElement, Styled, div};
 
+use crate::term::{Record, State};
+
 /// The dots' beat: while a mark moves, the window draws at each step, not at every frame.
 pub const STEP: Duration = Duration::from_millis(80);
 
@@ -96,6 +98,21 @@ pub fn dots(look: Look, clock: Duration, held: Duration) -> [f32; 9] {
         }
     }
     levels
+}
+
+/// What a mark shows: the most pressing record's state, else a failed last command, else idle.
+pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
+    Some(
+        match (record.map(|record| (record.state, record.progress)), failed) {
+            (Some((State::Blocked, _)), _) => Look::Waiting,
+            (Some((State::Error, _)), _) => Look::Error,
+            (Some((State::Working, progress)), _) => Look::Working(progress),
+            (Some((State::Done, _)), _) => Look::Done,
+            (_, true) => Look::Error,
+            (Some((State::Idle, _)), false) => Look::Idle,
+            (None, false) => return None,
+        },
+    )
 }
 
 /// Whether a mark still changes `held` after its look began: work and waiting always, a settled shape until it is drawn.
@@ -189,6 +206,44 @@ mod tests {
         assert_eq!(idle[4], FAINT, "idle is a ring");
         assert!(FILL[..8].iter().all(|&dot| idle[dot] == 0.6));
         assert!(!moves(Look::Idle, at(9)) && moves(Look::Idle, at(8)));
+    }
+
+    #[test]
+    fn the_mark_shows_the_most_pressing_look() {
+        let record = |state, progress| Record {
+            state,
+            kind: None,
+            progress,
+            app: None,
+            title: None,
+            msg: None,
+            pgrp: None,
+        };
+        assert_eq!(
+            look(Some(&record(State::Blocked, None)), true),
+            Some(Look::Waiting),
+            "waiting outranks a failed command"
+        );
+        assert_eq!(
+            look(Some(&record(State::Working, Some(40))), false),
+            Some(Look::Working(Some(40)))
+        );
+        let idle = record(State::Idle, None);
+        assert_eq!(
+            look(Some(&idle), true),
+            Some(Look::Error),
+            "a failed command outranks idle"
+        );
+        assert_eq!(look(Some(&idle), false), Some(Look::Idle));
+        assert_eq!(
+            look(Some(&record(State::Done, None)), true),
+            Some(Look::Done)
+        );
+        assert_eq!(
+            look(Some(&record(State::Error, None)), false),
+            Some(Look::Error)
+        );
+        assert_eq!(look(None, false), None);
     }
 
     #[test]
