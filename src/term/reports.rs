@@ -122,10 +122,11 @@ impl TerminalView {
         }
     }
 
-    /// An OSC 7501 status: a report that names its own group and an app bounds that app's agent.
+    /// An OSC 7501 status: a report from a job of its own bounds that job's app, while the job leads the foreground.
     pub(super) fn heard(&mut self, status: crate::term::status::Status, cx: &mut Context<Self>) {
         if let crate::term::status::Status::Report(_, record) = &status
             && let (Some(group), Some(app)) = (record.pgrp, record.app.as_deref())
+            && stamps(self.pty.pid as i32, self.foreground_group, group)
         {
             if self.report_app.as_deref() != Some(app) {
                 log::info!("pty {}: {app} reports here", self.pty.pid);
@@ -292,6 +293,11 @@ impl TerminalView {
         }
         Some(posted.focus)
     }
+}
+
+/// Whether a report from `group` bounds its app: the session's own program is no agent, and another group never takes the lead's stamp.
+fn stamps(session: i32, foreground: Option<i32>, group: i32) -> bool {
+    group != session && foreground.is_none_or(|foreground| foreground == group)
 }
 
 /// Whether a session posts: not while it is the session shown in an active window.

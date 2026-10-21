@@ -104,6 +104,20 @@ fn waiting_done_and_error_post_and_work_and_rest_do_not() {
 }
 
 #[test]
+fn only_a_group_that_leads_the_terminal_stamps_its_app() {
+    assert!(stamps(900, Some(901), 901), "the job leading the terminal");
+    assert!(!stamps(900, Some(900), 900), "the session's own program");
+    assert!(
+        !stamps(900, Some(901), 902),
+        "a background child never takes the lead's stamp"
+    );
+    assert!(
+        stamps(900, None, 901),
+        "a report before the first poll waits for it"
+    );
+}
+
+#[test]
 fn a_tag_names_the_session_that_posted_it() {
     for tag in ["12", "12:build", "12#3"] {
         assert!(owns(12, tag), "{tag}");

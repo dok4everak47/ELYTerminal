@@ -29,6 +29,14 @@ pub enum Agent {
     Kiro,
     Antigravity,
     Hermes,
+    Pi,
+    Omp,
+    Devin,
+    Kilo,
+    Qoder,
+    Letta,
+    Mastra,
+    Grok,
 }
 
 impl Agent {
@@ -52,6 +60,14 @@ impl Agent {
             Self::Kiro => "Kiro",
             Self::Antigravity => "Antigravity",
             Self::Hermes => "Hermes",
+            Self::Pi => "Pi",
+            Self::Omp => "Omp",
+            Self::Devin => "Devin",
+            Self::Kilo => "Kilo",
+            Self::Qoder => "Qoder",
+            Self::Letta => "Letta",
+            Self::Mastra => "Mastra",
+            Self::Grok => "Grok",
         }
     }
 }
@@ -77,11 +93,26 @@ const NAMES: &[(&str, Agent)] = &[
     ("hermes", Agent::Hermes),
 ];
 
+/// The names herdr reports its agents under, where they are no program's own name.
+const HERDR_NAMES: &[(&str, Agent)] = &[
+    ("pi", Agent::Pi),
+    ("omp", Agent::Omp),
+    ("devin", Agent::Devin),
+    ("kilo", Agent::Kilo),
+    ("qodercli", Agent::Qoder),
+    ("letta", Agent::Letta),
+    ("cursor", Agent::Cursor),
+    ("mastracode", Agent::Mastra),
+    ("antigravity-cli", Agent::Antigravity),
+    ("grok", Agent::Grok),
+];
+
 impl Agent {
-    /// The agent `name` calls itself: a hook's app, or a program's name.
+    /// The agent `name` calls itself: a hook's app, herdr's id, or a program's name.
     pub fn named(name: &str) -> Option<Agent> {
         NAMES
             .iter()
+            .chain(HERDR_NAMES)
             .find(|(each, _)| each.eq_ignore_ascii_case(name))
             .map(|(_, agent)| *agent)
     }
@@ -115,7 +146,7 @@ fn left(report: Option<i32>, group: Option<i32>) -> bool {
 pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let mut agent: Option<Agent> = None;
-        let mut unread = false;
+        let mut unread = String::new();
         loop {
             cx.background_executor().timer(CHECK).await;
             let Ok((pid, lead)) = view.update(cx, |view, _| (view.pty.pid, leader(&view.pty)))
@@ -124,41 +155,35 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             };
             let program = match lead {
                 Ok(lead) => {
-                    unread = false;
+                    unread.clear();
                     cx.background_executor()
                         .spawn(async move { running(lead) })
                         .await
                         .ok()
                 }
                 Err(error) => {
-                    if !unread {
-                        log::debug!("terminal {pid}: its foreground does not read: {error}");
-                        unread = true;
-                    }
+                    note(&mut unread, pid, "its foreground does not read", &error);
                     None
                 }
             };
             let group = program.as_ref().map(|(group, _)| *group);
-            let found = match program {
+            let (found, unreadable) = match program {
                 Some((group, exe)) => {
                     cx.background_executor()
                         .spawn(async move {
                             // Arguments that do not read leave the executable's own name to answer.
-                            let args = match launch(group) {
-                                Ok((args, _)) => args,
-                                Err(error) => {
-                                    log::debug!(
-                                        "terminal {pid}: its arguments do not read: {error}"
-                                    );
-                                    Vec::new()
-                                }
-                            };
-                            of(exe.as_deref(), &args)
+                            match launch(group) {
+                                Ok((args, _)) => (of(exe.as_deref(), &args), None),
+                                Err(error) => (of(exe.as_deref(), &[]), Some(error)),
+                            }
                         })
                         .await
                 }
-                None => None,
+                None => (None, None),
             };
+            if let Some(error) = unreadable {
+                note(&mut unread, pid, "its arguments do not read", &error);
+            }
             let found_changed = found != agent;
             if found_changed {
                 agent = found;
@@ -169,6 +194,7 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             }
             if view
                 .update(cx, |view, cx| {
+                    let before = view.foreground_group;
                     let left = left(view.report_group, group);
                     view.foreground_group = group;
                     if left {
@@ -179,7 +205,9 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                     if found_changed {
                         view.agent = found;
                     }
-                    if found_changed || left {
+                    // A report before the first poll names an agent no event has drawn yet.
+                    let stamped = left || (before.is_none() && view.report_group.is_some());
+                    if found_changed || stamped {
                         cx.emit(TerminalEvent::Agent(view.agent));
                     }
                 })
@@ -189,6 +217,15 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             }
         }
     })
+}
+
+/// Logs `what` failed once while it lasts, so a program that stays unreadable is said once.
+fn note(failed: &mut String, pid: u32, what: &str, error: &std::io::Error) {
+    let text = format!("terminal {pid}: {what}: {error}");
+    if *failed != text {
+        log::debug!("{text}");
+        *failed = text;
+    }
 }
 
 #[cfg(test)]

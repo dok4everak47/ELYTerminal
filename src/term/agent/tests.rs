@@ -57,6 +57,25 @@ fn an_app_name_finds_its_agent() {
 }
 
 #[test]
+fn herdr_s_own_agent_ids_name_their_agents() {
+    for (id, agent) in [
+        ("pi", Agent::Pi),
+        ("omp", Agent::Omp),
+        ("devin", Agent::Devin),
+        ("kilo", Agent::Kilo),
+        ("qodercli", Agent::Qoder),
+        ("letta", Agent::Letta),
+        ("cursor", Agent::Cursor),
+        ("mastracode", Agent::Mastra),
+        ("antigravity-cli", Agent::Antigravity),
+        ("grok", Agent::Grok),
+    ] {
+        assert_eq!(Agent::named(id), Some(agent), "{id}");
+    }
+    assert_eq!(Agent::named("no-such-agent"), None);
+}
+
+#[test]
 fn a_report_s_group_leaving_clears_it_and_a_first_sight_does_not() {
     assert!(!left(Some(7), Some(7)), "the reporter still leads");
     assert!(!left(None, Some(7)), "a group seen for the first time");

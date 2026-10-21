@@ -57,7 +57,11 @@ impl Session {
 
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
     pub fn note(&mut self, now: Instant, cx: &App, row: bool, sigil: bool) -> Option<Duration> {
-        let shows = self.looks(cx);
+        // A row that ran an agent keeps an idle orb once it goes, as an agentless row always has one.
+        let shows = self.looks(cx).or_else(|| {
+            let held = status::agent(self, cx).is_some() || self.look.is_some();
+            held.then_some(Look::Idle)
+        });
         if self.look.map(|(shown, _)| shown) != shows {
             self.look = shows.map(|shows| (shows, now));
         }
@@ -220,7 +224,7 @@ pub fn row(
         .into_any_element()
 }
 
-/// What a mark shows: the most pressing record's state, else a failed last command.
+/// What a mark shows: the most pressing record's state, else a failed last command, else idle.
 pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
     Some(
         match (record.map(|record| (record.state, record.progress)), failed) {

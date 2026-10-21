@@ -78,6 +78,7 @@ fn a_record_is_one_osc_7501_body() {
             .kind("permission")
             .title(Some("Fix auth".into()))
             .msg(Some("Bash: ls".into())),
+        Some(unsafe { libc::getpgrp() }),
     );
     assert_eq!(
         blocked,
@@ -87,7 +88,11 @@ fn a_record_is_one_osc_7501_body() {
         )
     );
     assert_eq!(
-        sequence("codex", &Record::state("clear")),
+        sequence(
+            "codex",
+            &Record::state("clear"),
+            Some(unsafe { libc::getpgrp() })
+        ),
         format!(
             "\x1b]7501;state=clear:id=codex:app=codex:pgrp={}\x1b\\",
             unsafe { libc::getpgrp() }
@@ -98,7 +103,7 @@ fn a_record_is_one_osc_7501_body() {
 /// One record as the terminal reads it, through the OSC 7501 parser both sides share.
 fn through(record: &Record) -> crate::term::status::Status {
     use crate::term::status;
-    let sequence = sequence("claude", record);
+    let sequence = sequence("claude", record, Some(unsafe { libc::getpgrp() }));
     let body = sequence
         .strip_prefix("\x1b]7501;")
         .and_then(|rest| rest.strip_suffix("\x1b\\"))
@@ -341,6 +346,16 @@ fn a_fifo_with_no_reader_never_holds_the_report() {
         Err(_) => panic!("the open waited for a writer"),
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_report_names_no_group_unless_the_writer_leads_the_terminal() {
+    // A background child shares its parent's group and holds no terminal, so the group is what cannot tell.
+    let seq = sequence("claude", &Record::state("working"), None);
+    assert!(
+        !seq.contains(":pgrp="),
+        "a writer that does not lead names no group: {seq}"
+    );
 }
 
 #[test]

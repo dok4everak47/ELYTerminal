@@ -101,12 +101,9 @@ pub fn run() -> Option<i32> {
     };
     // A record replaces the last whole, so the prompt waits here for the events that follow it.
     keep(&agent, &event, &payload, &mut reading);
-    let Some(mut tty) = tty() else {
-        eprintln!("elyterminal hook: no terminal to report to");
-        return Some(0);
-    };
-    if let Err(error) = tty.write_all(sequence(&agent, &reading).as_bytes()) {
-        eprintln!("elyterminal hook: cannot write the report: {error}");
+    match tty() {
+        Some(mut tty) => tell(&mut tty, &agent, &reading),
+        None => eprintln!("elyterminal hook: no terminal to report to"),
     }
     Some(0)
 }
@@ -418,14 +415,26 @@ fn clip(text: &str, limit: usize) -> String {
     clipped
 }
 
-/// The OSC 7501 sequence for one record of `agent`, its texts base64.
-fn sequence(agent: &str, record: &Record) -> String {
+/// Writes a record for `agent` to its session's terminal, naming the writer's group only while it leads.
+fn tell(tty: &mut File, agent: &str, record: &Record) {
+    // A job of its own holds the terminal while it runs; a background child shares its parent's group and holds nothing.
+    let group = unsafe { libc::getpgrp() };
+    let leads = (unsafe { libc::tcgetpgrp(tty.as_raw_fd()) } == group).then_some(group);
+    if let Err(error) = tty.write_all(sequence(agent, record, leads).as_bytes()) {
+        eprintln!("elyterminal hook: cannot write the report: {error}");
+    }
+}
+
+/// The OSC 7501 sequence for one record of `agent`, its texts base64, its group only while that group leads.
+fn sequence(agent: &str, record: &Record, group: Option<i32>) -> String {
     let mut body = format!("state={}", record.state);
     if let Some(kind) = record.kind {
         body.push_str(&format!(":kind={kind}"));
     }
-    let group = unsafe { libc::getpgrp() };
-    body.push_str(&format!(":id={agent}:app={agent}:pgrp={group}"));
+    body.push_str(&format!(":id={agent}:app={agent}"));
+    if let Some(group) = group {
+        body.push_str(&format!(":pgrp={group}"));
+    }
     for (key, text) in [("title", &record.title), ("msg", &record.msg)] {
         if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
             body.push_str(&format!(":{key}={}", STANDARD.encode(text)));
@@ -440,12 +449,10 @@ fn tty() -> Option<File> {
     if let Ok(file) = terminal(Path::new("/dev/tty")) {
         return Some(file);
     }
-    if let Some(bound) = env::var_os("ELYT_TTY") {
-        let path = PathBuf::from(&bound);
-        match terminal(&path) {
-            Ok(file) => return Some(file),
-            Err(error) => eprintln!("elyterminal hook: no {}: {error}", path.display()),
-        }
+    if let Some(bound) = env::var_os("ELYT_TTY")
+        && let Ok(file) = terminal(&PathBuf::from(&bound))
+    {
+        return Some(file);
     }
     // A daemon's hooks have no terminal; the process that started it may.
     let mut pid = std::os::unix::process::parent_id();
@@ -453,25 +460,18 @@ fn tty() -> Option<File> {
         if pid <= 1 {
             break;
         }
-        let output = match Command::new("ps")
+        let Ok(output) = Command::new("ps")
             .args(["-o", "ppid=,tty=", "-p", &pid.to_string()])
             .stderr(Stdio::null())
             .output()
-        {
-            Ok(output) => output,
-            Err(error) => {
-                eprintln!("elyterminal hook: cannot ask ps: {error}");
-                return None;
-            }
+        else {
+            return None;
         };
         let Some((parent, name)) = shown(&output.stdout) else {
             break;
         };
-        if let Some(name) = name {
-            let path = PathBuf::from("/dev").join(name);
-            if let Ok(file) = terminal(&path) {
-                return Some(file);
-            }
+        if let Some(file) = name.and_then(|name| terminal(&PathBuf::from("/dev").join(name)).ok()) {
+            return Some(file);
         }
         pid = parent;
     }
