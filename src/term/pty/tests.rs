@@ -50,7 +50,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
             match event {
                 PtyEvent::Folder(folder) => folders.push(folder),
                 PtyEvent::Mark(mark) => marks.push(mark),
-                PtyEvent::Status(status) => statuses.push(Some(status)),
+                PtyEvent::Status(status, _) => statuses.push(Some(status)),
                 PtyEvent::Reset => {
                     said.push("reset".to_string());
                     statuses.push(None);

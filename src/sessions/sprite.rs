@@ -373,6 +373,12 @@ mod tests {
         assert_eq!(of("close_terminal: x"), Mood::Running);
         assert_eq!(of("kanban_list: x"), Mood::Reading);
         assert_eq!(of("kanban_create: x"), Mood::Editing);
+        assert_eq!(of("browser_dialog: accept"), Mood::Running);
+        assert_eq!(of("video_analyze: x"), Mood::Reading);
+        assert_eq!(of("video_generate: x"), Mood::Running);
+        assert_eq!(of("set_theme: dark"), Mood::Running);
+        assert_eq!(of("show_tip: x"), Mood::Running);
+        assert_eq!(of("annotate_preview: x"), Mood::Running);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
         assert_eq!(of("Read failed"), Mood::Reading);
         assert_eq!(of("Bash failed"), Mood::Running);

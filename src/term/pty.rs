@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::HashMap, path::PathBuf, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, os::fd::AsRawFd, path::PathBuf, sync::Arc};
 
 use alacritty_terminal::{
     event::{Event, EventListener, Notify, OnResize, WindowSize},
@@ -19,8 +19,8 @@ pub enum PtyEvent {
     Folder(PathBuf),
     Mouse(MouseMode),
     Mark(Mark),
-    /// A program's status, OSC 7501.
-    Status(Status),
+    /// A program's status, OSC 7501, and the group leading as it landed.
+    Status(Status, Option<i32>),
     /// A notification or progress, OSC 9, 777 or 99.
     Ask(Ask),
     /// A title a program set, in the output's order: OSC 0 or 2, or the title stack's pop.
@@ -174,8 +174,11 @@ impl Pty {
 impl Pty {
     /// The process group the program runs in the foreground.
     pub fn foreground(&self) -> std::io::Result<i32> {
-        let group = rustix_openpty::rustix::termios::tcgetpgrp(&self.master)?;
-        Ok(group.as_raw_nonzero().get())
+        match unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) } {
+            group if group > 0 => Ok(group),
+            0 => Err(std::io::Error::from_raw_os_error(libc::ESRCH)),
+            _ => Err(std::io::Error::last_os_error()),
+        }
     }
 }
 

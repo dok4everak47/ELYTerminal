@@ -122,14 +122,24 @@ impl TerminalView {
         }
     }
 
-    /// Stamps the group leading as an agent's report with an app lands, which bounds its fallback.
-    pub(super) fn stamp(&mut self, status: &crate::term::status::Status) {
-        if let crate::term::status::Status::Report(_, record) = status
-            && record.app.is_some()
-            && let Ok(group) = self.pty.foreground()
-        {
-            self.report_group = Some(group);
+    /// An OSC 7501 status with the group that led as it landed, which bounds an agent's report's app.
+    pub(super) fn heard(
+        &mut self,
+        status: crate::term::status::Status,
+        group: Option<i32>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(group) = group {
+            self.foreground_group = Some(group);
+            if let crate::term::status::Status::Report(_, record) = &status
+                && let Some(app) = record.app.clone()
+            {
+                self.report_group = Some(group);
+                self.report_app = Some(app);
+            }
         }
+        self.status(status);
+        self.restate(cx);
     }
 
     /// Notes the state its row shows; a change goes to the owner, and one to waiting, done or error posts.

@@ -20,6 +20,7 @@ const READS: &[&str] = &[
     "session_search",
     "skill_view",
     "skills_list",
+    "video_analyze",
     "vision_analyze",
     "web_extract",
     "web_search",
@@ -27,7 +28,6 @@ const READS: &[&str] = &[
 /// Browser tools that read the page rather than act on it.
 const BROWSER_READS: &[&str] = &[
     "browser_console",
-    "browser_dialog",
     "browser_get_images",
     "browser_snapshot",
     "browser_vision",
@@ -60,6 +60,10 @@ const SHELLS: &[&str] = &[
     "shell",
     "terminal",
     "text_to_speech",
+    "video_generate",
+    "set_theme",
+    "show_tip",
+    "annotate_preview",
 ];
 
 /// The first word of the shown record's message: the tool a hook named, a failure aside.

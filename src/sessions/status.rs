@@ -61,32 +61,45 @@ pub(super) fn tipped(session: &Session, child: AnyElement, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// The agent a session's row names: the foreground's, else its report's app while that group leads.
+/// The agent a session's row names: the foreground's, else the app its report named while that group leads.
 pub fn agent(session: &Session, cx: &App) -> Option<Agent> {
     let view = session.terminal.read(cx);
-    view.agent.or_else(|| {
-        let same = view.report_group.is_some() && view.report_group == view.foreground_group;
-        reported(
-            same,
-            view.records()
-                .shown()
-                .and_then(|(id, _)| view.records().app(id)),
-        )
+    resolve(
+        view.agent,
+        view.report_group,
+        view.foreground_group,
+        view.report_app.as_deref(),
+    )
+}
+
+/// The agent a foreground names, else a report's app kept apart from its record, which typing consumes.
+fn resolve(
+    direct: Option<Agent>,
+    report: Option<i32>,
+    foreground: Option<i32>,
+    app: Option<&str>,
+) -> Option<Agent> {
+    direct.or_else(|| {
+        let same = report.is_some() && report == foreground;
+        same.then(|| app.and_then(Agent::named)).flatten()
     })
 }
 
-/// The agent a report's app names, while the group that sent it still leads.
-fn reported(same: bool, app: Option<&str>) -> Option<Agent> {
-    same.then(|| app.and_then(Agent::named)).flatten()
-}
-
 #[test]
-fn a_report_names_its_agent_only_while_its_group_leads() {
-    assert_eq!(reported(true, Some("hermes")), Some(Agent::Hermes));
+fn a_reports_app_lasts_until_its_group_leaves() {
     assert_eq!(
-        reported(false, Some("hermes")),
+        resolve(None, Some(7), Some(7), Some("hermes")),
+        Some(Agent::Hermes),
+        "its record gone, as typing leaves it"
+    );
+    assert_eq!(
+        resolve(None, Some(7), Some(8), Some("hermes")),
         None,
         "the shell leads after exit"
     );
-    assert_eq!(reported(true, Some("unknown")), None);
+    assert_eq!(resolve(None, None, None, Some("hermes")), None);
+    assert_eq!(
+        resolve(Some(Agent::Claude), Some(7), Some(8), Some("hermes")),
+        Some(Agent::Claude)
+    );
 }

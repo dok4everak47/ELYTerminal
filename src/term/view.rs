@@ -80,6 +80,8 @@ pub struct TerminalView {
     pub(crate) foreground_group: Option<i32>,
     /// The group that led when the program last reported through OSC 7501.
     pub(crate) report_group: Option<i32>,
+    /// The app the last report named, kept while its group still leads.
+    pub(crate) report_app: Option<String>,
     /// Keys whose press this terminal saw, so their releases may go out.
     pub(super) held: HashSet<Held>,
     pub(super) finder: Option<Finder>,
@@ -148,6 +150,7 @@ impl TerminalView {
             agent: None,
             foreground_group: None,
             report_group: None,
+            report_app: None,
             held: HashSet::new(),
             finder: None,
             size,
@@ -287,11 +290,7 @@ impl TerminalView {
                 }
                 PtyEvent::Mark(Mark::Output) => self.ran = true,
                 PtyEvent::Mark(_) => {}
-                PtyEvent::Status(status) => {
-                    self.stamp(&status);
-                    self.status(status);
-                    self.restate(cx);
-                }
+                PtyEvent::Status(status, group) => self.heard(status, group, cx),
                 PtyEvent::Ask(ask) => {
                     self.ask(ask, cx);
                     self.restate(cx);

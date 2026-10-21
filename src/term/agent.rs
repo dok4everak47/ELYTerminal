@@ -162,7 +162,8 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 None => None,
             };
             let found_changed = found != agent;
-            if !found_changed && group == foreground {
+            let group_changed = group != foreground;
+            if !found_changed && !group_changed {
                 continue;
             }
             foreground = group;
@@ -176,6 +177,10 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             if view
                 .update(cx, |view, cx| {
                     view.foreground_group = group;
+                    if group_changed {
+                        view.report_group = None;
+                        view.report_app = None;
+                    }
                     if found_changed {
                         view.agent = found;
                     }
