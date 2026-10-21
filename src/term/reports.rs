@@ -134,6 +134,9 @@ impl TerminalView {
             if let crate::term::status::Status::Report(_, record) = &status
                 && let Some(app) = record.app.clone()
             {
+                if self.report_app.as_deref() != Some(app.as_str()) {
+                    log::info!("pty {}: {app} reports here", self.pty.pid);
+                }
                 self.report_group = Some(group);
                 self.report_app = Some(app);
             }

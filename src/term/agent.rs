@@ -107,12 +107,16 @@ pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
         .or_else(|| args.get(1).and_then(|arg| named(arg)))
 }
 
+/// Whether the group that reported has left: only that clears its app, never a group first seen.
+fn left(report: Option<i32>, group: Option<i32>) -> bool {
+    report.is_some_and(|report| Some(report) != group)
+}
+
 /// Follows the agent leading the session's foreground, and tells the view of each change.
 pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let mut seen: Option<Option<(i32, Option<PathBuf>)>> = None;
         let mut agent: Option<Agent> = None;
-        let mut foreground: Option<i32> = None;
         let mut unread = false;
         loop {
             cx.background_executor().timer(CHECK).await;
@@ -162,11 +166,6 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 None => None,
             };
             let found_changed = found != agent;
-            let group_changed = group != foreground;
-            if !found_changed && !group_changed {
-                continue;
-            }
-            foreground = group;
             if found_changed {
                 agent = found;
                 match found {
@@ -176,16 +175,19 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             }
             if view
                 .update(cx, |view, cx| {
+                    let left = left(view.report_group, group);
                     view.foreground_group = group;
-                    if group_changed {
+                    if left {
                         view.report_group = None;
                         view.report_app = None;
+                        log::info!("terminal {pid}: its report's agent left the foreground");
                     }
                     if found_changed {
                         view.agent = found;
                     }
-                    // A new foreground group can change which report names the agent.
-                    cx.emit(TerminalEvent::Agent(view.agent));
+                    if found_changed || left {
+                        cx.emit(TerminalEvent::Agent(view.agent));
+                    }
                 })
                 .is_err()
             {

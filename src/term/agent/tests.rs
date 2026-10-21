@@ -55,3 +55,12 @@ fn an_app_name_finds_its_agent() {
     assert_eq!(Agent::named("codex"), Some(Agent::Codex));
     assert_eq!(Agent::named("no-such-agent"), None);
 }
+
+#[test]
+fn a_report_s_group_leaving_clears_it_and_a_first_sight_does_not() {
+    assert!(!left(Some(7), Some(7)), "the reporter still leads");
+    assert!(!left(None, Some(7)), "a group seen for the first time");
+    assert!(left(Some(7), Some(8)), "the shell took the foreground back");
+    assert!(left(Some(7), None), "nothing leads any more");
+    assert!(!left(None, None));
+}
