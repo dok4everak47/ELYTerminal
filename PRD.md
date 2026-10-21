@@ -77,6 +77,12 @@ Ghostty is the bar for what the terminal does. ELYTerminal owns its engine on `a
 ## 7. Sessions panel
 
 - A list of sessions. Each row: title, then the working directory, home as `~`.
+- A row can be renamed: its menu's Rename… opens a field over the title, Enter or leaving it keeps the name, Escape keeps the old one, and an empty name goes back to the program's. A program's title loses the status glyphs an agent leads it with, and the user's name, else the program's, names the row, the column's header and the window.
+- Hovering a row shows its chip at the row's end: open the folder in the editor, more (⋮), close (×). The editor button shows only while Settings › Terminal names an editor. A right press anywhere on the row, or the ⋮, opens its menu: Rename…, Move Up, Move Down, Tab Color (None, Blue, Green, Amber, Red, Graphite), Close Others, and Close Session. A colour draws a two-pixel bar down the row's left edge, in Ely's palette.
+- A row shows the shortcut that shows its session, `⌘1` to `⌘8` and `⌘9` for the last, while no pointer is over it.
+- A hidden session that finishes shows a dot that blinks half a second lit, half dark, until it is shown; under Reduce Motion it stays lit. A working row carries a thin bar under it, a light crossing it, and a waiting row a line in the warning color.
+- A row's detail line leads with how long its working, waiting or error state has lasted and the last action a program reported, then its agent, branch and line counts.
+- Compact sessions, in Settings, draws one line a session, without its folder and the bar; the mark, title, doings and controls stay.
 - New session (+ and Cmd-T), close (row's ×, Cmd-W), select (press, Cmd-1…9, Ctrl-Tab and Ctrl-Shift-Tab).
 - A session whose program ends closes its row. The last row closing closes the window.
 - A bell in a hidden session marks its row.
@@ -117,10 +123,12 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
   - Padding: horizontal and vertical.
 - Terminal
   - Shell: a path; empty runs the login shell.
+  - Editor: a path; empty hides the rows' editor button.
   - Start in: Home, or the active session's folder.
   - Scrollback lines.
   - Option as Alt: off, left, right, both (macOS only).
   - Copy on select.
+  - Compact sessions: a switch.
   - Ely: a switch.
   - Shortcuts: every shortcut, as this platform's keys, with a search.
 

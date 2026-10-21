@@ -82,7 +82,7 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
         default_shell()?
     } else {
         // The settings checked this path; the session runs no other.
-        crate::settings::program_path(shell).context("shell integration")?
+        crate::settings::program_path("shell", shell).context("shell integration")?
     };
     let name = Path::new(&path)
         .file_stem()

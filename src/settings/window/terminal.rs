@@ -44,7 +44,7 @@ const PLACES: [&str; 8] = [
 ];
 
 impl SettingsWindow {
-    /// Shell, start in, scrollback, Option as Alt on macOS and copy on select, then the shortcuts.
+    /// Shell, editor, start in, scrollback, Option as Alt on macOS and copy on select, then the shortcuts.
     pub(super) fn terminal(&self, cx: &Context<Self>) -> Div {
         let settings = SettingsStore::get(cx);
         let this = cx.entity();
@@ -55,6 +55,15 @@ impl SettingsWindow {
             .gap_1()
             .child(PathInput::new("settings-shell", &self.shell))
             .children((self.refused.clone()).map(|why| InlineMessage::new(Severity::Danger, why)));
+        let editor = div()
+            .w(cx.theme().prose_width())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(PathInput::new("settings-editor", &self.editor))
+            .children(
+                (self.editor_refused.clone()).map(|why| InlineMessage::new(Severity::Danger, why)),
+            );
         let start = match settings.start_in {
             StartIn::Home => "home",
             StartIn::Session => "session",
@@ -82,6 +91,11 @@ impl SettingsWindow {
             });
         let mut section = SettingsSection::new("Terminal")
             .row(SettingsRow::new("Shell").control(shell))
+            .row(
+                SettingsRow::new("Editor")
+                    .description("Opens the shown session's folder, from its row")
+                    .control(editor),
+            )
             .row(SettingsRow::new("Start in").control(start))
             .row(SettingsRow::new("Scrollback lines").control(lines));
         // Off macOS, Alt is always Alt.
@@ -102,8 +116,19 @@ impl SettingsWindow {
             |settings, on| settings.copy_on_select = on,
         );
         let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
+        let compact = switch(
+            &this,
+            "sessions_condensed",
+            settings.sessions_condensed,
+            |settings, on| settings.sessions_condensed = on,
+        );
         let section = section
             .row(SettingsRow::new("Copy on select").control(copy))
+            .row(
+                SettingsRow::new("Compact sessions")
+                    .description("One line a session, without its folder")
+                    .control(compact),
+            )
             .row(
                 SettingsRow::new("Ely")
                     .description("Peeks over the window, her face as your sessions are")

@@ -3,6 +3,7 @@ use gpui::{AppContext, Context, EntityId, Window};
 use super::Workspace;
 use crate::{
     git,
+    sessions::title,
     term::{State, TerminalEvent},
 };
 
@@ -24,7 +25,7 @@ impl Workspace {
         };
         let session = &mut self.sessions[index];
         match event {
-            TerminalEvent::Title(title) => session.title.clone_from(title),
+            TerminalEvent::Title(title) => session.title = title::clean_title(title),
             TerminalEvent::Folder(folder) => {
                 session.folder.clone_from(folder);
                 session.reports = true;
@@ -44,6 +45,11 @@ impl Workspace {
             TerminalEvent::Shows(Some(State::Blocked)) if index != self.active => {
                 log::debug!("app: hidden session {} waits", index + 1);
                 session.waiting = true;
+            }
+            // A hidden session that finishes blinks its dot until it is shown.
+            TerminalEvent::Shows(Some(State::Done)) if index != self.active => {
+                log::debug!("app: hidden session {} is done", index + 1);
+                session.mark_unseen(std::time::Instant::now());
             }
             TerminalEvent::Shows(_) => {}
             // Its row reads the agent off the terminal itself; the notify below draws it.

@@ -3,41 +3,51 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ely_gpui_component::{
-    buttons::{ButtonVariant, IconButton},
-    lists::ListItem,
-    primitives::{Icon, IconName},
-    theme::{ActiveTheme, ControlSize},
-};
-use gpui::{AnyElement, App, Entity, SharedString, Subscription, Task, div, prelude::*};
+use ely_gpui_component::theme::ActiveTheme;
+use gpui::{App, Entity, SharedString, Subscription, Task};
 
 use crate::{
     git,
     term::{Agent, Kind, Record, Records, State, TerminalView},
-    workspace::{TITLE, Workspace},
+    workspace::TITLE,
 };
 
+pub mod accent;
 pub mod groups;
 pub mod orb;
 mod pending;
+pub mod row;
 pub mod sprite;
 pub(crate) mod status;
+pub(crate) mod title;
 
+pub use accent::Accent;
 use orb::Look;
+
+/// How long the unseen dot is lit, then dark.
+const BLINK: Duration = Duration::from_millis(600);
 
 /// A program on its own terminal, as the sessions column lists it.
 pub struct Session {
     pub terminal: Entity<TerminalView>,
-    /// The program's title; empty while it names none.
+    /// The program's title, cleaned of the glyphs an agent leads it with; empty while it names none.
     pub title: String,
+    /// A title the user gave it, which the program's title does not replace.
+    pub custom: Option<String>,
     /// The folder it reports, else the one it started in.
     pub folder: PathBuf,
     /// Its shell has integration, or it reported a folder anyway.
     pub reports: bool,
     /// A bell rang while it was hidden.
     pub bell: bool,
+    /// It finished while another session was shown.
+    pub unseen: bool,
+    /// When it finished unseen.
+    pub unseen_at: Instant,
     /// It started waiting on the user while hidden.
     pub waiting: bool,
+    /// The colour its row wears, if any.
+    pub accent: Option<Accent>,
     /// The look its mark shows, and since when.
     pub look: Option<(Look, Instant)>,
     /// The agent and mood its critter shows, and since when.
@@ -50,6 +60,22 @@ pub struct Session {
 }
 
 impl Session {
+    /// The title its row and the window wear: the user's, else the program's, else the app's name.
+    pub fn display_title(&self) -> &str {
+        title::displayed(self.custom.as_deref(), &self.title, TITLE)
+    }
+
+    /// Notes that it finished while another session was shown, so its dot blinks until it is.
+    pub fn mark_unseen(&mut self, now: Instant) {
+        self.unseen = true;
+        self.unseen_at = now;
+    }
+
+    /// Whether its unseen dot is lit at `now`.
+    pub fn unseen_lit(&self, now: Instant, reduced: bool) -> bool {
+        reduced || unseen_lit(now.saturating_duration_since(self.unseen_at))
+    }
+
     /// The look its mark takes from its terminal now.
     pub fn looks(&self, cx: &App) -> Option<Look> {
         let view = self.terminal.read(cx);
@@ -78,33 +104,45 @@ impl Session {
         self.settle_mood(look, elapsed, record, now, cx);
         let critter = self.critter(now, cx);
         let reduced = cx.reduce_motion() || cx.theme().reduced_motion;
-        if row {
+        let step = if row {
             if let Some((agent, mood, shown)) = critter {
                 if reduced {
-                    return sprite::wake(look, elapsed, sigil);
-                }
-                return sprite::step(agent, mood, shown);
-            }
-            return orb::moves(look, elapsed).then_some(orb::STEP);
-        }
-        if !sigil || critter.is_none() {
-            return None;
-        }
-        // The sigil speaks for this agent even with its row folded away, on the sigil's own clock.
-        let beat = crate::workspace::sigil::FRAME;
-        match look {
-            Look::Done => {
-                let left = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
-                if left.is_zero() {
-                    None
-                } else if reduced {
-                    Some(left)
+                    sprite::wake(look, elapsed, sigil)
                 } else {
-                    Some(beat)
+                    sprite::step(agent, mood, shown)
                 }
+            } else if orb::moves(look, elapsed) {
+                Some(orb::STEP)
+            } else {
+                None
             }
-            Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(beat),
-            _ => None,
+        } else if !sigil || critter.is_none() {
+            None
+        } else {
+            // The sigil speaks for this agent even with its row folded away, on the sigil's own clock.
+            let beat = crate::workspace::sigil::FRAME;
+            match look {
+                Look::Done => {
+                    let left = crate::workspace::sigil::FLARE.saturating_sub(elapsed);
+                    if left.is_zero() {
+                        None
+                    } else if reduced {
+                        Some(left)
+                    } else {
+                        Some(beat)
+                    }
+                }
+                Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(beat),
+                _ => None,
+            }
+        };
+        if !row || !self.unseen {
+            return step;
+        }
+        let blink = unseen_wake(now.saturating_duration_since(self.unseen_at), reduced);
+        match (step, blink) {
+            (Some(step), Some(blink)) => Some(step.min(blink)),
+            (step, blink) => step.or(blink),
         }
     }
 
@@ -164,81 +202,20 @@ pub fn after_close(active: usize, closed: usize, left: usize) -> usize {
     }
 }
 
-/// What a row shows below the folder: the agent it runs, its branch, the lines it changed.
-pub fn facts(agent: Option<Agent>, summary: Option<&git::Summary>) -> Option<String> {
-    let git = summary.map(|summary| match (summary.added, summary.removed) {
-        (0, 0) => summary.branch.clone(),
-        (added, removed) => format!("{} · +{added} -{removed}", summary.branch),
-    });
-    let named = agent.map(|agent| agent.name().to_string());
-    let facts: Vec<String> = named.into_iter().chain(git).collect();
-    (!facts.is_empty()).then(|| facts.join(" · "))
+/// Whether the unseen dot is lit `since` it was marked.
+pub fn unseen_lit(since: Duration) -> bool {
+    (since.as_millis() / BLINK.as_millis()).is_multiple_of(2)
 }
 
-/// Session `index`'s row: its title and folder, the branch its folder sits on below them, the mark of its status, a bell while one rang unseen, a button that closes it.
-pub fn row(
-    workspace: &Entity<Workspace>,
-    index: usize,
-    session: &Session,
-    active: bool,
-    home: Option<&Path>,
-    now: Instant,
-    cx: &App,
-) -> AnyElement {
-    let terminal = session.terminal.read(cx);
-    let pid = terminal.pid() as usize;
-    let title = if session.title.is_empty() {
-        TITLE
-    } else {
-        &session.title
-    };
-    let (select, close) = (workspace.clone(), workspace.clone());
-    let mut item = ListItem::new(("session", pid), title.to_string())
-        .description(shown(&session.folder, home))
-        .selected(active)
-        .strong(session.bell || session.waiting)
-        .on_click(move |_, window, cx| select.update(cx, |this, cx| this.select(index, window, cx)))
-        .trailing(
-            IconButton::new(("close-session", pid), IconName::X)
-                .variant(ButtonVariant::Ghost)
-                .size(ControlSize::Sm)
-                .tooltip("Close session")
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    close.update(cx, |this, cx| this.close(index, window, cx))
-                }),
-        );
-    if let Some(facts) = facts(status::agent(session, cx), session.summary.as_ref()) {
-        item = item.detail(facts);
+/// How long until the unseen dot next lights or darkens; none under reduced motion, which leaves it lit.
+pub fn unseen_wake(since: Duration, reduced: bool) -> Option<Duration> {
+    if reduced {
+        return None;
     }
-    let lead = match session.critter(now, cx) {
-        Some((agent, mood, elapsed)) => Some(status::tipped(
-            session,
-            sprite::avatar(agent, mood, elapsed, cx),
-            cx,
-        )),
-        None => status::mark(session, now, cx),
-    };
-    let bell = session
-        .bell
-        .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    if lead.is_some() || bell.is_some() {
-        item = item.leading(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .children(lead)
-                .children(bell),
-        );
-    }
-    let pending = pending::prompt(workspace, index, &session.terminal, cx);
-    div()
-        .flex()
-        .flex_col()
-        .child(item)
-        .children(pending)
-        .into_any_element()
+    let half = BLINK.as_millis() as u64;
+    Some(Duration::from_millis(
+        half - since.as_millis() as u64 % half,
+    ))
 }
 
 /// What hover shows: a line for each record, ten at most, then a failed command's status.
@@ -436,28 +413,21 @@ mod tests {
         assert_eq!(lines[LISTED].to_string(), "3 more");
     }
 
-    /// Names are the short ones the row has room for, so the line keeps its branch and counts.
     #[test]
-    fn facts_name_the_agent_the_branch_and_the_lines() {
-        let summary = |added, removed| git::Summary {
-            root: PathBuf::from("/repo"),
-            branch: "main".into(),
-            added,
-            removed,
-        };
-        assert_eq!(facts(None, None), None);
-        assert_eq!(facts(Some(Agent::Claude), None).as_deref(), Some("Claude"));
+    fn the_unseen_dot_blinks_on_its_half_second_and_lit_under_reduced_motion() {
+        assert!(unseen_lit(Duration::ZERO));
+        assert!(unseen_lit(Duration::from_millis(599)));
+        assert!(!unseen_lit(Duration::from_millis(600)));
+        assert!(!unseen_lit(Duration::from_millis(1199)));
+        assert!(unseen_lit(Duration::from_millis(1200)));
         assert_eq!(
-            facts(None, Some(&summary(2, 1))).as_deref(),
-            Some("main · +2 -1")
+            unseen_wake(Duration::from_millis(100), false),
+            Some(Duration::from_millis(500))
         );
         assert_eq!(
-            facts(Some(Agent::Codex), Some(&summary(0, 0))).as_deref(),
-            Some("Codex · main")
+            unseen_wake(Duration::from_millis(700), false),
+            Some(Duration::from_millis(500))
         );
-        assert_eq!(
-            facts(Some(Agent::Claude), Some(&summary(0, 3))).as_deref(),
-            Some("Claude · main · +0 -3")
-        );
+        assert_eq!(unseen_wake(Duration::from_millis(100), true), None);
     }
 }

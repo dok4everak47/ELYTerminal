@@ -87,10 +87,13 @@ pub struct SettingsWindow {
     focus: FocusHandle,
     section: SharedString,
     shell: Entity<TextInput>,
+    editor: Entity<TextInput>,
     /// The shortcut list's search.
     search: Entity<TextInput>,
     /// Why the typed shell is not saved.
     refused: Option<SharedString>,
+    /// Why the typed editor is not saved.
+    editor_refused: Option<SharedString>,
     /// Why the last change did not save.
     failed: Option<SharedString>,
     /// Refusals so far; a field keyed by it drops its draft and shows the settings again.
@@ -105,6 +108,7 @@ pub struct SettingsWindow {
     /// Whether an install or removal is running, which holds the button until it ends.
     hooks_busy: bool,
     _typed: Subscription,
+    _editor_typed: Subscription,
     _settings: Subscription,
     _blink: Task<()>,
     _hooks: Task<()>,
@@ -119,10 +123,21 @@ impl SettingsWindow {
         });
         let font = cx.new(|cx| TextInput::new(window, cx));
         let search = cx.new(|cx| TextInput::new(window, cx).placeholder("Search shortcuts"));
+        let editor = cx.new(|cx| {
+            let mut input = TextInput::new(window, cx).placeholder("Editor");
+            input.set_text(SettingsStore::get(cx).editor.clone(), cx);
+            input
+        });
         let typed = cx.subscribe(&shell, |this, input, event: &InputEvent, cx| {
             if let InputEvent::Changed = event {
                 let shell = input.read(cx).text().to_string();
                 this.save_shell(shell, cx);
+            }
+        });
+        let editor_typed = cx.subscribe(&editor, |this, input, event: &InputEvent, cx| {
+            if let InputEvent::Changed = event {
+                let editor = input.read(cx).text().to_string();
+                this.save_editor(editor, cx);
             }
         });
         // Focus inside, so the window's keys find its context.
@@ -132,8 +147,10 @@ impl SettingsWindow {
             focus,
             section: SECTIONS[0].0.into(),
             shell,
+            editor,
             search,
             refused: None,
+            editor_refused: None,
             failed: None,
             drafts: 0,
             font,
@@ -142,6 +159,7 @@ impl SettingsWindow {
             hooks_ready: false,
             hooks_busy: false,
             _typed: typed,
+            _editor_typed: editor_typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),
             _hooks: Self::read_hooks(cx),
@@ -192,6 +210,23 @@ impl SettingsWindow {
                 Some(format!("{error:#}").into())
             }
         };
+        cx.notify();
+    }
+
+    /// Saves `editor` when it names a program; else says why and keeps the saved one.
+    fn save_editor(&mut self, editor: String, cx: &mut Context<Self>) {
+        self.editor_refused =
+            match SettingsStore::update(cx, |settings| settings.editor = editor.clone()) {
+                Ok(()) => {
+                    log::info!("settings: a row opens folders in {editor:?}");
+                    self.failed = None;
+                    None
+                }
+                Err(error) => {
+                    log::debug!("settings: the editor stays: {error:#}");
+                    Some(format!("{error:#}").into())
+                }
+            };
         cx.notify();
     }
 }

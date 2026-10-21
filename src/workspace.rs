@@ -5,14 +5,15 @@ use std::{
 
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton, SegmentedControl},
+    menus::{ContextMenu, Menu},
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
     theme::{ActiveTheme, ControlSize, Theme},
     typography::Caption,
 };
 use gpui::{
-    Action, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, Render, StatefulInteractiveElement, StyleRefinement,
+    Action, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    KeyBinding, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, StyleRefinement,
     Styled, Subscription, Task, Window, actions, div, prelude::FluentBuilder,
 };
 
@@ -21,17 +22,18 @@ use crate::{
     files::Files,
     git::panel::{Acted, GitPanel},
     menus,
-    sessions::{self, Session, groups::Folded},
-    settings::{PanelTab, Settings, SettingsStore, StartIn, window::OpenSettings},
-    term::{
-        Events, Launch, Pty, TerminalView, config,
-        shell::{ShellIntegration, launch},
-        spawn,
+    sessions::{
+        Session,
+        groups::Folded,
+        row::{self, Renaming},
     },
+    settings::{PanelTab, Settings, SettingsStore, window::OpenSettings},
+    term::{Events, Launch, Pty},
 };
 
 mod column;
 mod events;
+mod sessions;
 pub(crate) mod sigil;
 mod ticking;
 mod widths;
@@ -105,6 +107,11 @@ pub struct Workspace {
     dragged: Dragged,
     /// The repositories whose session groups are folded.
     folded: Folded,
+    /// The session whose menu the request opens, the request's number, and where it opens.
+    menu: Option<(usize, u64, Point<Pixels>)>,
+    menu_seq: u64,
+    /// The session whose title a field stands in for, while it does.
+    rename: Option<Renaming>,
     /// Draws the window at each step of the status marks while one shown moves.
     ticking: Option<(Duration, Task<()>)>,
     _settings: Subscription,
@@ -135,6 +142,9 @@ impl Workspace {
             background: Blur::new(window, SettingsStore::get(cx)),
             dragged: Dragged::default(),
             folded: Folded::default(),
+            menu: None,
+            menu_seq: 0,
+            rename: None,
             ticking: None,
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
@@ -145,110 +155,6 @@ impl Workspace {
         workspace.add(pty, events, launch, window, cx);
         workspace.select(0, window, cx);
         workspace
-    }
-
-    fn add(
-        &mut self,
-        pty: Pty,
-        events: Events,
-        launch: Launch,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let terminal = cx.new(|cx| TerminalView::new(pty, events, window, cx));
-        let id = terminal.entity_id();
-        let events = cx.subscribe_in(&terminal, window, move |this, _, event, window, cx| {
-            this.session_event(id, event, window, cx)
-        });
-        let pid = terminal.read(cx).pid();
-        log::info!("app: session {pid} opens in {}", launch.cwd.display());
-        self.sessions.push(Session {
-            terminal,
-            title: String::new(),
-            folder: launch.cwd,
-            reports: launch.reports,
-            bell: false,
-            waiting: false,
-            look: None,
-            mood: None,
-            summary: None,
-            reading: Task::ready(()),
-            _events: events,
-        });
-        self.read_summary(self.sessions.len() - 1, cx);
-    }
-
-    /// A session of the shell the settings name, in home or the shown session's folder.
-    fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(home) = dirs::home_dir() else {
-            log::error!("app: no home folder, so no new session");
-            return;
-        };
-        let settings = SettingsStore::get(cx);
-        let folder = match settings.start_in {
-            StartIn::Home => home,
-            StartIn::Session => self
-                .sessions
-                .get(self.active)
-                .map_or(home, |session| session.folder.clone()),
-        };
-        let started = launch(&settings.shell, folder, &cx.global::<ShellIntegration>().0)
-            .and_then(|launch| Ok((spawn(&launch, (80, 24), (8, 16), config(settings))?, launch)));
-        match started {
-            Ok(((pty, events), launch)) => {
-                self.add(pty, events, launch, window, cx);
-                self.select(self.sessions.len() - 1, window, cx);
-            }
-            Err(error) => log::error!("app: no new session: {error:#}"),
-        }
-    }
-
-    /// Shows session `index`, clears its bell and its waiting mark, and gives its terminal the keys.
-    pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.sessions.len() {
-            return;
-        }
-        if index != self.active
-            && let Some(hidden) = self.sessions.get(self.active)
-        {
-            hidden.terminal.update(cx, |view, cx| {
-                view.let_go(cx);
-                view.set_front(false);
-            });
-        }
-        let session = &mut self.sessions[index];
-        session.bell = false;
-        session.waiting = false;
-        session.terminal.update(cx, |view, _| view.set_front(true));
-        window.focus(&session.terminal.focus_handle(cx), cx);
-        let folder = session.folder.clone();
-        self.files.update(cx, |files, cx| files.show(&folder, cx));
-        self.git.update(cx, |git, cx| git.show(&folder, cx));
-        self.active = index;
-        log::debug!("app: session {} shown", index + 1);
-        self.retitle(window);
-        cx.notify();
-    }
-
-    /// Closes session `index`; its program hangs up. The last one closes the window.
-    pub fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.sessions.len() {
-            return;
-        }
-        let session = self.sessions.remove(index);
-        log::info!("app: session {} closes", session.terminal.read(cx).pid());
-        if self.sessions.is_empty() {
-            log::info!("app: no session left; the window closes");
-            window.remove_window();
-            return;
-        }
-        let shown = index == self.active;
-        self.active = sessions::after_close(self.active, index, self.sessions.len());
-        if shown {
-            self.select(self.active, window, cx);
-        } else {
-            cx.notify();
-        }
     }
 
     /// Its sessions, in their index order.
@@ -272,9 +178,7 @@ impl Workspace {
     fn title(&self) -> &str {
         self.sessions
             .get(self.active)
-            .map(|session| session.title.as_str())
-            .filter(|title| !title.is_empty())
-            .unwrap_or(TITLE)
+            .map_or(TITLE, Session::display_title)
     }
 
     fn retitle(&self, window: &mut Window) {
@@ -299,13 +203,6 @@ impl Workspace {
             }
             Err(error) => log::error!("app: the columns stay: {error:#}"),
         }
-    }
-
-    /// Shows the next session, or the one before, round the ends.
-    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.sessions.len();
-        let by = if forward { 1 } else { count - 1 };
-        self.select((self.active + by) % count, window, cx);
     }
 }
 
@@ -370,21 +267,31 @@ impl Render for Workspace {
             .children(shown);
         if settings.show_sessions {
             let home = dirs::home_dir();
+            let editor = settings.editor.trim();
+            let editor = (!editor.is_empty()).then_some(editor);
             let list = column::list(
-                &workspace,
-                &self.sessions,
-                self.active,
-                home.as_deref(),
-                now,
-                &self.folded,
+                column::Listing {
+                    workspace: &workspace,
+                    sessions: &self.sessions,
+                    active: self.active,
+                    home: home.as_deref(),
+                    now,
+                    folded: &self.folded,
+                    condensed: settings.sessions_condensed,
+                    editor,
+                    renaming: self.rename.as_ref(),
+                },
                 cx,
             );
             let new = IconButton::new("new-session", IconName::Plus)
                 .variant(ButtonVariant::Ghost)
                 .size(ControlSize::Sm)
                 .tooltip("New session")
-                .on_click(move |_, window, cx| {
-                    workspace.update(cx, |this, cx| this.new_session(window, cx))
+                .on_click({
+                    let workspace = workspace.clone();
+                    move |_, window, cx| {
+                        workspace.update(cx, |this, cx| this.new_session(window, cx))
+                    }
                 });
             // Narrow, the header keeps its toggle and action; the sigil needs room of its own.
             let leading = if sigil_shown {
@@ -457,6 +364,20 @@ impl Render for Workspace {
         } else {
             shell = shell.column(terminal.action(end));
         }
+        let menu = match self
+            .menu
+            .and_then(|(pid, _, _)| Some((pid, self.index_of(pid, cx)?)))
+        {
+            Some((pid, index)) => row::menu(
+                &workspace,
+                pid,
+                index,
+                &self.sessions[index],
+                self.sessions.len(),
+            ),
+            None => Menu::new(),
+        };
+        let request = self.menu.map(|(_, seq, at)| (seq, at));
         // The context sits above the focus root, so its keys work wherever focus is.
         div()
             .size_full()
@@ -494,7 +415,14 @@ impl Render for Workspace {
             .child(
                 ResizeBorder::new()
                     .when(self.background.see_through(), ResizeBorder::glass)
-                    .child(FocusScope::new(&self.focus).root().size_full().child(shell)),
+                    .child(
+                        FocusScope::new(&self.focus).root().size_full().child(
+                            ContextMenu::new("session-menu", menu)
+                                .manual(request)
+                                .size_full()
+                                .child(shell),
+                        ),
+                    ),
             )
     }
 }

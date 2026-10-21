@@ -11,8 +11,9 @@ use gpui::{App, Entity, ParentElement, SharedString};
 use super::Workspace;
 use crate::{
     sessions::{
-        self, Session,
+        Session,
         groups::{self, Folded, Row},
+        row::{self, Renaming},
     },
     settings::{PanelTab, Settings, SettingsStore},
 };
@@ -32,16 +33,32 @@ pub fn column_toggle(
         .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle(flip, cx)))
 }
 
+/// What the sessions column shows: the sessions, the one shown, and how their rows look.
+pub struct Listing<'a> {
+    pub workspace: &'a Entity<Workspace>,
+    pub sessions: &'a [Session],
+    pub active: usize,
+    pub home: Option<&'a Path>,
+    pub now: Instant,
+    pub folded: &'a Folded,
+    pub condensed: bool,
+    pub editor: Option<&'a str>,
+    pub renaming: Option<&'a Renaming>,
+}
+
 /// The sessions column's lines: each repository's sessions under its header while two of them share it.
-pub fn list(
-    workspace: &Entity<Workspace>,
-    sessions: &[Session],
-    active: usize,
-    home: Option<&Path>,
-    now: Instant,
-    folded: &Folded,
-    cx: &App,
-) -> List {
+pub fn list(listing: Listing<'_>, cx: &App) -> List {
+    let Listing {
+        workspace,
+        sessions,
+        active,
+        home,
+        now,
+        folded,
+        condensed,
+        editor,
+        renaming,
+    } = listing;
     let roots: Vec<Option<&Path>> = sessions
         .iter()
         .map(|session| {
@@ -51,36 +68,36 @@ pub fn list(
                 .map(|summary| summary.root.as_path())
         })
         .collect();
+    let count = sessions.len();
+    let line = |index: usize| {
+        row::row(
+            row::Spec {
+                workspace,
+                index,
+                count,
+                session: &sessions[index],
+                active: index == active,
+                home,
+                now,
+                condensed,
+                editor,
+            },
+            renaming,
+            cx,
+        )
+    };
     let rows = groups::rows(&roots)
         .into_iter()
         .enumerate()
         .flat_map(|(at, row)| {
             let mut lines = Vec::new();
             match row {
-                Row::Session(index) => lines.push(sessions::row(
-                    workspace,
-                    index,
-                    &sessions[index],
-                    index == active,
-                    home,
-                    now,
-                    cx,
-                )),
+                Row::Session(index) => lines.push(line(index)),
                 Row::Group(group) => {
                     let folded = folded.has(&group.root);
                     lines.push(groups::header(workspace, &group, at, folded, sessions, cx));
                     if !folded {
-                        lines.extend(group.sessions.iter().map(|&index| {
-                            sessions::row(
-                                workspace,
-                                index,
-                                &sessions[index],
-                                index == active,
-                                home,
-                                now,
-                                cx,
-                            )
-                        }));
+                        lines.extend(group.sessions.iter().map(|&index| line(index)));
                     }
                 }
             }

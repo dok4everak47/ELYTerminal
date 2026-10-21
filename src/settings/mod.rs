@@ -55,6 +55,8 @@ pub enum PanelTab {
 pub struct Settings {
     /// A program path; empty runs the login shell.
     pub shell: String,
+    /// A program that opens a session's folder; empty hides the row's editor button.
+    pub editor: String,
     pub start_in: StartIn,
     pub theme: String,
     /// The theme while the system is dark; none keeps `theme`.
@@ -76,6 +78,8 @@ pub struct Settings {
     pub ely: bool,
     pub show_sessions: bool,
     pub show_panel: bool,
+    /// The sessions column draws one line a session.
+    pub sessions_condensed: bool,
     pub panel: PanelTab,
     /// The sessions and right columns' widths, in pixels, as their borders were dragged.
     pub sessions_width: f32,
@@ -89,6 +93,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             shell: String::new(),
+            editor: String::new(),
             start_in: StartIn::Home,
             theme: themes::default_id().into(),
             dark_theme: None,
@@ -108,6 +113,7 @@ impl Default for Settings {
             ely: true,
             show_sessions: true,
             show_panel: true,
+            sessions_condensed: false,
             panel: PanelTab::Git,
             sessions_width: 240.0,
             panel_width: 240.0,
@@ -147,37 +153,39 @@ impl Settings {
             }
         }
         anyhow::ensure!(!self.font_family.is_empty(), "font_family is empty");
-        if !self.shell.is_empty() {
-            program_path(&self.shell)?;
+        for (field, program) in [("shell", &self.shell), ("editor", &self.editor)] {
+            if !program.is_empty() {
+                program_path(field, program)?;
+            }
         }
         Ok(())
     }
 }
 
-/// The program `shell` names, as a session starts it: a file at a full path, or the first in `PATH`'s full folders.
-pub fn program_path(shell: &str) -> anyhow::Result<String> {
+/// The program `field` names, as a session starts it or a row opens it: a file at a full path, or the first in `PATH`'s full folders.
+pub fn program_path(field: &str, program: &str) -> anyhow::Result<String> {
     let folders = env::var_os("PATH").unwrap_or_default();
-    find(shell, &folders)
+    find(field, program, &folders)
 }
 
-/// `shell`'s program, or the first one named so in `folders`, listed as `PATH` lists them.
-fn find(shell: &str, folders: &OsStr) -> anyhow::Result<String> {
-    let path = Path::new(shell);
+/// `program`'s file, or the first one named so in `folders`, listed as `PATH` lists them.
+fn find(field: &str, program: &str, folders: &OsStr) -> anyhow::Result<String> {
+    let path = Path::new(program);
     // A relative path, or a relative folder, would hang on each session's own folder.
     let found = if path.is_absolute() {
-        program(path).then(|| path.to_path_buf())
+        runnable(path).then(|| path.to_path_buf())
     } else if path.components().count() == 1 {
         env::split_paths(folders)
             .filter(|folder| folder.is_absolute())
-            .map(|folder| folder.join(shell))
-            .find(|file| program(file))
+            .map(|folder| folder.join(program))
+            .find(|file| runnable(file))
     } else {
         None
     };
-    let found = found.with_context(|| format!("shell is {shell:?}, which names no program"))?;
+    let found = found.with_context(|| format!("{field} is {program:?}, which names no program"))?;
     let text = found.to_str().with_context(|| {
         format!(
-            "shell is {shell:?}, found at {}, which is not UTF-8",
+            "{field} is {program:?}, found at {}, which is not UTF-8",
             found.display()
         )
     })?;
@@ -185,7 +193,7 @@ fn find(shell: &str, folders: &OsStr) -> anyhow::Result<String> {
 }
 
 /// Whether `path` is a file the running user may run, as the system answers, ACLs too.
-fn program(path: &Path) -> bool {
+fn runnable(path: &Path) -> bool {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
@@ -263,11 +271,11 @@ mod tests {
         assert_eq!(error.to_string(), said);
         assert!(shell("bin/sh").validate().is_err(), "a relative path");
         {
-            let sh = find("sh", OsStr::new("/bin")).expect("sh");
+            let sh = find("shell", "sh", OsStr::new("/bin")).expect("sh");
             assert_eq!(sh, "/bin/sh");
             let root = OsStr::new("/");
             assert!(
-                find("bin/sh", root).is_err(),
+                find("shell", "bin/sh", root).is_err(),
                 "a relative path, though / holds bin/sh"
             );
             assert!(shell("/bin/sh").validate().is_ok());
@@ -277,6 +285,21 @@ mod tests {
                 "a file that does not run"
             );
         }
+    }
+
+    #[test]
+    fn an_editor_names_a_program_or_none() {
+        let editor = |editor: &str| Settings {
+            editor: editor.into(),
+            ..Settings::default()
+        };
+        assert!(editor("").validate().is_ok(), "no editor");
+        assert!(editor("/bin/sh").validate().is_ok());
+        let error = editor("/no/such/editor").validate().expect_err("no file");
+        assert_eq!(
+            error.to_string(),
+            "editor is \"/no/such/editor\", which names no program"
+        );
     }
 
     #[test]
@@ -290,9 +313,9 @@ mod tests {
         let root = unsafe { libc::geteuid() } == 0;
         for (mode, runs) in [(0o644, false), (0o641, root), (0o755, true)] {
             fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("a mode");
-            assert_eq!(program(&file), runs, "mode {mode:o}");
+            assert_eq!(runnable(&file), runs, "mode {mode:o}");
         }
-        let found = find("review-shell", folder.as_os_str()).expect("a program");
+        let found = find("shell", "review-shell", folder.as_os_str()).expect("a program");
         assert_eq!(Path::new(&found), file);
     }
 
@@ -313,8 +336,8 @@ mod tests {
         let file = folder.join("review-shell");
         fs::write(&file, "#!/bin/sh\n").expect("a script");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
-        assert!(program(&file), "the file runs");
-        let error = find("review-shell", folder.as_os_str()).expect_err("not UTF-8");
+        assert!(runnable(&file), "the file runs");
+        let error = find("shell", "review-shell", folder.as_os_str()).expect_err("not UTF-8");
         assert!(error.to_string().ends_with("which is not UTF-8"), "{error}");
         fs::remove_dir_all(&folder).expect("cleanup");
     }
@@ -323,8 +346,8 @@ mod tests {
     fn a_relative_folder_counts_for_none() {
         // Tests run in the crate, whose scripts folder holds a program.
         let scripts = OsStr::new("scripts");
-        assert!(program(Path::new("scripts/check.sh")));
-        assert!(find("check.sh", scripts).is_err());
+        assert!(runnable(Path::new("scripts/check.sh")));
+        assert!(find("shell", "check.sh", scripts).is_err());
     }
 
     #[test]
