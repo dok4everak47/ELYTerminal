@@ -70,11 +70,11 @@ impl Session {
         let critter = self.critter(now, cx);
         let reduced = cx.reduce_motion() || cx.theme().reduced_motion;
         if row {
-            if let Some((_, mood, _)) = critter {
+            if let Some((agent, mood, _)) = critter {
                 if reduced {
                     return sprite::wake(look, elapsed, sigil);
                 }
-                return mood.moves().then_some(sprite::FRAME);
+                return sprite::step(agent, mood, elapsed);
             }
             return orb::moves(look, elapsed).then_some(orb::STEP);
         }
