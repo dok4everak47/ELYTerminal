@@ -27,6 +27,20 @@ pub enum Look {
     Idle,
 }
 
+impl Look {
+    /// Whether both show the same state, a change of progress no change of state.
+    pub fn same_state(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Working(_), Self::Working(_))
+                | (Self::Waiting, Self::Waiting)
+                | (Self::Error, Self::Error)
+                | (Self::Done, Self::Done)
+                | (Self::Idle, Self::Idle)
+        )
+    }
+}
+
 /// One ripple, in seconds, and how far a dot one dot out from the centre lags it.
 const RIPPLE: f64 = 1.2;
 const LAG: f64 = 0.3;
@@ -244,6 +258,15 @@ mod tests {
             Some(Look::Error)
         );
         assert_eq!(look(None, false), None);
+    }
+
+    #[test]
+    fn progress_changing_is_no_change_of_state() {
+        assert!(Look::Working(Some(10)).same_state(Look::Working(Some(90))));
+        assert!(Look::Working(None).same_state(Look::Working(Some(5))));
+        assert!(!Look::Working(Some(10)).same_state(Look::Waiting));
+        assert!(!Look::Error.same_state(Look::Done));
+        assert!(Look::Idle.same_state(Look::Idle));
     }
 
     #[test]

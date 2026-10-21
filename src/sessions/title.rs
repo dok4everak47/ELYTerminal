@@ -29,6 +29,17 @@ pub fn elapsed(elapsed: Duration) -> String {
     }
 }
 
+/// How long until `elapsed`'s reading changes: a second, then a minute, as `elapsed` says it.
+pub fn clock_wake(elapsed: Duration) -> Duration {
+    let seconds = elapsed.as_secs();
+    if seconds < 60 {
+        let shown = seconds.max(1);
+        Duration::from_millis((shown + 1) * 1000 - elapsed.as_millis() as u64)
+    } else {
+        Duration::from_secs(60 - seconds % 60)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,5 +82,25 @@ mod tests {
         assert_eq!(said(3600), "1h 0m");
         assert_eq!(said(3900), "1h 5m");
         assert_eq!(said(86_400), "24h 0m");
+    }
+
+    #[test]
+    fn the_clock_wakes_at_the_next_reading_it_shows() {
+        let wake = clock_wake;
+        assert_eq!(
+            wake(Duration::from_millis(200)),
+            Duration::from_millis(1800)
+        );
+        assert_eq!(
+            wake(Duration::from_millis(30_500)),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            wake(Duration::from_millis(59_900)),
+            Duration::from_millis(100)
+        );
+        assert_eq!(wake(Duration::from_secs(60)), Duration::from_secs(60));
+        assert_eq!(wake(Duration::from_secs(3599)), Duration::from_secs(1));
+        assert_eq!(wake(Duration::from_secs(3900)), Duration::from_secs(60));
     }
 }

@@ -126,7 +126,7 @@ impl SettingsWindow {
             .row(SettingsRow::new("Copy on select").control(copy))
             .row(
                 SettingsRow::new("Compact sessions")
-                    .description("One line a session, without its folder")
+                    .description("Without its folder and activity bar")
                     .control(compact),
             )
             .row(

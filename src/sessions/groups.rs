@@ -64,6 +64,31 @@ pub fn rows(roots: &[Option<&Path>]) -> Vec<Row> {
     rows
 }
 
+/// The sessions in the order the column draws them, a group's rows where its header stands.
+pub fn flattened(roots: &[Option<&Path>]) -> Vec<usize> {
+    rows(roots)
+        .into_iter()
+        .flat_map(|row| match row {
+            Row::Session(index) => vec![index],
+            Row::Group(group) => group.sessions,
+        })
+        .collect()
+}
+
+/// The block session `at` stands in: its work tree while the tree has two sessions or more, else none.
+fn block<'a>(roots: &[Option<&'a Path>], at: usize) -> Option<&'a Path> {
+    let root = roots.get(at).copied().flatten()?;
+    (roots.iter().filter(|other| **other == Some(root)).count() > 1).then_some(root)
+}
+
+/// The session `at` swaps with when it moves by `by`: the line above or below it, while its own block holds it.
+pub fn neighbour(roots: &[Option<&Path>], at: usize, by: isize) -> Option<usize> {
+    let order = flattened(roots);
+    let place = order.iter().position(|&index| index == at)?;
+    let target = *order.get(place.checked_add_signed(by)?)?;
+    (block(roots, at) == block(roots, target)).then_some(target)
+}
+
 /// The root's folder, on one line.
 fn name(root: &Path) -> SharedString {
     let name = root.file_name().map_or_else(
@@ -195,6 +220,32 @@ mod tests {
             rows(&[Some(Path::new("/w/ely")), None]),
             vec![Row::Session(0), Row::Session(1)]
         );
+    }
+
+    #[test]
+    fn a_move_swaps_the_line_above_or_below_and_never_leaves_the_block() {
+        let ely = Some(Path::new("/w/ely"));
+        let other = Some(Path::new("/w/other"));
+        let roots = [ely, other, ely];
+        assert_eq!(
+            flattened(&roots),
+            [0, 2, 1],
+            "a group's rows stand together"
+        );
+        assert_eq!(neighbour(&roots, 2, -1), Some(0), "A2 rises past A0");
+        assert_eq!(neighbour(&roots, 0, 1), Some(2), "A0 falls past A2");
+        assert_eq!(neighbour(&roots, 1, -1), None, "B1 stands alone");
+        assert_eq!(neighbour(&roots, 2, 1), None, "A2 ends its group");
+        let singles = [None, None];
+        assert_eq!(neighbour(&singles, 1, -1), Some(0), "two alone swap");
+        let one_group = [None, ely, ely, None];
+        assert_eq!(neighbour(&one_group, 3, -1), None, "a group lies between");
+        assert_eq!(
+            neighbour(&one_group, 1, -1),
+            None,
+            "no line above the header"
+        );
+        assert_eq!(neighbour(&roots, 0, -1), None, "nothing above the first");
     }
 
     #[test]

@@ -1,13 +1,13 @@
 //! A workspace's sessions: opening one, showing it, closing it, ordering them, and renaming one.
 
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 
 use ely_gpui_component::forms::{InputEvent, TextInput};
 use gpui::{App, AppContext as _, Context, Focusable as _, Pixels, Point, Task, Window};
 
 use super::Workspace;
 use crate::{
-    sessions::{Accent, Session, after_close, row::Renaming},
+    sessions::{Accent, Session, after_close, groups, row::Renaming},
     settings::{SettingsStore, StartIn},
     term::{
         Events, Launch, Pty, TerminalView, config,
@@ -149,7 +149,25 @@ impl Workspace {
             .position(|session| session.terminal.read(cx).pid() as usize == pid)
     }
 
-    /// Moves session `pid` one line up or down among its neighbours.
+    /// The roots its sessions' folders lie in, each `None` while unread.
+    fn roots(&self) -> Vec<Option<&Path>> {
+        self.sessions
+            .iter()
+            .map(|session| {
+                session
+                    .summary
+                    .as_ref()
+                    .map(|summary| summary.root.as_path())
+            })
+            .collect()
+    }
+
+    /// Whether the line session `index` stands on has a line `by` steps away in its own block.
+    pub(super) fn movable(&self, index: usize, by: isize) -> bool {
+        groups::neighbour(&self.roots(), index, by).is_some()
+    }
+
+    /// Moves session `pid` one line up or down among the lines of its own block.
     pub(crate) fn move_session(
         &mut self,
         pid: usize,
@@ -160,15 +178,13 @@ impl Workspace {
         let Some(index) = self.index_of(pid, cx) else {
             return;
         };
-        let Some(target) = index
-            .checked_add_signed(by)
-            .filter(|target| *target < self.sessions.len())
-        else {
+        let Some(target) = groups::neighbour(&self.roots(), index, by) else {
             return;
         };
         if self.rename.is_some() {
             self.finish_rename(true, false, window, cx);
         }
+        let other = self.sessions[target].terminal.read(cx).pid();
         self.sessions.swap(index, target);
         if self.active == index {
             self.active = target;
@@ -176,7 +192,7 @@ impl Workspace {
             self.active = index;
         }
         self.menu = None;
-        log::info!("app: session {pid} moves to line {}", target + 1);
+        log::info!("app: session {pid} swaps with session {other}");
         cx.notify();
     }
 
@@ -230,7 +246,12 @@ impl Workspace {
         if self.rename.is_some() {
             self.finish_rename(true, false, window, cx);
         }
-        let title = self.sessions[index].display_title().to_string();
+        let session = &self.sessions[index];
+        // A program that names no title leaves the field empty rather than lending it the app's name.
+        let title = session
+            .custom
+            .clone()
+            .unwrap_or_else(|| session.title.clone());
         let field = cx.new(|cx| {
             let mut input = TextInput::new(window, cx).placeholder("Session title");
             let all = title.len();

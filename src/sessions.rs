@@ -25,7 +25,7 @@ pub use accent::Accent;
 use orb::Look;
 
 /// How long the unseen dot is lit, then dark.
-const BLINK: Duration = Duration::from_millis(600);
+const BLINK: Duration = Duration::from_millis(500);
 
 /// A program on its own terminal, as the sessions column lists it.
 pub struct Session {
@@ -90,8 +90,12 @@ impl Session {
             let held = status::agent(self, cx).is_some() || self.look.is_some();
             held.then_some(Look::Idle)
         });
-        if self.look.map(|(shown, _)| shown) != shows {
-            self.look = shows.map(|shows| (shows, now));
+        // A progress report changes the look but not the state the clock times.
+        match (self.look, shows) {
+            (Some((shown, since)), Some(shows)) if shown.same_state(shows) => {
+                self.look = Some((shows, since));
+            }
+            (_, shows) => self.look = shows.map(|shows| (shows, now)),
         }
         let (look, since) = self.look?;
         let elapsed = now.saturating_duration_since(since);
@@ -135,6 +139,12 @@ impl Session {
                 Look::Working(_) | Look::Waiting | Look::Error if !reduced => Some(beat),
                 _ => None,
             }
+        };
+        // An error's mark settles, but its clock still ages to its next reading.
+        let clock = (row && matches!(look, Look::Error)).then(|| title::clock_wake(elapsed));
+        let step = match (step, clock) {
+            (Some(step), Some(clock)) => Some(step.min(clock)),
+            (step, clock) => step.or(clock),
         };
         if !row || !self.unseen {
             return step;
@@ -416,17 +426,17 @@ mod tests {
     #[test]
     fn the_unseen_dot_blinks_on_its_half_second_and_lit_under_reduced_motion() {
         assert!(unseen_lit(Duration::ZERO));
-        assert!(unseen_lit(Duration::from_millis(599)));
-        assert!(!unseen_lit(Duration::from_millis(600)));
-        assert!(!unseen_lit(Duration::from_millis(1199)));
-        assert!(unseen_lit(Duration::from_millis(1200)));
+        assert!(unseen_lit(Duration::from_millis(499)));
+        assert!(!unseen_lit(Duration::from_millis(500)));
+        assert!(!unseen_lit(Duration::from_millis(999)));
+        assert!(unseen_lit(Duration::from_millis(1000)));
         assert_eq!(
             unseen_wake(Duration::from_millis(100), false),
-            Some(Duration::from_millis(500))
+            Some(Duration::from_millis(400))
         );
         assert_eq!(
             unseen_wake(Duration::from_millis(700), false),
-            Some(Duration::from_millis(500))
+            Some(Duration::from_millis(300))
         );
         assert_eq!(unseen_wake(Duration::from_millis(100), true), None);
     }

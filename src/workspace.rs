@@ -371,9 +371,10 @@ impl Render for Workspace {
             Some((pid, index)) => row::menu(
                 &workspace,
                 pid,
-                index,
                 &self.sessions[index],
                 self.sessions.len(),
+                self.movable(index, -1),
+                self.movable(index, 1),
             ),
             None => Menu::new(),
         };

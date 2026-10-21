@@ -3,6 +3,7 @@
 use std::{
     path::Path,
     process::{Command, Stdio},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -10,7 +11,6 @@ use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton},
     forms::TextInput,
     lists::ListItem,
-    menus::{Menu, MenuItem},
     primitives::{Icon, IconName},
     theme::{ActiveTheme, ControlSize, Radius, TextSize},
 };
@@ -19,11 +19,15 @@ use gpui::{
     SharedString, Styled, Subscription, div, prelude::*, px, relative,
 };
 
-use super::{Accent, Look, Session, plain, shown, status, title};
+use super::{Look, Session, plain, shown, status, title};
 use crate::{git, term::Agent, workspace::Workspace};
 
 /// How long the working bar's light takes to cross its row.
 const CROSSING: f32 = 1.6;
+
+mod menu;
+
+pub use menu::menu;
 
 /// A session being renamed: its terminal, its field, and what tells the workspace of Enter and of leaving.
 pub struct Renaming {
@@ -350,92 +354,19 @@ fn open_editor(program: &str, folder: &Path) {
         .stderr(Stdio::null())
         .spawn();
     match opened {
-        Ok(child) => log::info!(
-            "app: {} opens in {program}, process {}",
-            folder.display(),
-            child.id()
-        ),
+        Ok(mut child) => {
+            log::info!(
+                "app: {} opens in {program}, process {}",
+                folder.display(),
+                child.id()
+            );
+            // Waited for on a thread of its own, so a closed editor leaves no zombie.
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
         Err(error) => log::error!("app: {program} did not open {}: {error}", folder.display()),
     }
-}
-
-/// The menu a row opens: renaming it, ordering it, its colour, and closing it or its neighbours.
-pub fn menu(
-    workspace: &Entity<Workspace>,
-    pid: usize,
-    index: usize,
-    session: &Session,
-    count: usize,
-) -> Menu {
-    let rename = workspace.clone();
-    let up = workspace.clone();
-    let down = workspace.clone();
-    let others = workspace.clone();
-    let close = workspace.clone();
-    let mut colors = Menu::new().item(
-        MenuItem::radio("None", session.accent.is_none()).on_click(wearing(workspace, pid, None)),
-    );
-    for accent in Accent::ALL {
-        colors = colors.item(
-            MenuItem::radio(accent.name(), session.accent == Some(accent)).on_click(wearing(
-                workspace,
-                pid,
-                Some(accent),
-            )),
-        );
-    }
-    Menu::new()
-        .item(
-            MenuItem::new("Rename…")
-                .icon(IconName::Pencil)
-                .on_click(move |window, cx| {
-                    rename.update(cx, |this, cx| this.begin_rename(pid, window, cx));
-                }),
-        )
-        .separator()
-        .item(
-            MenuItem::new("Move Up")
-                .icon(IconName::ArrowUp)
-                .disabled(index == 0)
-                .on_click(move |window, cx| {
-                    up.update(cx, |this, cx| this.move_session(pid, -1, window, cx));
-                }),
-        )
-        .item(
-            MenuItem::new("Move Down")
-                .icon(IconName::ArrowDown)
-                .disabled(index + 1 >= count)
-                .on_click(move |window, cx| {
-                    down.update(cx, |this, cx| this.move_session(pid, 1, window, cx));
-                }),
-        )
-        .item(MenuItem::submenu("Tab Color", colors).icon(IconName::Palette))
-        .separator()
-        .item(
-            MenuItem::new("Close Others")
-                .icon(IconName::X)
-                .disabled(count <= 1)
-                .on_click(move |window, cx| {
-                    others.update(cx, |this, cx| this.close_others(pid, window, cx));
-                }),
-        )
-        .item(
-            MenuItem::new("Close Session")
-                .icon(IconName::X)
-                .on_click(move |window, cx| {
-                    close.update(cx, |this, cx| this.close_pid(pid, window, cx));
-                }),
-        )
-}
-
-/// What a colour row does: wears it on session `pid`, or takes its colour away.
-fn wearing(
-    workspace: &Entity<Workspace>,
-    pid: usize,
-    accent: Option<Accent>,
-) -> impl Fn(&mut gpui::Window, &mut App) + 'static {
-    let this = workspace.clone();
-    move |_, cx| this.update(cx, |this, cx| this.wear(pid, accent, cx))
 }
 
 #[cfg(test)]
