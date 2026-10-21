@@ -41,7 +41,7 @@ pub struct Pulse {
 pub fn pulse(sessions: &[Session], now: Instant, cx: &App) -> Pulse {
     let mut pulse = Pulse::default();
     for session in sessions {
-        if crate::sessions::sprite::agent(session, cx).is_none() {
+        if crate::sessions::status::agent(session, cx).is_none() {
             continue;
         }
         let Some((look, since)) = session.look else {

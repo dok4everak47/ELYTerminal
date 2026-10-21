@@ -112,6 +112,7 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let mut seen: Option<Option<(i32, Option<PathBuf>)>> = None;
         let mut agent: Option<Agent> = None;
+        let mut foreground: Option<i32> = None;
         let mut unread = false;
         loop {
             cx.background_executor().timer(CHECK).await;
@@ -139,6 +140,7 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 continue;
             }
             seen = Some(program.clone());
+            let group = program.as_ref().map(|(group, _)| *group);
             let found = match program {
                 Some((group, exe)) => {
                     cx.background_executor()
@@ -159,18 +161,26 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 }
                 None => None,
             };
-            if found == agent {
+            let found_changed = found != agent;
+            if !found_changed && group == foreground {
                 continue;
             }
-            agent = found;
-            match found {
-                Some(agent) => log::info!("terminal {pid}: {} runs here", agent.name()),
-                None => log::debug!("terminal {pid}: its foreground is no agent"),
+            foreground = group;
+            if found_changed {
+                agent = found;
+                match found {
+                    Some(agent) => log::info!("terminal {pid}: {} runs here", agent.name()),
+                    None => log::debug!("terminal {pid}: its foreground is no agent"),
+                }
             }
             if view
                 .update(cx, |view, cx| {
-                    view.agent = found;
-                    cx.emit(TerminalEvent::Agent(found));
+                    view.foreground_group = group;
+                    if found_changed {
+                        view.agent = found;
+                    }
+                    // A new foreground group can change which report names the agent.
+                    cx.emit(TerminalEvent::Agent(view.agent));
                 })
                 .is_err()
             {

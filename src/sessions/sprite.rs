@@ -8,7 +8,7 @@ use gpui::{
     px, size,
 };
 
-use super::{Session, orb::Look};
+use super::orb::Look;
 use crate::term::{Agent, Record};
 
 /// One step of the critter's film, and how long a finished one celebrates.
@@ -86,7 +86,13 @@ const READS: &[&str] = &[
     "WebSearch",
     "list_directory",
     "read_file",
+    "read_terminal",
+    "read_window_below",
     "search_files",
+    "session_search",
+    "skill_view",
+    "skills_list",
+    "vision_analyze",
     "web_extract",
     "web_search",
 ];
@@ -97,11 +103,14 @@ const WRITES: &[&str] = &[
     "Write",
     "apply_patch",
     "patch",
+    "skill_manage",
     "write_file",
 ];
 const SHELLS: &[&str] = &[
     "Bash",
     "BashOutput",
+    "browser_exec",
+    "computer_use",
     "exec_command",
     "execute_code",
     "local_shell",
@@ -121,17 +130,6 @@ pub fn wake(look: Look, elapsed: Duration, sigil: bool) -> Option<Duration> {
         wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
     }
     wait
-}
-
-/// The agent a session's row names: the foreground's, else the app its report names.
-pub fn agent(session: &Session, cx: &App) -> Option<Agent> {
-    let view = session.terminal.read(cx);
-    view.agent.or_else(|| {
-        view.records()
-            .shown()
-            .and_then(|(id, _)| view.records().app(id))
-            .and_then(Agent::named)
-    })
 }
 
 /// The first word of the shown record's message: the tool a hook named.
@@ -425,6 +423,11 @@ mod tests {
         assert_eq!(of("terminal: ls"), Mood::Running);
         assert_eq!(of("execute_code: x"), Mood::Running);
         assert_eq!(of("web_extract: https://x"), Mood::Reading);
+        assert_eq!(of("read_terminal: 1"), Mood::Reading);
+        assert_eq!(of("session_search: x"), Mood::Reading);
+        assert_eq!(of("skill_manage: x"), Mood::Editing);
+        assert_eq!(of("browser_exec: x"), Mood::Running);
+        assert_eq!(of("computer_use: x"), Mood::Running);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
         assert_eq!(of("Read failed"), Mood::Reading);
         assert_eq!(of("Bash failed"), Mood::Running);

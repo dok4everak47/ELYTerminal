@@ -21,7 +21,7 @@ pub mod groups;
 pub mod orb;
 mod pending;
 pub mod sprite;
-mod status;
+pub(crate) mod status;
 
 use orb::Look;
 
@@ -100,7 +100,7 @@ impl Session {
         now: Instant,
         cx: &App,
     ) -> Option<(Agent, sprite::Mood, std::time::Duration)> {
-        let agent = sprite::agent(self, cx)?;
+        let agent = status::agent(self, cx)?;
         let view = self.terminal.read(cx);
         let (look, since) = self.look.unwrap_or((Look::Idle, now));
         let elapsed = now.saturating_duration_since(since);

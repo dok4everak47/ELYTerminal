@@ -76,6 +76,10 @@ pub struct TerminalView {
     pub(super) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
     pub(crate) agent: Option<Agent>,
+    /// The process group leading the foreground, as the follower last read it.
+    pub(crate) foreground_group: Option<i32>,
+    /// The group that led when the program last reported through OSC 7501.
+    pub(crate) report_group: Option<i32>,
     /// Keys whose press this terminal saw, so their releases may go out.
     pub(super) held: HashSet<Held>,
     pub(super) finder: Option<Finder>,
@@ -142,6 +146,8 @@ impl TerminalView {
             mouse: MouseMode::default(),
             herdr: false,
             agent: None,
+            foreground_group: None,
+            report_group: None,
             held: HashSet::new(),
             finder: None,
             size,
@@ -282,6 +288,8 @@ impl TerminalView {
                 PtyEvent::Mark(Mark::Output) => self.ran = true,
                 PtyEvent::Mark(_) => {}
                 PtyEvent::Status(status) => {
+                    // A report is the foreground program's; its group bounds the fallback that names it.
+                    self.report_group = self.foreground_group;
                     self.status(status);
                     self.restate(cx);
                 }

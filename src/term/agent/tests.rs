@@ -47,3 +47,11 @@ fn a_name_is_read_without_its_folders_or_its_case() {
     assert_eq!(of(Some(Path::new("/usr/bin/claudex")), &[]), None);
     assert_eq!(of(Some(Path::new("/usr/bin/claude-code")), &[]), None);
 }
+
+#[test]
+fn an_app_name_finds_its_agent() {
+    assert_eq!(Agent::named("hermes"), Some(Agent::Hermes));
+    assert_eq!(Agent::named("Claude"), Some(Agent::Claude));
+    assert_eq!(Agent::named("codex"), Some(Agent::Codex));
+    assert_eq!(Agent::named("no-such-agent"), None);
+}
