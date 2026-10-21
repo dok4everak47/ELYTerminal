@@ -181,8 +181,9 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 }
                 None => (None, None),
             };
-            if let Some(error) = unreadable {
-                note(&mut unread, pid, "its arguments do not read", &error);
+            match unreadable {
+                Some(error) => note(&mut unread, pid, "its arguments do not read", &error),
+                None => unread.clear(),
             }
             let found_changed = found != agent;
             if found_changed {

@@ -118,13 +118,13 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
         (Look::Idle, colors.fg_muted)
     };
     let since = pulse.since.unwrap_or_else(|| now - Duration::from_secs(1));
-    // Frozen, the core keeps the frame it first showed; otherwise it steps on the sigil's beat.
-    let frame = if still {
-        0
+    // Frozen, the core holds its settled frame rather than the unsettled one it first showed.
+    let (clock, began, frame) = if still {
+        (since + Duration::from_secs(1), since, 0)
     } else {
-        (now.saturating_duration_since(since).as_millis() / FRAME.as_millis()) as u64
+        let frame = (now.saturating_duration_since(since).as_millis() / FRAME.as_millis()) as u64;
+        (since + FRAME * frame as u32, since, frame)
     };
-    let clock = since + FRAME * frame as u32;
     let mut box_ = div()
         .relative()
         .size(px(SIZE))
@@ -132,7 +132,7 @@ pub fn sigil(pulse: Pulse, now: Instant, still: bool, cx: &App) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(orb::lattice(look, color, clock, since));
+        .child(orb::lattice(look, color, clock, began));
     fn dot(box_: Div, at: (f32, f32), side: f32, color: Hsla) -> Div {
         box_.child(
             div()

@@ -99,13 +99,28 @@ pub fn run() -> Option<i32> {
     let Some(mut reading) = reading(&event, &payload) else {
         return Some(0);
     };
+    let Some(mut tty) = tty() else {
+        eprintln!("elyterminal hook: no terminal to report to");
+        return Some(0);
+    };
     // A record replaces the last whole, so the prompt waits here for the events that follow it.
     keep(&agent, &event, &payload, &mut reading);
-    match tty() {
-        Some(mut tty) => tell(&mut tty, &agent, &reading),
-        None => eprintln!("elyterminal hook: no terminal to report to"),
-    }
+    // Only a job of its own, holding the terminal, speaks for its app; a daemon's report still lands.
+    let group = leads(&tty).then(|| unsafe { libc::getpgrp() });
+    tell(&mut tty, &agent, &reading, group);
     Some(0)
+}
+
+/// Whether this process leads its own job on a terminal: a background child shares the session's group and leads nothing.
+fn leads(tty: &File) -> bool {
+    let group = unsafe { libc::getpgrp() };
+    let session = unsafe { libc::getsid(0) };
+    let foreground = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
+    if foreground < 0 {
+        let error = io::Error::last_os_error();
+        eprintln!("elyterminal hook: cannot read the terminal's foreground: {error}");
+    }
+    group != session && foreground > 0 && foreground == group
 }
 
 /// The session's remembered fields, in a file named by its agent and id.
@@ -171,39 +186,14 @@ fn state_dir() -> Option<PathBuf> {
     ));
     for round in 0..2 {
         match fs::symlink_metadata(&dir) {
-            Ok(meta) if meta.is_dir() => {
-                if meta.permissions().mode() & 0o777 != 0o700
-                    && let Err(error) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
-                {
-                    eprintln!(
-                        "elyterminal hook: cannot keep {} private: {error}",
-                        dir.display()
-                    );
-                    return None;
-                }
-                return Some(dir);
-            }
+            Ok(meta) if meta.is_dir() => return private(dir),
             Ok(_) => {
                 eprintln!("elyterminal hook: {} is no folder", dir.display());
                 return None;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let mut builder = DirBuilder::new();
-                builder.mode(0o700);
-                match builder.create(&dir) {
-                    Ok(()) => {
-                        // The umask may strip bits: the folder gets the mode asked for.
-                        if let Err(error) =
-                            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
-                        {
-                            eprintln!(
-                                "elyterminal hook: cannot keep {} private: {error}",
-                                dir.display()
-                            );
-                            return None;
-                        }
-                        return Some(dir);
-                    }
+                match DirBuilder::new().mode(0o700).create(&dir) {
+                    Ok(()) => return private(dir),
                     // Another hook made it first: look at what it made.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
                     Err(error) => {
@@ -222,6 +212,18 @@ fn state_dir() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// `dir` at 0700, which the umask may have stripped; none when it cannot be kept private.
+fn private(dir: PathBuf) -> Option<PathBuf> {
+    let at = dir.display();
+    match fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
+        Ok(()) => Some(dir),
+        Err(error) => {
+            eprintln!("elyterminal hook: {at} stays unprivate: {error}");
+            None
+        }
+    }
 }
 
 /// Holds one session's lock, so a hook's read and write do not meet another's.
@@ -415,26 +417,23 @@ fn clip(text: &str, limit: usize) -> String {
     clipped
 }
 
-/// Writes a record for `agent` to its session's terminal, naming the writer's group only while it leads.
-fn tell(tty: &mut File, agent: &str, record: &Record) {
-    // A job of its own holds the terminal while it runs; a background child shares its parent's group and holds nothing.
-    let group = unsafe { libc::getpgrp() };
-    let leads = (unsafe { libc::tcgetpgrp(tty.as_raw_fd()) } == group).then_some(group);
-    if let Err(error) = tty.write_all(sequence(agent, record, leads).as_bytes()) {
+/// Writes a record for `agent` to its session's terminal, naming the writer's own group when it leads.
+fn tell(tty: &mut File, agent: &str, record: &Record, group: Option<i32>) {
+    if let Err(error) = tty.write_all(sequence(agent, record, group).as_bytes()) {
         eprintln!("elyterminal hook: cannot write the report: {error}");
     }
 }
 
-/// The OSC 7501 sequence for one record of `agent`, its texts base64, its group only while that group leads.
+/// The OSC 7501 sequence for one record of `agent`, its texts base64, its writer's group when it leads.
 fn sequence(agent: &str, record: &Record, group: Option<i32>) -> String {
-    let mut body = format!("state={}", record.state);
-    if let Some(kind) = record.kind {
-        body.push_str(&format!(":kind={kind}"));
-    }
-    body.push_str(&format!(":id={agent}:app={agent}"));
-    if let Some(group) = group {
-        body.push_str(&format!(":pgrp={group}"));
-    }
+    let kind = record
+        .kind
+        .map(|kind| format!(":kind={kind}"))
+        .unwrap_or_default();
+    let pgrp = group
+        .map(|group| format!(":pgrp={group}"))
+        .unwrap_or_default();
+    let mut body = format!("state={}{kind}:id={agent}:app={agent}{pgrp}", record.state);
     for (key, text) in [("title", &record.title), ("msg", &record.msg)] {
         if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
             body.push_str(&format!(":{key}={}", STANDARD.encode(text)));
@@ -449,10 +448,12 @@ fn tty() -> Option<File> {
     if let Ok(file) = terminal(Path::new("/dev/tty")) {
         return Some(file);
     }
-    if let Some(bound) = env::var_os("ELYT_TTY")
-        && let Ok(file) = terminal(&PathBuf::from(&bound))
-    {
-        return Some(file);
+    if let Some(bound) = env::var_os("ELYT_TTY") {
+        let path = PathBuf::from(&bound);
+        match terminal(&path) {
+            Ok(file) => return Some(file),
+            Err(error) => eprintln!("elyterminal hook: no {}: {error}", path.display()),
+        }
     }
     // A daemon's hooks have no terminal; the process that started it may.
     let mut pid = std::os::unix::process::parent_id();
@@ -460,13 +461,12 @@ fn tty() -> Option<File> {
         if pid <= 1 {
             break;
         }
-        let Ok(output) = Command::new("ps")
+        let output = Command::new("ps")
             .args(["-o", "ppid=,tty=", "-p", &pid.to_string()])
             .stderr(Stdio::null())
             .output()
-        else {
-            return None;
-        };
+            .inspect_err(|error| eprintln!("elyterminal hook: cannot ask ps: {error}"))
+            .ok()?;
         let Some((parent, name)) = shown(&output.stdout) else {
             break;
         };

@@ -349,16 +349,6 @@ fn a_fifo_with_no_reader_never_holds_the_report() {
 }
 
 #[test]
-fn a_report_names_no_group_unless_the_writer_leads_the_terminal() {
-    // A background child shares its parent's group and holds no terminal, so the group is what cannot tell.
-    let seq = sequence("claude", &Record::state("working"), None);
-    assert!(
-        !seq.contains(":pgrp="),
-        "a writer that does not lead names no group: {seq}"
-    );
-}
-
-#[test]
 fn a_report_names_the_group_that_wrote_it() {
     use crate::term::status::Status;
     let Status::Report(_, read) = through(&Record::state("working").msg(Some("Bash: ls".into())))
@@ -372,4 +362,22 @@ fn a_report_names_the_group_that_wrote_it() {
         Some(group),
         "the hook's own group, not the pty's"
     );
+}
+
+/// A report from a writer that leads nothing carries no group, so no row marks its app.
+#[test]
+fn a_report_from_no_leading_job_names_no_group() {
+    use crate::term::status::Status;
+    let body = sequence("claude", &Record::state("working"), None);
+    let body = body
+        .strip_prefix("\x1b]7501;")
+        .and_then(|rest| rest.strip_suffix("\x1b\\"))
+        .expect("one sequence");
+    let Status::Report(_, read) =
+        crate::term::status::read(body.as_bytes(), body.len()).expect("the terminal takes it")
+    else {
+        panic!("a report");
+    };
+    assert_eq!(read.app.as_deref(), Some("claude"), "the app still lands");
+    assert_eq!(read.pgrp, None, "but nothing bounds it");
 }
