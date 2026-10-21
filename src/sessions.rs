@@ -361,6 +361,7 @@ mod tests {
             app: None,
             title: None,
             msg: None,
+            pgrp: None,
         };
         let waiting = look(Some(&record(State::Blocked, None)), true);
         assert_eq!(
@@ -419,6 +420,7 @@ mod tests {
                     app,
                     title,
                     msg,
+                    pgrp: None,
                 }
             };
         let mut records = Records::default();

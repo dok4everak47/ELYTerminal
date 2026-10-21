@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{Context, Task};
@@ -115,7 +114,6 @@ fn left(report: Option<i32>, group: Option<i32>) -> bool {
 /// Follows the agent leading the session's foreground, and tells the view of each change.
 pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
-        let mut seen: Option<Option<(i32, Option<PathBuf>)>> = None;
         let mut agent: Option<Agent> = None;
         let mut unread = false;
         loop {
@@ -140,10 +138,6 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                     None
                 }
             };
-            if seen.as_ref() == Some(&program) {
-                continue;
-            }
-            seen = Some(program.clone());
             let group = program.as_ref().map(|(group, _)| *group);
             let found = match program {
                 Some((group, exe)) => {

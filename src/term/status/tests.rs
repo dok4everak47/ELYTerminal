@@ -18,6 +18,7 @@ fn record(state: State, app: Option<&str>) -> Record {
         app: app.map(str::to_string),
         title: None,
         msg: None,
+        pgrp: None,
     }
 }
 
@@ -26,6 +27,22 @@ fn reported(body: &str) -> Record {
         Some(Status::Report(_, record)) => record,
         other => panic!("{body}: {other:?}"),
     }
+}
+
+#[test]
+fn a_report_names_the_group_that_wrote_it_and_a_bad_one_is_none() {
+    let group = |body: &str| match said(body.as_bytes()) {
+        Some(Status::Report(_, record)) => Some(record.pgrp),
+        other => panic!("{body}: {other:?}"),
+    };
+    assert_eq!(
+        group("state=working:app=hermes:pgrp=4242"),
+        Some(Some(4242)),
+        "the writer's own group"
+    );
+    assert_eq!(group("state=working:app=hermes"), Some(None));
+    assert_eq!(group("state=working:app=hermes:pgrp=0"), Some(None));
+    assert_eq!(group("state=working:app=hermes:pgrp=-1"), Some(None));
 }
 
 #[test]

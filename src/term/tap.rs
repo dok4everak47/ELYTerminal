@@ -48,12 +48,7 @@ impl<P> Tapped<P> {
     }
 }
 
-/// What a pty can say of the process group leading its foreground.
-pub(crate) trait Foreground {
-    fn foreground(&self) -> Option<i32>;
-}
-
-impl<P: EventedReadWrite + Foreground> io::Read for Tapped<P> {
+impl<P: EventedReadWrite> io::Read for Tapped<P> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         // What a rewrite adds stays inside the buffer, with room for the held sequence's own.
         let room = buf
@@ -65,11 +60,10 @@ impl<P: EventedReadWrite + Foreground> io::Read for Tapped<P> {
         }
         let count = self.inner.reader().read(&mut buf[..take])?;
         let read = &buf[..count];
-        let group = self.inner.foreground();
         let (events, pid, last) = (&self.events, self.pid, &mut self.last);
         let (kitty, titles) = (&mut self.kitty, &mut self.titles);
         self.scanner.feed(read, &mut |found| {
-            report(found, events, pid, last, kitty, titles, group)
+            report(found, events, pid, last, kitty, titles)
         });
         if let Some(mode) = self.modes.feed(read) {
             log::info!("pty {pid}: mouse {mode:?}");
@@ -91,7 +85,6 @@ fn report(
     last: &mut Option<PathBuf>,
     kitty: &mut Kitty,
     titles: &mut Titles,
-    group: Option<i32>,
 ) {
     let event = match found {
         Found::Reset => {
@@ -116,7 +109,7 @@ fn report(
                 .and_then(|rest| status::read(rest, length))
             {
                 log::debug!("pty {pid}: {status:?}");
-                PtyEvent::Status(status, group)
+                PtyEvent::Status(status)
             } else if let Some(ask) = ask(body, kitty) {
                 log::debug!("pty {pid}: {ask:?}");
                 PtyEvent::Ask(ask)
@@ -154,7 +147,7 @@ fn ask(body: &[u8], kitty: &mut Kitty) -> Option<notify::Ask> {
     }
 }
 
-impl<P: EventedReadWrite + Foreground> EventedReadWrite for Tapped<P> {
+impl<P: EventedReadWrite> EventedReadWrite for Tapped<P> {
     type Reader = Self;
     type Writer = P::Writer;
 
@@ -184,7 +177,7 @@ impl<P: EventedReadWrite + Foreground> EventedReadWrite for Tapped<P> {
     }
 }
 
-impl<P: EventedPty + Foreground> EventedPty for Tapped<P> {
+impl<P: EventedPty> EventedPty for Tapped<P> {
     fn next_child_event(&mut self) -> Option<ChildEvent> {
         self.inner.next_child_event()
     }

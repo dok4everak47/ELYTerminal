@@ -378,6 +378,7 @@ fn records(agents: Vec<Agent>) -> Vec<(String, Record)> {
             app: agent.agent,
             title: agent.name.or(agent.display_agent),
             msg: agent.terminal_title_stripped.or(agent.title),
+            pgrp: None,
         };
         Some((format!("{HERDR}{}", agent.pane_id), record))
     };

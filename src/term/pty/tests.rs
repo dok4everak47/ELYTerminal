@@ -50,7 +50,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
             match event {
                 PtyEvent::Folder(folder) => folders.push(folder),
                 PtyEvent::Mark(mark) => marks.push(mark),
-                PtyEvent::Status(status, _) => statuses.push(Some(status)),
+                PtyEvent::Status(status) => statuses.push(Some(status)),
                 PtyEvent::Reset => {
                     said.push("reset".to_string());
                     statuses.push(None);
@@ -134,6 +134,7 @@ fn osc_7501_and_a_full_reset_reach_the_session_in_order() {
         app: None,
         title: None,
         msg: None,
+        pgrp: None,
     };
     let said = [
         Some(Status::Report(String::new(), working)),

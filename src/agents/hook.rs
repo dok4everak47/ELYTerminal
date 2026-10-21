@@ -424,7 +424,8 @@ fn sequence(agent: &str, record: &Record) -> String {
     if let Some(kind) = record.kind {
         body.push_str(&format!(":kind={kind}"));
     }
-    body.push_str(&format!(":id={agent}:app={agent}"));
+    let group = unsafe { libc::getpgrp() };
+    body.push_str(&format!(":id={agent}:app={agent}:pgrp={group}"));
     for (key, text) in [("title", &record.title), ("msg", &record.msg)] {
         if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
             body.push_str(&format!(":{key}={}", STANDARD.encode(text)));

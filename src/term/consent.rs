@@ -176,6 +176,7 @@ mod tests {
             app: None,
             title: None,
             msg: None,
+            pgrp: None,
         }
     }
 

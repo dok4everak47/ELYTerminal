@@ -345,6 +345,7 @@ mod tests {
             app: None,
             title: None,
             msg: Some(msg.into()),
+            pgrp: None,
         }
     }
 
@@ -398,6 +399,15 @@ mod tests {
         assert_eq!(of("yb_query_group_members: x"), Mood::Reading);
         assert_eq!(of("yb_send_dm: x"), Mood::Running);
         assert_eq!(of("clarify: x"), Mood::Thinking);
+        assert_eq!(of("a2a_discover: x"), Mood::Reading);
+        assert_eq!(of("a2a_history: x"), Mood::Reading);
+        assert_eq!(of("a2a_list: x"), Mood::Reading);
+        assert_eq!(of("a2a_call: x"), Mood::Running);
+        assert_eq!(of("a2a_orchestrate: x"), Mood::Running);
+        assert_eq!(of("discord: x"), Mood::Running);
+        assert_eq!(of("discord_admin: x"), Mood::Running);
+        assert_eq!(of("xai_video_edit: x"), Mood::Running);
+        assert_eq!(of("xai_video_extend: x"), Mood::Running);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
         assert_eq!(of("Read failed"), Mood::Reading);
         assert_eq!(of("Bash failed"), Mood::Running);

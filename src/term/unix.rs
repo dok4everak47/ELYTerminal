@@ -51,16 +51,6 @@ impl Pty {
     }
 }
 
-impl super::tap::Foreground for Pty {
-    fn foreground(&self) -> Option<i32> {
-        // Zero names no foreground group, as after the program ends.
-        match unsafe { libc::tcgetpgrp(self.file.as_raw_fd()) } {
-            group if group > 0 => Some(group),
-            _ => None,
-        }
-    }
-}
-
 /// Starts `program`, or the login shell, in `cwd` on a new pty of `size`.
 pub(crate) fn spawn(
     program: Option<&(String, Vec<String>)>,

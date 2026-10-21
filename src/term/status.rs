@@ -33,6 +33,8 @@ pub struct Record {
     pub app: Option<String>,
     pub title: Option<String>,
     pub msg: Option<String>,
+    /// The process group that wrote the report, when it names its own.
+    pub pgrp: Option<i32>,
 }
 
 /// An OSC 7501 sequence, checked whole; an id is empty for the root record.
@@ -58,7 +60,7 @@ const SEGMENT: usize = 32;
 const LEVELS: usize = 8;
 
 /// The ids herdr's agents take, one by pane: no OSC 7501 id holds a colon, so none is taken for theirs.
-pub(super) const HERDR: &str = "herdr:";
+pub(crate) const HERDR: &str = "herdr:";
 
 /// Records a terminal keeps; past them, the one updated longest ago goes.
 pub const RECORDS: usize = 256;
@@ -94,8 +96,8 @@ fn parse(body: &[u8], length: usize) -> Result<Status, String> {
         return Ok(Status::Query);
     }
     // Every pair is checked before the last of each key wins.
-    let (mut state, mut id, mut kind, mut progress, mut app, mut title, mut msg) =
-        (None, None, None, None, None, None, None);
+    let (mut state, mut id, mut kind, mut progress, mut app, mut title, mut msg, mut pgrp) =
+        (None, None, None, None, None, None, None, None);
     for pair in body.split(|&byte| byte == b':') {
         // A malformed pair is skipped: no `=`, no key, or a byte outside the set.
         let Some(at) = pair.iter().position(|&byte| byte == b'=') else {
@@ -121,6 +123,14 @@ fn parse(body: &[u8], length: usize) -> Result<Status, String> {
             b"app" => app = Some(value),
             b"title" => title = Some(text(&value, "title", 256, 192)?),
             b"msg" => msg = Some(text(&value, "msg", 2732, 2048)?),
+            b"pgrp" => {
+                pgrp = value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit())
+                    .then(|| value.parse::<i32>().ok())
+                    .flatten()
+                    .filter(|&group| group > 0);
+            }
             _ => {}
         }
     }
@@ -154,6 +164,7 @@ fn parse(body: &[u8], length: usize) -> Result<Status, String> {
         app,
         title,
         msg,
+        pgrp,
     };
     Ok(Status::Report(id.unwrap_or_default(), record))
 }
@@ -224,6 +235,7 @@ impl Records {
             app: None,
             title: None,
             msg: None,
+            pgrp: None,
         };
         match progress {
             Progress::Remove => self.list.retain(|(id, ..)| !id.is_empty()),

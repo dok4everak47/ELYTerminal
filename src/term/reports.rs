@@ -122,24 +122,16 @@ impl TerminalView {
         }
     }
 
-    /// An OSC 7501 status with the group that led as it landed, which bounds an agent's report's app.
-    pub(super) fn heard(
-        &mut self,
-        status: crate::term::status::Status,
-        group: Option<i32>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(group) = group {
-            self.foreground_group = Some(group);
-            if let crate::term::status::Status::Report(_, record) = &status
-                && let Some(app) = record.app.clone()
-            {
-                if self.report_app.as_deref() != Some(app.as_str()) {
-                    log::info!("pty {}: {app} reports here", self.pty.pid);
-                }
-                self.report_group = Some(group);
-                self.report_app = Some(app);
+    /// An OSC 7501 status: a report that names its own group and an app bounds that app's agent.
+    pub(super) fn heard(&mut self, status: crate::term::status::Status, cx: &mut Context<Self>) {
+        if let crate::term::status::Status::Report(_, record) = &status
+            && let (Some(group), Some(app)) = (record.pgrp, record.app.as_deref())
+        {
+            if self.report_app.as_deref() != Some(app) {
+                log::info!("pty {}: {app} reports here", self.pty.pid);
             }
+            self.report_group = Some(group);
+            self.report_app = Some(app.to_owned());
         }
         self.status(status);
         self.restate(cx);

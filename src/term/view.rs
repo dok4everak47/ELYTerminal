@@ -73,7 +73,7 @@ pub struct TerminalView {
     /// The mouse mode, as the tap follows it.
     pub(super) mouse: MouseMode,
     /// herdr's client leads the session, so herdr opens its panes' links.
-    pub(super) herdr: bool,
+    pub(crate) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
     pub(crate) agent: Option<Agent>,
     /// The process group leading the foreground, as the follower last read it.
@@ -290,7 +290,7 @@ impl TerminalView {
                 }
                 PtyEvent::Mark(Mark::Output) => self.ran = true,
                 PtyEvent::Mark(_) => {}
-                PtyEvent::Status(status, group) => self.heard(status, group, cx),
+                PtyEvent::Status(status) => self.heard(status, cx),
                 PtyEvent::Ask(ask) => {
                     self.ask(ask, cx);
                     self.restate(cx);

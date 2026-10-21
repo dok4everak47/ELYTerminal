@@ -81,11 +81,17 @@ fn a_record_is_one_osc_7501_body() {
     );
     assert_eq!(
         blocked,
-        "\x1b]7501;state=blocked:kind=permission:id=claude:app=claude:title=Rml4IGF1dGg=:msg=QmFzaDogbHM=\x1b\\"
+        format!(
+            "\x1b]7501;state=blocked:kind=permission:id=claude:app=claude:pgrp={}:title=Rml4IGF1dGg=:msg=QmFzaDogbHM=\x1b\\",
+            unsafe { libc::getpgrp() }
+        )
     );
     assert_eq!(
         sequence("codex", &Record::state("clear")),
-        "\x1b]7501;state=clear:id=codex:app=codex\x1b\\"
+        format!(
+            "\x1b]7501;state=clear:id=codex:app=codex:pgrp={}\x1b\\",
+            unsafe { libc::getpgrp() }
+        )
     );
 }
 
@@ -335,4 +341,20 @@ fn a_fifo_with_no_reader_never_holds_the_report() {
         Err(_) => panic!("the open waited for a writer"),
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_report_names_the_group_that_wrote_it() {
+    use crate::term::status::Status;
+    let Status::Report(_, read) = through(&Record::state("working").msg(Some("Bash: ls".into())))
+    else {
+        panic!("a report");
+    };
+    // SAFETY: getpgrp reads the caller's own process group.
+    let group = unsafe { libc::getpgrp() };
+    assert_eq!(
+        read.pgrp,
+        Some(group),
+        "the hook's own group, not the pty's"
+    );
 }

@@ -19,8 +19,8 @@ pub enum PtyEvent {
     Folder(PathBuf),
     Mouse(MouseMode),
     Mark(Mark),
-    /// A program's status, OSC 7501, and the group leading as it landed.
-    Status(Status, Option<i32>),
+    /// A program's status, OSC 7501.
+    Status(Status),
     /// A notification or progress, OSC 9, 777 or 99.
     Ask(Ask),
     /// A title a program set, in the output's order: OSC 0 or 2, or the title stack's pop.
