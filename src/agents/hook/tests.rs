@@ -314,3 +314,25 @@ fn ps_names_a_parent_and_its_terminal() {
     assert_eq!(shown(b"garbage"), None);
     assert_eq!(shown(b""), None);
 }
+
+#[test]
+fn a_fifo_with_no_reader_never_holds_the_report() {
+    let dir = std::env::temp_dir().join(format!("elyterminal-tty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    let fifo = dir.join("tty");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo makes the fifo");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(terminal(&fifo).is_ok());
+    });
+    match receiver.recv_timeout(std::time::Duration::from_secs(2)) {
+        Ok(opened) => assert!(!opened, "a fifo with no reader opened"),
+        Err(_) => panic!("the open waited for a writer"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

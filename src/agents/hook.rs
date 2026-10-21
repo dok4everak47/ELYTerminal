@@ -436,12 +436,12 @@ fn sequence(agent: &str, record: &Record) -> String {
 /// A writable terminal: this process's, the session's, or that of the process that started it.
 fn tty() -> Option<File> {
     // The agent's own: inside tmux that is tmux's, which passes the report on.
-    if let Ok(file) = OpenOptions::new().write(true).open("/dev/tty") {
+    if let Ok(file) = terminal(Path::new("/dev/tty")) {
         return Some(file);
     }
     if let Some(bound) = env::var_os("ELYT_TTY") {
         let path = PathBuf::from(&bound);
-        match OpenOptions::new().write(true).open(&path) {
+        match terminal(&path) {
             Ok(file) => return Some(file),
             Err(error) => eprintln!("elyterminal hook: no {}: {error}", path.display()),
         }
@@ -468,13 +468,19 @@ fn tty() -> Option<File> {
         };
         if let Some(name) = name {
             let path = PathBuf::from("/dev").join(name);
-            if let Ok(file) = OpenOptions::new().write(true).open(path) {
+            if let Ok(file) = terminal(&path) {
                 return Some(file);
             }
         }
         pid = parent;
     }
     None
+}
+
+/// Opens a terminal without waiting: a tty whose window has gone, or a fifo, would hold the agent.
+fn terminal(path: &Path) -> io::Result<File> {
+    const OPEN: i32 = libc::O_NONBLOCK | libc::O_NOCTTY;
+    OpenOptions::new().write(true).custom_flags(OPEN).open(path)
 }
 
 /// The parent and terminal `ps` shows for one process, `??` naming no terminal.
