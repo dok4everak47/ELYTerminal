@@ -1,4 +1,4 @@
-//! The box's continuous rounded corners, as GhosttyEXTREME rounds its avatar, and clipping to them.
+//! The box's continuous rounded corners, as SwiftUI draws GhosttyEXTREME's avatar, and clipping to them.
 
 use std::sync::OnceLock;
 
@@ -10,12 +10,18 @@ use super::art;
 /// The box's corner radius, as the source rounds its avatar.
 const RADIUS: f32 = 6.;
 
-/// The smoothing of the source's continuous corner: Figma's value that nails Apple's shape.
-const SMOOTHING: f32 = 0.6;
+/// SwiftUI's continuous corner per radius: its curve starts this far in from each corner.
+const REACH: f32 = 1.528665;
 
-/// The points each of a corner's cubics is sampled at, and its arc.
+/// The corner's three cubics in radii, each the two controls and end from the one before, inward then down.
+const CURVE: [[f32; 6]; 3] = [
+    [1.08849, 0., 0.868407, 0., 0.631494, 0.0749114],
+    [0.372824, 0.16906, 0.16906, 0.372824, 0.0749114, 0.631494],
+    [0., 0.868407, 0., 1.08849, 0., 1.528665],
+];
+
+/// The points each cubic is sampled at for the clip polygon.
 const CUBIC_STEPS: usize = 24;
-const ARC_STEPS: usize = 16;
 
 /// One cubic of a corner's curve: its end and two controls, from the corner's start.
 struct Seg {
@@ -24,77 +30,14 @@ struct Seg {
     c2: (f32, f32),
 }
 
-/// A continuous corner's curve, as Figma derives it from Apple's shape.
-struct Corner {
-    radius: f32,
-    p: f32,
-    a: f32,
-    b: f32,
-    c: f32,
-    d: f32,
-    arc: f32,
-    first: f32,
-    last: f32,
-    k: f32,
-}
-
-impl Corner {
-    fn new(radius: f32) -> Self {
-        let p = (1. + SMOOTHING) * radius;
-        let measure = 90. * (1. - SMOOTHING);
-        let arc = (measure / 2.).to_radians().sin() * radius * std::f32::consts::SQRT_2;
-        let p3 = radius * (((90. - measure) / 2.) / 2.).to_radians().tan();
-        let beta = (45. * SMOOTHING).to_radians();
-        let c = p3 * beta.cos();
-        let d = c * beta.tan();
-        let b = (p - arc - c - d) / 3.;
-        let first = ((90. - measure) / 2.).to_radians();
-        Self {
-            radius,
-            p,
-            a: 2. * b,
-            b,
-            c,
-            d,
-            arc,
-            first,
-            last: first + measure.to_radians(),
-            k: 4. / 3. * (measure.to_radians() / 4.).tan(),
-        }
-    }
-
-    /// The corner's three cubics from its start on the top edge to its end on the right edge, from that start.
-    fn segments(&self) -> [Seg; 3] {
-        let one = self.a + self.b + self.c;
-        let start = (one, self.d);
-        let end = (one + self.arc, self.d + self.arc);
-        let (sin, cos) = self.first.sin_cos();
-        let (sin2, cos2) = self.last.sin_cos();
-        let k = self.radius * self.k;
-        [
-            Seg {
-                to: start,
-                c1: (self.a, 0.),
-                c2: (self.a + self.b, 0.),
-            },
-            Seg {
-                to: end,
-                c1: (start.0 + k * cos, start.1 + k * sin),
-                c2: (end.0 - k * cos2, end.1 - k * sin2),
-            },
-            Seg {
-                to: (self.p, self.p),
-                c1: (end.0 + self.d, end.1 + self.c),
-                c2: (end.0 + self.d, end.1 + self.b + self.c),
-            },
-        ]
-    }
-}
-
-/// The box's outline the geometry above builds, once.
-fn corner() -> &'static Corner {
-    static CORNER: OnceLock<Corner> = OnceLock::new();
-    CORNER.get_or_init(|| Corner::new(RADIUS))
+/// The corner's three cubics from its start on the top edge to its end on the right edge, from that start.
+fn segments(radius: f32) -> [Seg; 3] {
+    let p = REACH * radius;
+    CURVE.map(|[a, b, c, d, e, f]| Seg {
+        to: (p - e * radius, f * radius),
+        c1: (p - a * radius, b * radius),
+        c2: (p - c * radius, d * radius),
+    })
 }
 
 /// The box's outline about its middle, sampled into a convex polygon, once.
@@ -111,24 +54,22 @@ fn hairline_outline() -> &'static [(f32, f32)] {
 
 /// `half`'s square with `radius`'s continuous corners, sampled into a convex polygon.
 fn sampled(half: f32, radius: f32) -> Vec<(f32, f32)> {
-    let corner = Corner::new(radius);
-    let start = (half - corner.p, -half);
+    let start = (half - REACH * radius, -half);
     let turn = |turns: usize, (x, y): (f32, f32)| match turns {
         0 => (x, y),
         1 => (-y, x),
         2 => (-x, -y),
         _ => (y, -x),
     };
-    let mut points = Vec::with_capacity(4 * (2 * CUBIC_STEPS + ARC_STEPS) + 1);
+    let mut points = Vec::with_capacity(4 * 3 * CUBIC_STEPS + 1);
     points.push(start);
     for turns in 0..4 {
         let mut from = (0., 0.);
-        for (i, seg) in corner.segments().into_iter().enumerate() {
-            let steps = if i == 1 { ARC_STEPS } else { CUBIC_STEPS };
+        for seg in segments(radius) {
             let at = |(x, y): (f32, f32)| turn(turns, (start.0 + x, start.1 + y));
             let (a, b, c, d) = (at(from), at(seg.c1), at(seg.c2), at(seg.to));
-            for step in 1..=steps {
-                points.push(cubic(a, b, c, d, step as f32 / steps as f32));
+            for step in 1..=CUBIC_STEPS {
+                points.push(cubic(a, b, c, d, step as f32 / CUBIC_STEPS as f32));
             }
             from = seg.to;
         }
@@ -150,37 +91,33 @@ fn mix(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
 /// How far from the middle the box reaches at `x`.
 fn drop(x: f32) -> f32 {
     let half = BOX / 2.;
-    let corner = corner();
-    let start = half - corner.p;
+    let start = half - REACH * RADIUS;
     if x.abs() <= start {
         half
     } else {
-        half - profile(corner, (x.abs() - start).min(corner.p))
+        half - profile((x.abs() - start).min(REACH * RADIUS))
     }
 }
 
-/// How far from the top edge the corner's curve has come `u` past its start.
-fn profile(corner: &Corner, u: f32) -> f32 {
+/// How far down the corner's curve has come `u` in from its start.
+fn profile(u: f32) -> f32 {
+    let p = REACH * RADIUS;
     if u <= 0. {
         return 0.;
     }
-    let one = corner.a + corner.b + corner.c;
-    if u >= corner.p {
-        return corner.p;
+    if u >= p {
+        return p;
     }
-    if u <= one {
-        let t = solve(u, 0., corner.a, corner.a + corner.b, one);
-        mix(0., 0., 0., corner.d, t)
-    } else if u <= one + corner.arc {
-        let ox = one - corner.radius * corner.first.sin();
-        let oy = corner.d + corner.radius * corner.first.cos();
-        let phi = ((u - ox) / corner.radius).clamp(-1., 1.).asin();
-        oy - corner.radius * phi.cos()
-    } else {
-        let (x0, y0) = (one + corner.arc, corner.d + corner.arc);
-        let t = solve(u, x0, x0 + corner.d, x0 + corner.d, corner.p);
-        mix(y0, y0 + corner.c, y0 + corner.b + corner.c, corner.p, t)
+    let (mut x0, mut y0) = (0., 0.);
+    for seg in segments(RADIUS) {
+        let (x1, y1) = seg.to;
+        if u <= x1 {
+            let t = solve(u, x0, seg.c1.0, seg.c2.0, x1);
+            return mix(y0, seg.c1.1, seg.c2.1, y1, t);
+        }
+        (x0, y0) = (x1, y1);
     }
+    p
 }
 
 /// The `t` where one dimension's cubic reaches `target`.
@@ -297,12 +234,34 @@ pub(super) fn paint(
 ) {
     match piece(at, (w, h)) {
         Piece::None => {}
-        Piece::Whole((x0, y0, x1, y1)) => {
-            let corner = point(px(center.0 + x0), px(center.1 + y0));
-            let bounds = Bounds::new(corner, size(px(x1 - x0), px(y1 - y0)));
-            window.paint_quad(gpui::fill(bounds, color));
-        }
+        Piece::Whole(rect) => paint_rect(rect, color, center, window),
         Piece::Cut(points) => fill(&points, color, center, window),
+    }
+}
+
+/// Whether a rect's edges land on whole device pixels, where a quad and a path paint alike.
+fn on_device((x0, y0, x1, y1): (f32, f32, f32, f32), center: (f32, f32), scale: f32) -> bool {
+    let lands = |v: f32| {
+        let device = v * scale;
+        (device - device.round()).abs() < 1e-3
+    };
+    lands(center.0 + x0) && lands(center.0 + x1) && lands(center.1 + y0) && lands(center.1 + y1)
+}
+
+/// Paints a rect: a quad on whole device pixels, as gpui snaps one, else a path, which antialiases it.
+fn paint_rect(
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
+    color: Hsla,
+    center: (f32, f32),
+    window: &mut Window,
+) {
+    if on_device((x0, y0, x1, y1), center, window.scale_factor()) {
+        let corner = point(px(center.0 + x0), px(center.1 + y0));
+        let bounds = Bounds::new(corner, size(px(x1 - x0), px(y1 - y0)));
+        window.paint_quad(gpui::fill(bounds, color));
+    } else {
+        let rect = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        fill(&rect, color, center, window);
     }
 }
 
@@ -349,19 +308,43 @@ mod tests {
     }
 
     #[test]
-    fn the_corner_is_the_source_s_continuous_one() {
+    fn the_corner_is_swiftui_s_continuous_one() {
         let half = BOX / 2.;
-        let reach = (1. + SMOOTHING) * RADIUS;
+        // SwiftUI's RoundedRectangle(cornerRadius: 6, style: .continuous) on this 24-point box.
         assert!(
-            (drop(half) - (half - reach)).abs() < 1e-3,
-            "the side closes"
+            (drop(half) - 2.8280103).abs() < 1e-4,
+            "the curve ends on the side"
         );
         assert!(
-            (drop(half - reach) - half).abs() < 1e-3,
-            "the curve starts there"
+            (drop(2.8280103) - half).abs() < 1e-4,
+            "the curve starts on the top"
         );
-        assert!(drop(half - reach + 0.5) < half, "the curve has begun");
-        assert!(drop(half) < half - RADIUS, "a circle would keep the side");
+        assert!(drop(3.3280103) < half, "the curve has begun");
+        assert!(
+            drop(half - RADIUS) < half,
+            "a circle would keep the top there"
+        );
+    }
+
+    #[test]
+    fn the_outline_follows_swiftui_s_cubics() {
+        let has = |(x, y): (f32, f32)| {
+            outline()
+                .iter()
+                .any(|&p| (p.0 - x).abs() < 1e-4 && (p.1 - y).abs() < 1e-4)
+        };
+        assert!(has((8.211036, -11.550532)), "the first cubic ends here");
+        assert!(has((11.550532, -8.211036)), "the second cubic ends here");
+        assert!(has((12., -2.8280103)), "the third cubic ends here");
+        assert!(has((5.976863, -11.943817)), "the first cubic's middle");
+        assert!(has((10.250957, -10.250957)), "the second cubic's middle");
+        assert!(has((11.943817, -5.976863)), "the third cubic's middle");
+        assert!(
+            hairline_outline()
+                .iter()
+                .any(|&p| (p.0 - 3.092343).abs() < 1e-4 && (p.1 + 11.5).abs() < 1e-4),
+            "the border starts where SwiftUI's inset shape does"
+        );
     }
 
     #[test]
@@ -389,5 +372,22 @@ mod tests {
         assert!(matches!(piece((-2., 1.), (2.5, 2.5)), Piece::Whole(_)));
         assert!(matches!(piece((13., -2.), (2.5, 2.5)), Piece::None));
         assert!(matches!(piece((11., -10.), (2., 2.)), Piece::Cut(_)));
+    }
+
+    #[test]
+    fn a_cell_between_device_pixels_is_a_path_and_one_on_them_a_quad() {
+        let center = (100., 100.);
+        assert!(
+            on_device((0., 0., 2., 2.), center, 2.),
+            "Claude's 2 points at 2x"
+        );
+        assert!(
+            !on_device((0., 0., 1.6, 1.6), center, 2.),
+            "Hermes' 1.6 points at 2x land between"
+        );
+        assert!(
+            !on_device((0.5, 0., 2.5, 2.), center, 1.),
+            "a 2.5-point dot at 1x lands between"
+        );
     }
 }
