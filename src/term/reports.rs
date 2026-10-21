@@ -122,6 +122,16 @@ impl TerminalView {
         }
     }
 
+    /// Stamps the group leading as an agent's report with an app lands, which bounds its fallback.
+    pub(super) fn stamp(&mut self, status: &crate::term::status::Status) {
+        if let crate::term::status::Status::Report(_, record) = status
+            && record.app.is_some()
+            && let Ok(group) = self.pty.foreground()
+        {
+            self.report_group = Some(group);
+        }
+    }
+
     /// Notes the state its row shows; a change goes to the owner, and one to waiting, done or error posts.
     pub(super) fn restate(&mut self, cx: &mut Context<Self>) {
         let before = self.records.shows();

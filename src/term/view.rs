@@ -288,8 +288,7 @@ impl TerminalView {
                 PtyEvent::Mark(Mark::Output) => self.ran = true,
                 PtyEvent::Mark(_) => {}
                 PtyEvent::Status(status) => {
-                    // A report is the foreground program's; its group bounds the fallback that names it.
-                    self.report_group = self.foreground_group;
+                    self.stamp(&status);
                     self.status(status);
                     self.restate(cx);
                 }

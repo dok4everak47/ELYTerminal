@@ -148,7 +148,7 @@ fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
         if let Some(at) = at {
             counts[at] += 1;
         }
-        agents += usize::from(session.terminal.read(cx).agent.is_some());
+        agents += usize::from(crate::sessions::status::agent(session, cx).is_some());
     }
     said(counts, agents)
 }

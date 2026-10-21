@@ -8,6 +8,8 @@ use gpui::{
     px, size,
 };
 
+mod tools;
+
 use super::orb::Look;
 use crate::term::{Agent, Record};
 
@@ -36,18 +38,7 @@ impl Mood {
             Look::Error => Mood::Failed,
             Look::Done if elapsed < CELEBRATE => Mood::Celebrating,
             Look::Done | Look::Idle => Mood::Idle,
-            Look::Working(_) => {
-                let name = tool(record);
-                if READS.contains(&name) {
-                    Mood::Reading
-                } else if WRITES.contains(&name) {
-                    Mood::Editing
-                } else if SHELLS.contains(&name) {
-                    Mood::Running
-                } else {
-                    Mood::Thinking
-                }
-            }
+            Look::Working(_) => tools::mood(tools::tool(record)),
         }
     }
 
@@ -74,50 +65,6 @@ impl Mood {
     }
 }
 
-/// The tools that read, write and run, as Claude Code, Codex and Hermes name them.
-const READS: &[&str] = &[
-    "Glob",
-    "Grep",
-    "LS",
-    "NotebookRead",
-    "Read",
-    "ToolSearch",
-    "WebFetch",
-    "WebSearch",
-    "list_directory",
-    "read_file",
-    "read_terminal",
-    "read_window_below",
-    "search_files",
-    "session_search",
-    "skill_view",
-    "skills_list",
-    "vision_analyze",
-    "web_extract",
-    "web_search",
-];
-const WRITES: &[&str] = &[
-    "Edit",
-    "MultiEdit",
-    "NotebookEdit",
-    "Write",
-    "apply_patch",
-    "patch",
-    "skill_manage",
-    "write_file",
-];
-const SHELLS: &[&str] = &[
-    "Bash",
-    "BashOutput",
-    "browser_exec",
-    "computer_use",
-    "exec_command",
-    "execute_code",
-    "local_shell",
-    "shell",
-    "terminal",
-];
-
 /// Under reduced motion, when a still frame would change, so the window wakes once then.
 pub fn wake(look: Look, elapsed: Duration, sigil: bool) -> Option<Duration> {
     if !matches!(look, Look::Done) {
@@ -130,15 +77,6 @@ pub fn wake(look: Look, elapsed: Duration, sigil: bool) -> Option<Duration> {
         wait = Some(wait.map_or(flare, |wait| wait.min(flare)));
     }
     wait
-}
-
-/// The first word of the shown record's message: the tool a hook named.
-fn tool(record: Option<&Record>) -> &str {
-    let msg = record
-        .and_then(|record| record.msg.as_deref())
-        .unwrap_or_default();
-    let head = msg.split(':').next().unwrap_or_default().trim();
-    head.strip_suffix(" failed").unwrap_or(head)
 }
 
 /// Where the critter's eyes look.
@@ -427,7 +365,14 @@ mod tests {
         assert_eq!(of("session_search: x"), Mood::Reading);
         assert_eq!(of("skill_manage: x"), Mood::Editing);
         assert_eq!(of("browser_exec: x"), Mood::Running);
+        assert_eq!(of("browser_click: x"), Mood::Running);
+        assert_eq!(of("browser_snapshot: x"), Mood::Reading);
         assert_eq!(of("computer_use: x"), Mood::Running);
+        assert_eq!(of("process_manage: x"), Mood::Running);
+        assert_eq!(of("text_to_speech: x"), Mood::Running);
+        assert_eq!(of("close_terminal: x"), Mood::Running);
+        assert_eq!(of("kanban_list: x"), Mood::Reading);
+        assert_eq!(of("kanban_create: x"), Mood::Editing);
         assert_eq!(Mood::of(Look::Working(None), now, None), Mood::Thinking);
         assert_eq!(of("Read failed"), Mood::Reading);
         assert_eq!(of("Bash failed"), Mood::Running);

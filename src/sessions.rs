@@ -187,7 +187,7 @@ pub fn row(
                     close.update(cx, |this, cx| this.close(index, window, cx))
                 }),
         );
-    if let Some(facts) = facts(terminal.agent, session.summary.as_ref()) {
+    if let Some(facts) = facts(status::agent(session, cx), session.summary.as_ref()) {
         item = item.detail(facts);
     }
     let lead = match session.critter(now, cx) {
