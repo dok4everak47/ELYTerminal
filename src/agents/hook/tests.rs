@@ -179,7 +179,11 @@ fn every_record_the_hook_writes_is_one_the_terminal_reads() {
         assert_eq!(read.app.as_deref(), Some("claude"), "{event}");
     }
     let clear = reading("SessionEnd", &json!({})).expect("a record");
-    assert_eq!(through(&clear), Status::Clear(Some("claude".into())));
+    // A clear carries the writer's group, so the terminal can refuse one that names its session's own.
+    assert_eq!(
+        through(&clear),
+        Status::Clear(Some("claude".into()), Some(unsafe { libc::getpgrp() }))
+    );
 }
 
 #[test]

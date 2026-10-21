@@ -41,8 +41,8 @@ pub struct Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Report(String, Record),
-    /// Drops the record at the id and those under it; with no id, all.
-    Clear(Option<String>),
+    /// Drops the record at the id and those under it; with no id, all. The group says who asked.
+    Clear(Option<String>, Option<i32>),
     /// Asks which states and kinds the terminal takes.
     Query,
 }
@@ -140,7 +140,7 @@ fn parse(body: &[u8], length: usize) -> Result<Status, String> {
         "done" => State::Done,
         "blocked" => State::Blocked,
         "error" => State::Error,
-        "clear" => return Ok(Status::Clear(id)),
+        "clear" => return Ok(Status::Clear(id, pgrp)),
         other => return Err(format!("state {other} is not the spec's")),
     };
     let kind = match (state, kind.as_deref()) {

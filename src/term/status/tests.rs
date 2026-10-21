@@ -64,9 +64,9 @@ fn the_spec_s_examples_read_as_it_means_them() {
     assert_eq!(said(body), Some(Status::Report("us-east".into(), working)));
     assert_eq!(
         said(b"state=clear:id=us-east"),
-        Some(Status::Clear(Some("us-east".into())))
+        Some(Status::Clear(Some("us-east".into()), None))
     );
-    assert_eq!(said(b"state=clear"), Some(Status::Clear(None)));
+    assert_eq!(said(b"state=clear"), Some(Status::Clear(None, None)));
     assert_eq!(said(b"?"), Some(Status::Query));
     assert_eq!(
         reported("state=done:msg=VXBncmFkZWQgMTIgcGFja2FnZXM")

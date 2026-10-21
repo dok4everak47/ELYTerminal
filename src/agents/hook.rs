@@ -103,23 +103,30 @@ pub fn run() -> Option<i32> {
         eprintln!("elyterminal hook: no terminal to report to");
         return Some(0);
     };
-    // A record replaces the last whole, so the prompt waits here for the events that follow it.
-    keep(&agent, &event, &payload, &mut reading);
     // Only a job of its own, holding the terminal, speaks for its app; a daemon's report still lands.
-    let group = leads(&tty).then(|| unsafe { libc::getpgrp() });
-    tell(&mut tty, &agent, &reading, group);
+    let (foreground, leading) = standing(&tty);
+    let group = leading.then(|| unsafe { libc::getpgrp() });
+    // A background child shares the session's state file with the shell, so only a job of its own keeps it.
+    if leading || foreground <= 0 {
+        keep(&agent, &event, &payload, &mut reading);
+    }
+    // The report names the writer's own group only when it leads.
+    if let Err(error) = tty.write_all(sequence(&agent, &reading, group).as_bytes()) {
+        eprintln!("elyterminal hook: cannot write the report: {error}");
+    }
     Some(0)
 }
 
-/// Whether this process leads its own job on a terminal: a background child shares the session's group and leads nothing.
-fn leads(tty: &File) -> bool {
+/// The terminal's foreground group, and whether this process leads it: a background child shares the session's group.
+fn standing(tty: &File) -> (i32, bool) {
     let (group, session) = unsafe { (libc::getpgrp(), libc::getsid(0)) };
     let foreground = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
     if foreground < 0 {
         let error = io::Error::last_os_error();
         eprintln!("elyterminal hook: cannot read the terminal's foreground: {error}");
     }
-    group != session && foreground > 0 && foreground == group
+    let leads = group != session && foreground > 0 && foreground == group;
+    (foreground, leads)
 }
 
 /// The session's remembered fields, in a file named by its agent and id.
@@ -186,21 +193,28 @@ fn state_dir() -> Option<PathBuf> {
     for round in 0..2 {
         match fs::symlink_metadata(&dir) {
             Ok(meta) if meta.is_dir() => return private(dir),
-            Ok(_) => eprintln!("elyterminal hook: {} is no folder", dir.display()),
+            Ok(_) => {
+                eprintln!("elyterminal hook: {} is no folder", dir.display());
+                return None;
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 match DirBuilder::new().mode(0o700).create(&dir) {
                     Ok(()) => return private(dir),
                     // Another hook made it first: look at what it made.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
                     Err(error) => {
-                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display())
+                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display());
+                        return None;
                     }
                 }
             }
-            Err(error) => eprintln!(
-                "elyterminal hook: cannot look at {}: {error}",
-                dir.display()
-            ),
+            Err(error) => {
+                eprintln!(
+                    "elyterminal hook: cannot look at {}: {error}",
+                    dir.display()
+                );
+                return None;
+            }
         }
     }
     None
@@ -409,22 +423,10 @@ fn clip(text: &str, limit: usize) -> String {
     clipped
 }
 
-/// Writes a record for `agent` to its session's terminal, naming the writer's own group when it leads.
-fn tell(tty: &mut File, agent: &str, record: &Record, group: Option<i32>) {
-    if let Err(error) = tty.write_all(sequence(agent, record, group).as_bytes()) {
-        eprintln!("elyterminal hook: cannot write the report: {error}");
-    }
-}
-
 /// The OSC 7501 sequence for one record of `agent`, its texts base64, its writer's group when it leads.
 fn sequence(agent: &str, record: &Record, group: Option<i32>) -> String {
-    let kind = record
-        .kind
-        .map(|kind| format!(":kind={kind}"))
-        .unwrap_or_default();
-    let pgrp = group
-        .map(|group| format!(":pgrp={group}"))
-        .unwrap_or_default();
+    let kind = record.kind.map_or(String::new(), |k| format!(":kind={k}"));
+    let pgrp = group.map_or(String::new(), |g| format!(":pgrp={g}"));
     let mut body = format!("state={}{kind}:id={agent}:app={agent}{pgrp}", record.state);
     for (key, text) in [("title", &record.title), ("msg", &record.msg)] {
         if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
