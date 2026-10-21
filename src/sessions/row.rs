@@ -134,6 +134,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         cx,
     ));
     let this = workspace.clone();
+    let over = workspace.clone();
     let accent = session.accent.map(|accent| {
         div()
             .flex_none()
@@ -152,14 +153,17 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         .on_mouse_down(gpui::MouseButton::Right, move |event, _, cx| {
             this.update(cx, |this, cx| this.open_menu(pid, event.position, cx))
         })
+        .on_hover(move |hovered, _, cx| over.update(cx, |this, cx| this.pointed(pid, *hovered, cx)))
         .into_any_element()
 }
 
 /// The session's row while it is renamed: a field where its title stood.
 fn renaming_row(workspace: &Entity<Workspace>, renaming: &Renaming) -> AnyElement {
     let this = workspace.clone();
+    let press = workspace.clone();
+    let pid = renaming.pid;
     div()
-        .id(("session-rename", renaming.pid))
+        .id(("session-rename", pid))
         .px_3()
         .py_1p5()
         .on_key_down(move |event, window, cx| {
@@ -167,6 +171,9 @@ fn renaming_row(workspace: &Entity<Workspace>, renaming: &Renaming) -> AnyElemen
                 cx.stop_propagation();
                 this.update(cx, |this, cx| this.finish_rename(false, true, window, cx));
             }
+        })
+        .on_mouse_down(gpui::MouseButton::Right, move |event, _, cx| {
+            press.update(cx, |this, cx| this.open_menu(pid, event.position, cx))
         })
         .child(renaming.field.clone())
         .into_any_element()
@@ -246,48 +253,49 @@ fn trailing(
                 open_editor(&program, &folder);
             })
     });
-    let chip = div()
-        .absolute()
-        .top_0()
-        .right_0()
-        .opacity(0.)
-        .group_hover(group.clone(), |style| style.opacity(1.))
-        .flex()
-        .items_center()
-        .gap_1()
-        .p_0p5()
-        .rounded(theme.radius(Radius::Sm))
-        .bg(theme.colors.overlay)
-        .border_1()
-        .border_color(theme.colors.border_strong)
-        .children(editor)
-        .child(
-            IconButton::new(("more-session", pid), IconName::Ellipsis)
-                .variant(ButtonVariant::Ghost)
-                .size(ControlSize::Sm)
-                .tooltip("More")
-                .on_click(move |event, _, cx| {
-                    cx.stop_propagation();
-                    let at = event.position();
-                    more.update(cx, |this, cx| this.open_menu(pid, at, cx));
-                }),
-        )
-        .child(
-            IconButton::new(("close-session", pid), IconName::X)
-                .variant(ButtonVariant::Ghost)
-                .size(ControlSize::Sm)
-                .tooltip("Close session")
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    shut.update(cx, |this, cx| this.close(index, window, cx));
-                }),
-        );
+    // Drawn only under the pointer, so a hidden control never takes a Tab stop.
+    let chip = session.hovered.then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .flex()
+            .items_center()
+            .gap_1()
+            .p_0p5()
+            .rounded(theme.radius(Radius::Sm))
+            .bg(theme.colors.overlay)
+            .border_1()
+            .border_color(theme.colors.border_strong)
+            .children(editor)
+            .child(
+                IconButton::new(("more-session", pid), IconName::Ellipsis)
+                    .variant(ButtonVariant::Ghost)
+                    .size(ControlSize::Sm)
+                    .tooltip("More")
+                    .on_click(move |event, _, cx| {
+                        cx.stop_propagation();
+                        let at = event.position();
+                        more.update(cx, |this, cx| this.open_menu(pid, at, cx));
+                    }),
+            )
+            .child(
+                IconButton::new(("close-session", pid), IconName::X)
+                    .variant(ButtonVariant::Ghost)
+                    .size(ControlSize::Sm)
+                    .tooltip("Close session")
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        shut.update(cx, |this, cx| this.close_pid(pid, window, cx));
+                    }),
+            )
+    });
     div()
         .relative()
         .flex()
         .items_center()
         .children(badge)
-        .child(chip)
+        .children(chip)
         .into_any_element()
 }
 

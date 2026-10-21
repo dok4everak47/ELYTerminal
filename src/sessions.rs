@@ -48,6 +48,8 @@ pub struct Session {
     pub waiting: bool,
     /// The colour its row wears, if any.
     pub accent: Option<Accent>,
+    /// Whether the pointer is over its row, which shows the chip.
+    pub hovered: bool,
     /// The look its mark shows, and since when.
     pub look: Option<(Look, Instant)>,
     /// The agent and mood its critter shows, and since when.

@@ -170,6 +170,17 @@ impl Workspace {
         } else {
             "unfolded"
         };
+        if self.folded.has(root) {
+            for session in &mut self.sessions {
+                if session
+                    .summary
+                    .as_ref()
+                    .is_some_and(|summary| summary.root == root)
+                {
+                    session.hovered = false;
+                }
+            }
+        }
         log::info!("app: {}'s sessions {state}", root.display());
         cx.notify();
     }
@@ -194,6 +205,12 @@ impl Workspace {
         match SettingsStore::update(cx, flip) {
             Ok(()) => {
                 let settings = SettingsStore::get(cx);
+                if !settings.show_sessions {
+                    // A row leaves the tree under the pointer; its chip goes with it.
+                    for session in &mut self.sessions {
+                        session.hovered = false;
+                    }
+                }
                 let shown = |on: bool| if on { "shown" } else { "hidden" };
                 log::info!(
                     "app: sessions {}, right column {}",

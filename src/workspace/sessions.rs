@@ -44,6 +44,7 @@ impl Workspace {
             unseen_at: Instant::now(),
             waiting: false,
             accent: None,
+            hovered: false,
             look: None,
             mood: None,
             summary: None,
@@ -246,7 +247,8 @@ impl Workspace {
         if self.rename.is_some() {
             self.finish_rename(true, false, window, cx);
         }
-        let session = &self.sessions[index];
+        let session = &mut self.sessions[index];
+        session.hovered = false;
         // A program that names no title leaves the field empty rather than lending it the app's name.
         let title = session
             .custom
@@ -321,6 +323,18 @@ impl Workspace {
         if index.is_some_and(|index| index == self.active) {
             self.retitle(window);
         }
+        cx.notify();
+    }
+
+    /// Notes the pointer over session `pid`'s row, which shows its chip.
+    pub(crate) fn pointed(&mut self, pid: usize, over: bool, cx: &mut Context<Self>) {
+        let Some(index) = self.index_of(pid, cx) else {
+            return;
+        };
+        if self.sessions[index].hovered == over {
+            return;
+        }
+        self.sessions[index].hovered = over;
         cx.notify();
     }
 
