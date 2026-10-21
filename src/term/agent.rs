@@ -146,7 +146,9 @@ fn left(report: Option<i32>, group: Option<i32>) -> bool {
 pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let mut agent: Option<Agent> = None;
-        let mut unread = String::new();
+        let mut polled = false;
+        // Each read keeps its own mark, so one failing read does not silence the other's note.
+        let (mut unread, mut unread_args) = (String::new(), String::new());
         loop {
             cx.background_executor().timer(CHECK).await;
             let Ok((pid, lead)) = view.update(cx, |view, _| (view.pty.pid, leader(&view.pty)))
@@ -182,8 +184,8 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                 None => (None, None),
             };
             match unreadable {
-                Some(error) => note(&mut unread, pid, "its arguments do not read", &error),
-                None => unread.clear(),
+                Some(error) => note(&mut unread_args, pid, "its arguments do not read", &error),
+                None => unread_args.clear(),
             }
             let found_changed = found != agent;
             if found_changed {
@@ -195,9 +197,9 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
             }
             if view
                 .update(cx, |view, cx| {
-                    let before = view.foreground_group;
+                    let first = !polled;
+                    polled = true;
                     let left = left(view.report_group, group);
-                    view.foreground_group = group;
                     if left {
                         view.report_group = None;
                         view.report_app = None;
@@ -207,7 +209,7 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                         view.agent = found;
                     }
                     // A report before the first poll names an agent no event has drawn yet.
-                    let stamped = left || (before.is_none() && view.report_group.is_some());
+                    let stamped = left || (first && view.report_group.is_some());
                     if found_changed || stamped {
                         cx.emit(TerminalEvent::Agent(view.agent));
                     }

@@ -124,22 +124,17 @@ impl TerminalView {
 
     /// An OSC 7501 status: a report naming its own group and an app bounds that app's agent.
     pub(super) fn heard(&mut self, status: crate::term::status::Status, cx: &mut Context<Self>) {
-        if let crate::term::status::Status::Report(_, record) = &status
-            && let (Some(group), Some(app)) = (record.pgrp, record.app.as_deref())
-        {
-            // A report naming a group that is no job of its own speaks for no app here.
-            if !stamps(self.pty.pid as i32, group) {
-                log::debug!(
-                    "pty {}: {app}'s report names its session's own group, so it stamps nothing",
-                    self.pty.pid
-                );
+        if let crate::term::status::Status::Report(_, record) = &status {
+            if !taken(self.pty.pid as i32, record) {
                 return;
             }
-            if self.report_app.as_deref() != Some(app) {
-                log::info!("pty {}: {app} reports here", self.pty.pid);
+            if let (Some(group), Some(app)) = (record.pgrp, record.app.as_deref()) {
+                if self.report_app.as_deref() != Some(app) {
+                    log::info!("pty {}: {app} reports here", self.pty.pid);
+                }
+                self.report_group = Some(group);
+                self.report_app = Some(app.to_owned());
             }
-            self.report_group = Some(group);
-            self.report_app = Some(app.to_owned());
         }
         self.status(status);
         self.restate(cx);
@@ -300,6 +295,15 @@ impl TerminalView {
         }
         Some(posted.focus)
     }
+}
+
+/// Whether a report is taken: one naming the session's own group is the session's program speaking, not a job of its own.
+fn taken(session: i32, record: &Record) -> bool {
+    let ok = record.pgrp.is_none_or(|group| stamps(session, group));
+    if !ok {
+        log::debug!("pty {session}: a report names its session's own group, so it is dropped");
+    }
+    ok
 }
 
 /// Whether a report from `group` bounds its app: only a job holding its terminal writes one, and the session's own program is no agent.

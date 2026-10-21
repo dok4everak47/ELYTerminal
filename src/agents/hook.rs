@@ -113,8 +113,7 @@ pub fn run() -> Option<i32> {
 
 /// Whether this process leads its own job on a terminal: a background child shares the session's group and leads nothing.
 fn leads(tty: &File) -> bool {
-    let group = unsafe { libc::getpgrp() };
-    let session = unsafe { libc::getsid(0) };
+    let (group, session) = unsafe { (libc::getpgrp(), libc::getsid(0)) };
     let foreground = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
     if foreground < 0 {
         let error = io::Error::last_os_error();
@@ -187,28 +186,21 @@ fn state_dir() -> Option<PathBuf> {
     for round in 0..2 {
         match fs::symlink_metadata(&dir) {
             Ok(meta) if meta.is_dir() => return private(dir),
-            Ok(_) => {
-                eprintln!("elyterminal hook: {} is no folder", dir.display());
-                return None;
-            }
+            Ok(_) => eprintln!("elyterminal hook: {} is no folder", dir.display()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 match DirBuilder::new().mode(0o700).create(&dir) {
                     Ok(()) => return private(dir),
                     // Another hook made it first: look at what it made.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
                     Err(error) => {
-                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display());
-                        return None;
+                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display())
                     }
                 }
             }
-            Err(error) => {
-                eprintln!(
-                    "elyterminal hook: cannot look at {}: {error}",
-                    dir.display()
-                );
-                return None;
-            }
+            Err(error) => eprintln!(
+                "elyterminal hook: cannot look at {}: {error}",
+                dir.display()
+            ),
         }
     }
     None
@@ -467,6 +459,12 @@ fn tty() -> Option<File> {
             .output()
             .inspect_err(|error| eprintln!("elyterminal hook: cannot ask ps: {error}"))
             .ok()?;
+        // A ps that exits non-zero names no parent, and says so.
+        if !output.status.success() {
+            let code = output.status.code().unwrap_or(-1);
+            eprintln!("elyterminal hook: ps exits {code} for {pid}");
+            break;
+        }
         let Some((parent, name)) = shown(&output.stdout) else {
             break;
         };

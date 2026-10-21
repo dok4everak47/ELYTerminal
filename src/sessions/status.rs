@@ -61,16 +61,12 @@ pub(super) fn tipped(session: &Session, child: AnyElement, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// The agent a session's row names: the foreground's, herdr's, or the app its report named while that group leads.
+/// The agent a session's row names: the foreground's, herdr's, or the app its report named.
 pub fn agent(session: &Session, cx: &App) -> Option<Agent> {
     let view = session.terminal.read(cx);
-    view.agent.or_else(|| herdr(view)).or_else(|| {
-        resolve(
-            view.report_group,
-            view.foreground_group,
-            view.report_app.as_deref(),
-        )
-    })
+    view.agent
+        .or_else(|| herdr(view))
+        .or_else(|| resolve(view.report_group, view.report_app.as_deref()))
 }
 
 /// herdr's agent in the record its row shows.
@@ -79,10 +75,10 @@ fn herdr(view: &crate::term::TerminalView) -> Option<Agent> {
     herdr_record(id, record.app.as_deref(), view.herdr)
 }
 
-/// The agent a report's app names, kept apart from its record, which typing consumes, and only while its group leads.
-fn resolve(report: Option<i32>, foreground: Option<i32>, app: Option<&str>) -> Option<Agent> {
-    let same = report.is_some() && report == foreground;
-    same.then(|| app.and_then(Agent::named)).flatten()
+/// The agent a report's app names, kept apart from its record, which typing consumes; the hook names a group only while it leads.
+fn resolve(report: Option<i32>, app: Option<&str>) -> Option<Agent> {
+    report?;
+    app.and_then(Agent::named)
 }
 
 /// The agent the record a row shows names, when herdr put it there: herdr passes no OSC 7501 on.
@@ -93,23 +89,18 @@ fn herdr_record(id: &str, app: Option<&str>, herdr: bool) -> Option<Agent> {
 }
 
 #[test]
-fn a_reports_app_lasts_until_its_group_leaves() {
+fn a_reports_app_names_its_agent() {
     assert_eq!(
-        resolve(Some(7), Some(7), Some("hermes")),
+        resolve(Some(7), Some("hermes")),
         Some(Agent::Hermes),
         "its record gone, as typing leaves it"
     );
     assert_eq!(
-        resolve(Some(7), Some(8), Some("hermes")),
+        resolve(None, Some("hermes")),
         None,
-        "the shell leads after exit"
+        "no group names nothing"
     );
-    assert_eq!(resolve(None, None, Some("hermes")), None);
-    assert_eq!(
-        resolve(Some(7), None, Some("hermes")),
-        None,
-        "no foreground read yet"
-    );
+    assert_eq!(resolve(Some(7), Some("no-such-app")), None);
 }
 
 #[test]

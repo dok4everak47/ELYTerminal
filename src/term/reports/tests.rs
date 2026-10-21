@@ -105,8 +105,23 @@ fn waiting_done_and_error_post_and_work_and_rest_do_not() {
 
 #[test]
 fn a_job_of_its_own_stamps_its_app_and_the_session_s_own_program_does_not() {
+    let record = |pgrp| Record {
+        state: State::Working,
+        kind: None,
+        progress: None,
+        app: Some("claude".into()),
+        title: None,
+        msg: None,
+        pgrp,
+    };
     assert!(stamps(900, 901), "a job holding the terminal");
     assert!(!stamps(900, 900), "the session's own program");
+    assert!(taken(900, &record(None)), "a report with no group is taken");
+    assert!(
+        !taken(900, &record(Some(900))),
+        "one naming the session's own group is dropped, app or none"
+    );
+    assert!(taken(900, &record(Some(901))), "a job's report is taken");
 }
 
 #[test]

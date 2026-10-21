@@ -76,8 +76,6 @@ pub struct TerminalView {
     pub(crate) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
     pub(crate) agent: Option<Agent>,
-    /// The process group leading the foreground, as the follower last read it.
-    pub(crate) foreground_group: Option<i32>,
     /// The group that led when the program last reported through OSC 7501.
     pub(crate) report_group: Option<i32>,
     /// The app the last report named, kept while its group still leads.
@@ -148,7 +146,6 @@ impl TerminalView {
             mouse: MouseMode::default(),
             herdr: false,
             agent: None,
-            foreground_group: None,
             report_group: None,
             report_app: None,
             held: HashSet::new(),
