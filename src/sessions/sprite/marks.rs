@@ -1,12 +1,10 @@
 //! The marks GhosttyEXTREME draws around its critter, in its 34-point canvas and clipped to the box.
 
-use gpui::{Bounds, Hsla, Window, point, px, size};
+use gpui::{Hsla, Window};
 
+use super::Mood;
 use super::art;
-use super::{BOX, Mood};
-
-/// The box's corner radius, as the source rounds its avatar.
-pub(super) const RADIUS: f32 = 6.;
+use super::clip;
 
 /// One decoration: its rect about the canvas's middle, and whether the source rounds its origin.
 pub(super) struct Mark {
@@ -116,11 +114,11 @@ pub(super) fn marks(mood: Mood, frame: u64) -> Vec<Mark> {
     marks
 }
 
-/// Paints `marks` about `center`, as the source clips them to the box's rounded corners.
+/// Paints `marks` about `center`, as the source clips them to the box's continuous corners.
 pub(super) fn draw(marks: &[Mark], center: (f32, f32), window: &mut Window) {
     for mark in marks {
         let (x, y) = origin(mark, center);
-        paint(
+        clip::paint(
             (x - center.0, y - center.1),
             (mark.w, mark.h),
             mark.color,
@@ -139,67 +137,9 @@ fn origin(mark: &Mark, center: (f32, f32)) -> (f32, f32) {
     }
 }
 
-/// Paints one rect about `center`, clipped to the box's rounded corners.
-pub(super) fn paint(
-    at: (f32, f32),
-    (w, h): (f32, f32),
-    color: Hsla,
-    center: (f32, f32),
-    window: &mut Window,
-) {
-    for (x, y, w, h) in inside(at, (w, h)) {
-        let at = point(px(center.0 + x), px(center.1 + y));
-        window.paint_quad(gpui::fill(Bounds::new(at, size(px(w), px(h))), color));
-    }
-}
-
-/// The parts of a rect inside the rounded corners: strips across x, the arc taken at each strip's outer edge.
-fn inside(at: (f32, f32), (w, h): (f32, f32)) -> Vec<(f32, f32, f32, f32)> {
-    let half = BOX / 2.;
-    let inner = half - RADIUS;
-    let (x0, y0) = (at.0.max(-half), at.1.max(-half));
-    let (x1, y1) = ((at.0 + w).min(half), (at.1 + h).min(half));
-    if x1 <= x0 || y1 <= y0 {
-        return Vec::new();
-    }
-    if x0 >= -inner && x1 <= inner || y0 >= -inner && y1 <= inner {
-        return vec![(x0, y0, x1 - x0, y1 - y0)];
-    }
-    const STRIP: f32 = 0.5;
-    let mut pieces = Vec::new();
-    let mut x = x0;
-    while x < x1 {
-        let next = (x + STRIP).min(x1);
-        let edge = x.abs().max(next.abs());
-        let drop = if edge <= inner {
-            half
-        } else {
-            inner
-                + (RADIUS * RADIUS - (edge - inner) * (edge - inner))
-                    .max(0.)
-                    .sqrt()
-        };
-        let top = y0.max(-drop);
-        let bottom = y1.min(drop);
-        if bottom > top {
-            pieces.push((x, top, next - x, bottom - top));
-        }
-        x = next;
-    }
-    pieces
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Whether a point lies inside the box's rounded outline.
-    fn within(x: f32, y: f32) -> bool {
-        let half = BOX / 2.;
-        let inner = half - RADIUS;
-        let off = |v: f32| (v.abs() - inner).max(0.);
-        x.abs() <= half && y.abs() <= half && off(x).hypot(off(y)) <= RADIUS + 1e-3
-    }
 
     #[test]
     fn every_mood_stays_inside_the_source_canvas() {
@@ -229,29 +169,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_box_clips_marks_to_its_rounded_corners() {
-        let dot = Mark::dot(10., -12., art::gold(), 2.5);
-        let pieces = inside((dot.x, dot.y), (dot.w, dot.h));
-        let area: f32 = pieces.iter().map(|(_, _, w, h)| w * h).sum();
-        assert!(!pieces.is_empty(), "a sliver stays");
-        assert!(area < 2.5 * 2.5, "the corner cuts the dot");
-        for (x, y, w, h) in pieces {
-            for (px, py) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
-                assert!(within(px, py), "({px}, {py}) is outside the rounded box");
-            }
-        }
-        assert_eq!(
-            inside((-2., 1.), (2.5, 2.5)),
-            vec![(-2., 1., 2.5, 2.5)],
-            "a dot inside stays whole"
-        );
-        assert!(
-            inside((13., -2.), (2.5, 2.5)).is_empty(),
-            "a mark past the box paints nothing"
-        );
     }
 
     #[test]

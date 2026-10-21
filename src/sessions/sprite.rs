@@ -8,6 +8,7 @@ use gpui::{
 };
 
 mod art;
+mod clip;
 mod marks;
 mod tools;
 
@@ -188,22 +189,20 @@ pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyEleme
             f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.,
             f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.,
         );
+        clip::ground(center, window);
         let left = center.0 - columns * pixel / 2. + dx;
         let top = center.1 - rows * pixel / 2. + dy;
         for (x, y, color) in &pixels {
             let at = (left + x * pixel - center.0, top + y * pixel - center.1);
-            marks::paint(at, (pixel, pixel), *color, center, window);
+            clip::paint(at, (pixel, pixel), *color, center, window);
         }
         marks::draw(&marks, center, window);
+        clip::hairline(center, window);
     };
     div()
         .size(px(BOX))
         .flex_none()
-        .rounded(px(6.))
         .overflow_hidden()
-        .border_1()
-        .border_color(art::line())
-        .bg(art::ink().opacity(0.6))
         .child(canvas(|_, _, _| (), paint).size_full())
         .into_any_element()
 }
