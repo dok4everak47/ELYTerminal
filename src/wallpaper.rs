@@ -35,8 +35,7 @@ impl Wallpaper {
         if self.shown.is_empty() || opacity <= 0.0 {
             return;
         }
-        let resource = Resource::from(PathBuf::from(&self.shown));
-        if let Some(Ok(image)) = window.get_asset::<ImgResourceLoader>(&resource, cx) {
+        if let Some(image) = decoded(window, cx, &self.shown) {
             self.loaded = Some(image);
         }
     }
@@ -91,5 +90,27 @@ impl Wallpaper {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+/// The decoded image at `image`, from the cache the wallpaper paints: none until it lands, none if it cannot.
+fn decoded(window: &mut Window, cx: &mut App, image: &str) -> Option<Arc<RenderImage>> {
+    let resource = Resource::from(PathBuf::from(image));
+    window.get_asset::<ImgResourceLoader>(&resource, cx)?.ok()
+}
+
+/// Whether the settings' image draws: a path, an opacity, and pixels the cache holds.
+fn drawn(window: &mut Window, cx: &mut App, settings: &Settings) -> bool {
+    !settings.background_image.is_empty()
+        && settings.background_image_opacity > 0.0
+        && decoded(window, cx, &settings.background_image).is_some()
+}
+
+/// The alpha a program's ground paints at: whole over a drawn image, else the window's.
+pub fn ground_alpha(window: &mut Window, cx: &mut App, settings: &Settings) -> f32 {
+    if drawn(window, cx, settings) {
+        1.0
+    } else {
+        settings.background_opacity
     }
 }

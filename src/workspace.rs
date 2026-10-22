@@ -29,9 +29,9 @@ use crate::{
     },
     settings::{PanelTab, Settings, SettingsStore, window::OpenSettings},
     term::{Events, Launch, Pty},
+    wallpaper::Wallpaper,
 };
 
-mod background;
 mod column;
 mod events;
 mod sessions;
@@ -105,7 +105,7 @@ pub struct Workspace {
     /// What the window shows of the desktop, and the blur behind it.
     background: Blur,
     /// The terminal's background image.
-    wallpaper: background::Wallpaper,
+    wallpaper: Wallpaper,
     /// Column widths a drag shows before the settings hold them.
     dragged: Dragged,
     /// The repositories whose session groups are folded.
@@ -143,7 +143,7 @@ impl Workspace {
             files: cx.new(|_| Files::new(launch.cwd.clone())),
             git,
             background: Blur::new(window, SettingsStore::get(cx)),
-            wallpaper: background::Wallpaper::new(SettingsStore::get(cx)),
+            wallpaper: Wallpaper::new(SettingsStore::get(cx)),
             dragged: Dragged::default(),
             folded: Folded::default(),
             menu: None,

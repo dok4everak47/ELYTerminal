@@ -36,7 +36,7 @@ mod consent;
 
 use crate::{
     settings::{Settings, SettingsStore},
-    themes,
+    themes, wallpaper,
 };
 
 /// The bundled Nerd Font that draws icons any font lacks; gpui loads no font without an `m`.
@@ -460,9 +460,9 @@ impl Render for TerminalView {
             .size_full()
             .px(px(settings.padding_x))
             .py(px(settings.padding_y))
-            // The window's glass grounds the theme's background; a ground the program set paints over it.
+            // The glass grounds the theme's background; a ground the program set paints whole over a drawn image.
             .when(ink.ground, |root| {
-                root.bg(ink.bg.alpha(settings.ground_alpha()))
+                root.bg(ink.bg.alpha(wallpaper::ground_alpha(window, cx, &settings)))
             });
         let root = [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
             .into_iter()
