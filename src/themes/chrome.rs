@@ -1,11 +1,24 @@
 use ely_gpui_component::theme::{Mix, Mode, Palette, Syntax, Theme};
-use gpui::App;
+use gpui::{App, Hsla};
 
 use super::{TerminalTheme, active};
 use crate::settings::SettingsStore;
 
 /// The chrome's palette for a terminal theme, its glass as see-through as the background; Ely's own keep Ely's colors.
-pub fn palette(theme: &TerminalTheme, opacity: f32) -> Palette {
+/// `clear` drops the glass, so a background image shows through the columns and the title bar.
+pub fn palette(theme: &TerminalTheme, opacity: f32, clear: bool) -> Palette {
+    let palette = themed(theme, opacity);
+    if clear {
+        return Palette {
+            glass: Hsla::transparent_black(),
+            ..palette
+        };
+    }
+    palette
+}
+
+/// The palette for a terminal theme, its glass as see-through as the background; Ely's own keep Ely's colors.
+fn themed(theme: &TerminalTheme, opacity: f32) -> Palette {
     let base = if theme.is_dark() {
         Palette::dark(false)
     } else {
@@ -78,12 +91,21 @@ pub fn apply(cx: &mut App) {
     let settings = SettingsStore::get(cx);
     let theme = active(settings, cx.window_appearance(), cx);
     let opacity = settings.background_opacity;
+    let clear = crate::wallpaper::clear(cx);
     let mode = if theme.is_dark() {
         Mode::Dark
     } else {
         Mode::Light
     };
-    Theme::set_palette(mode, Some(palette(&theme, opacity)), cx);
+    Theme::set_palette(mode, Some(palette(&theme, opacity, clear)), cx);
     Theme::set_mode_now(mode, cx);
-    log::info!("theme: {} in {mode:?}, glass at {opacity}", theme.id);
+    log::info!(
+        "theme: {} in {mode:?}, glass at {opacity}{}",
+        theme.id,
+        if clear {
+            ", the image showing through"
+        } else {
+            ""
+        }
+    );
 }

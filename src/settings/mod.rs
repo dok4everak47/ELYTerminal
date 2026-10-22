@@ -73,6 +73,8 @@ pub struct Settings {
     pub background_image: String,
     /// How strongly the background image shows, from 0 to 1.
     pub background_image_opacity: f32,
+    /// How strongly the veil darkens the image under the columns' text, from 0 to 1.
+    pub background_image_veil: f32,
     pub padding_x: f32,
     pub padding_y: f32,
     pub scrollback: u32,
@@ -111,6 +113,7 @@ impl Default for Settings {
             background_blur: true,
             background_image: String::new(),
             background_image_opacity: 1.0,
+            background_image_veil: 0.35,
             padding_x: 10.0,
             padding_y: 8.0,
             scrollback: 10_000,
@@ -147,6 +150,11 @@ impl Settings {
         within(
             "background_image_opacity",
             self.background_image_opacity,
+            &IMAGE_OPACITY,
+        )?;
+        within(
+            "background_image_veil",
+            self.background_image_veil,
             &IMAGE_OPACITY,
         )?;
         within("padding_x", self.padding_x, &PADDING)?;
@@ -444,6 +452,19 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "background_image_opacity is 2, outside 0 to 1"
+        );
+    }
+
+    #[test]
+    fn a_veil_outside_its_range_names_its_field() {
+        let settings = Settings {
+            background_image_veil: -0.1,
+            ..Settings::default()
+        };
+        let error = settings.validate().expect_err("too clear");
+        assert_eq!(
+            error.to_string(),
+            "background_image_veil is -0.1, outside 0 to 1"
         );
     }
 

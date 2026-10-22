@@ -182,6 +182,35 @@ impl SettingsWindow {
                     .text_size(theme.text_size(TextSize::Sm))
                     .child(format!("{image_opacity}%")),
             );
+        let veil = percent(settings.background_image_veil);
+        let slider = Slider::new("background_image_veil", veil)
+            .range(
+                percent(*IMAGE_OPACITY.start()),
+                percent(*IMAGE_OPACITY.end()),
+            )
+            .disabled(settings.background_image.is_empty())
+            .on_change({
+                let this = this.clone();
+                move |percent, _, cx| {
+                    let value = fraction(percent);
+                    set(
+                        &this,
+                        format!("background_image_veil is {value}"),
+                        cx,
+                        |settings| settings.background_image_veil = value,
+                    );
+                }
+            });
+        let veil = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().w(theme.label_width()).child(slider))
+            .child(
+                div()
+                    .text_size(theme.text_size(TextSize::Sm))
+                    .child(format!("{veil}%")),
+            );
         let background = SettingsSection::new("Window")
             .row(SettingsRow::new("Background opacity").control(opacity))
             .row(SettingsRow::new("Background blur").control(switch(
@@ -192,6 +221,7 @@ impl SettingsWindow {
             )))
             .row(SettingsRow::new("Background image").control(image))
             .row(SettingsRow::new("Image opacity").control(image_opacity))
+            .row(SettingsRow::new("Image veil").control(veil))
             .row(SettingsRow::new("Horizontal padding").control(self.number(
                 "padding_x",
                 settings.padding_x,

@@ -29,7 +29,7 @@ use crate::{
     },
     settings::{PanelTab, Settings, SettingsStore, window::OpenSettings},
     term::{Events, Launch, Pty},
-    wallpaper::Wallpaper,
+    wallpaper::{self, Wallpaper},
 };
 
 mod column;
@@ -250,6 +250,7 @@ impl Render for Workspace {
                 self.side_width(Side::Panel, settings, settings.show_panel),
             );
         self.tick(now, sigil_shown, cx);
+        wallpaper::through(window, cx);
         let settings = SettingsStore::get(cx);
         let workspace = cx.entity();
         let tip =
@@ -286,16 +287,9 @@ impl Render for Workspace {
             .sessions
             .get(self.active)
             .map(|session| session.terminal.clone());
-        // The image fills the body, clipped, under the grid's text.
-        let content = div()
-            .relative()
-            .size_full()
-            .overflow_hidden()
-            .children(self.wallpaper.element(settings))
-            .children(shown);
         let mut terminal = ShellColumn::new("terminal")
             .title(self.title().to_string())
-            .child(content);
+            .children(shown);
         if settings.show_sessions {
             let home = dirs::home_dir();
             let editor = settings.editor.trim();
@@ -410,6 +404,14 @@ impl Render for Workspace {
             None => Menu::new(),
         };
         let request = self.menu.map(|(_, seq, at)| (seq, at));
+        let dark = cx.theme().is_dark();
+        // The image lies under every column, clipped to the window, behind the grid's text too.
+        let shell = div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .children(self.wallpaper.element(settings, dark))
+            .child(shell);
         // The context sits above the focus root, so its keys work wherever focus is.
         div()
             .size_full()

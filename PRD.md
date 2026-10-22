@@ -65,7 +65,7 @@ Ghostty is the bar for what the terminal does. ELYTerminal owns its engine on `a
 ## 6. Main window and layout
 
 - Ely's `ColumnShell`: sessions column, terminal column, right column. The window opens with blur when the setting is on.
-- The terminal column can show a background image behind its text, cropped to cover it and clipped to the column; the sessions and right columns and the title bar keep their glass.
+- The window can show a background image behind its text, cropped to cover it and clipped to the window; the sessions and right columns and the title bar show it through their glass, and a veil of the theme's own color darkens it so the columns' text stays legible.
 - The sessions column and the right column toggle, each by a button at its end of the title bar or by key, and keep their state in settings, so the window opens as it was left.
 - The sessions column and the right column resize by a drag on their border toward the terminal, on macOS and Linux, from 160 to 960 pixels; the widths are kept in settings once a drag rests, so the window opens with them.
 - The window opens at the size it was left at, on macOS and Linux: the size is kept in settings once it settles; a maximized or full-screen window keeps the size from before; a kept size past the screen shrinks to it; the window is no smaller than 100 by 100, the least the settings keep.
@@ -121,7 +121,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
   - Font family: a list of installed fonts. Font size. Line height. Ligatures.
   - Cursor: style (block, bar, underline, hollow), blink, with a live preview.
   - Background opacity: a slider. Background blur: a switch.
-  - Background image: a full path, with Browse; empty shows none. Image opacity: a slider.
+  - Background image: a full path, with Browse; empty shows none. Image opacity: a slider. Image veil: a slider, darkening the image under the columns' text.
   - Padding: horizontal and vertical.
 - Terminal
   - Shell: a path; empty runs the login shell.

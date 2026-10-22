@@ -1,8 +1,9 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, App, ImageSource, ImgResourceLoader, IntoElement, ObjectFit, ParentElement,
-    RenderImage, Resource, Styled, StyledImage, Window, div, img,
+    AnyElement, App, Global, ImageSource, ImgResourceLoader, IntoElement, ObjectFit, ParentElement,
+    RenderImage, Resource, Styled, StyledImage, Window, black, div, img, prelude::FluentBuilder,
+    white,
 };
 
 use crate::settings::{Settings, SettingsStore};
@@ -63,7 +64,7 @@ impl Wallpaper {
     }
 
     /// The image behind the terminal's text, at the settings' opacity; none while it would show nothing.
-    pub fn element(&self, settings: &Settings) -> Option<AnyElement> {
+    pub fn element(&self, settings: &Settings, dark: bool) -> Option<AnyElement> {
         if self.shown.is_empty() || settings.background_image_opacity <= 0.0 {
             return None;
         }
@@ -88,9 +89,22 @@ impl Wallpaper {
                         .object_fit(ObjectFit::Cover)
                         .with_fallback(fallback),
                 )
+                // A veil of the theme's own color, so text stays legible over any image.
+                .child(veil(settings, dark))
                 .into_any_element(),
         )
     }
+}
+
+/// The veil over the image, in `dark` for a dark theme, so the columns' text reads on any image.
+fn veil(settings: &Settings, dark: bool) -> impl IntoElement {
+    let color = if dark { black() } else { white() };
+    div()
+        .absolute()
+        .inset_0()
+        .when(settings.background_image_veil > 0.0, |veil| {
+            veil.bg(color.alpha(settings.background_image_veil))
+        })
 }
 
 /// The decoded image at `image`, from the cache the wallpaper paints: none until it lands, none if it cannot.
@@ -99,16 +113,46 @@ fn decoded(window: &mut Window, cx: &mut App, image: &str) -> Option<Arc<RenderI
     window.get_asset::<ImgResourceLoader>(&resource, cx)?.ok()
 }
 
-/// Whether the settings' image draws: a path, an opacity, and pixels the cache holds.
-fn drawn(window: &mut Window, cx: &mut App, settings: &Settings) -> bool {
-    !settings.background_image.is_empty()
-        && settings.background_image_opacity > 0.0
-        && decoded(window, cx, &settings.background_image).is_some()
+/// A window's wallpaper showing through the columns, which a drawn image clears the glass for.
+#[derive(Default)]
+struct Through(bool);
+
+impl Global for Through {}
+
+/// Whether the columns show no glass, so the image behind them shows through.
+pub fn clear(cx: &App) -> bool {
+    cx.try_global::<Through>().is_some_and(|through| through.0)
+}
+
+/// Notes whether the image these settings name draws, and dresses the app again when that changes.
+pub fn through(window: &mut Window, cx: &mut App) {
+    let image = SettingsStore::get(cx).background_image.clone();
+    let opacity = SettingsStore::get(cx).background_image_opacity;
+    let drawn = drawn(window, cx, &image, opacity);
+    if cx.default_global::<Through>().0 == drawn {
+        return;
+    }
+    cx.default_global::<Through>().0 = drawn;
+    log::info!(
+        "app: the image {} through the columns",
+        if drawn { "shows" } else { "stops showing" }
+    );
+    super::themes::apply(cx);
+}
+
+/// Whether the image draws: a path, an opacity, and pixels the cache holds.
+fn drawn(window: &mut Window, cx: &mut App, image: &str, opacity: f32) -> bool {
+    !image.is_empty() && opacity > 0.0 && decoded(window, cx, image).is_some()
 }
 
 /// The alpha a program's ground paints at: whole over a drawn image, else the window's.
 pub fn ground_alpha(window: &mut Window, cx: &mut App, settings: &Settings) -> f32 {
-    if drawn(window, cx, settings) {
+    if drawn(
+        window,
+        cx,
+        &settings.background_image,
+        settings.background_image_opacity,
+    ) {
         1.0
     } else {
         settings.background_opacity
