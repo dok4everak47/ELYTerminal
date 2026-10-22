@@ -41,6 +41,53 @@ fn an_agent_is_named_by_the_executable_or_by_its_first_two_arguments() {
 }
 
 #[test]
+fn deepseek_s_launcher_names_it_where_its_script_s_own_name_does_not() {
+    // The harness's own launcher: `dsh` execs node on `bin.js`, so the script is all node.
+    assert_eq!(
+        of(
+            Some(Path::new("/opt/homebrew/bin/node")),
+            &args(&[
+                "node",
+                "/Users/x/Project/deepseek-harness/apps/cli/lib/bin.js",
+                "web"
+            ])
+        ),
+        Some(Agent::DeepSeek)
+    );
+    // npm's install puts the package's folder in the same place.
+    assert_eq!(
+        of(
+            Some(Path::new("/usr/local/bin/node")),
+            &args(&[
+                "node",
+                "/usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js"
+            ])
+        ),
+        Some(Agent::DeepSeek)
+    );
+    assert_eq!(
+        of(Some(Path::new("/usr/local/bin/dsh")), &[]),
+        Some(Agent::DeepSeek)
+    );
+    // A wrapper that sets its own name, as nix's does.
+    assert_eq!(
+        of(
+            Some(Path::new("/nix/store/x/bin/node")),
+            &args(&["dsh", "web"])
+        ),
+        Some(Agent::DeepSeek)
+    );
+    // Another program's script is no agent, whatever it runs.
+    assert_eq!(
+        of(
+            Some(Path::new("/usr/local/bin/node")),
+            &args(&["node", "/Users/x/Project/blog/cli.js"])
+        ),
+        None
+    );
+}
+
+#[test]
 fn a_name_is_read_without_its_folders_or_its_case() {
     assert_eq!(of(Some(Path::new("/opt/CLAUDE")), &[]), Some(Agent::Claude));
     assert_eq!(of(None, &args(&["/opt/GEMINI"])), Some(Agent::Gemini));
@@ -53,6 +100,7 @@ fn an_app_name_finds_its_agent() {
     assert_eq!(Agent::named("hermes"), Some(Agent::Hermes));
     assert_eq!(Agent::named("Claude"), Some(Agent::Claude));
     assert_eq!(Agent::named("codex"), Some(Agent::Codex));
+    assert_eq!(Agent::named("dsh"), Some(Agent::DeepSeek));
     assert_eq!(Agent::named("no-such-agent"), None);
 }
 

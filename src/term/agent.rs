@@ -37,6 +37,7 @@ pub enum Agent {
     Letta,
     Mastra,
     Grok,
+    DeepSeek,
 }
 
 impl Agent {
@@ -68,6 +69,7 @@ impl Agent {
             Self::Letta => "Letta",
             Self::Mastra => "Mastra",
             Self::Grok => "Grok",
+            Self::DeepSeek => "DeepSeek",
         }
     }
 }
@@ -91,6 +93,7 @@ const NAMES: &[(&str, Agent)] = &[
     ("kiro", Agent::Kiro),
     ("antigravity", Agent::Antigravity),
     ("hermes", Agent::Hermes),
+    ("dsh", Agent::DeepSeek),
 ];
 
 /// The names herdr reports its agents under, where they are no program's own name.
@@ -110,11 +113,7 @@ const HERDR_NAMES: &[(&str, Agent)] = &[
 impl Agent {
     /// The agent `name` calls itself: a hook's app, herdr's id, or a program's name.
     pub fn named(name: &str) -> Option<Agent> {
-        NAMES
-            .iter()
-            .chain(HERDR_NAMES)
-            .find(|(each, _)| each.eq_ignore_ascii_case(name))
-            .map(|(_, agent)| *agent)
+        named(NAMES, name).or_else(|| named(HERDR_NAMES, name))
     }
 }
 
@@ -123,18 +122,34 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// The agent `name` is in `list`, matched whole and without its case.
+fn named(list: &[(&str, Agent)], name: &str) -> Option<Agent> {
+    list.iter()
+        .find(|(each, _)| name.eq_ignore_ascii_case(each))
+        .map(|(_, agent)| *agent)
+}
+
+/// The path a launcher's script ends with, where the script's own name hides the agent: `dsh` execs node on a `bin.js`, so only the package or the checkout around it names it.
+const SCRIPTS: &[(&str, Agent)] = &[
+    ("@deepseek-ai/dsh/lib/bin.js", Agent::DeepSeek),
+    ("deepseek-harness/apps/cli/lib/bin.js", Agent::DeepSeek),
+];
+
+/// The agent a program's path names: its file's own name, else a launcher's script it runs.
+fn path_named(path: &str) -> Option<Agent> {
+    named(NAMES, file_name(path)).or_else(|| {
+        SCRIPTS
+            .iter()
+            .find(|(script, _)| path.ends_with(script))
+            .map(|(_, agent)| *agent)
+    })
+}
+
 /// The agent `exe` and `args` name, if either does: a wrapper script or the node running it stands where the tool's own name would, so the first two arguments are read too.
 pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
-    let named = |path: &str| {
-        let file = file_name(path);
-        NAMES
-            .iter()
-            .find(|(name, _)| file.eq_ignore_ascii_case(name))
-            .map(|(_, agent)| *agent)
-    };
-    exe.and_then(|exe| named(&exe.to_string_lossy()))
-        .or_else(|| args.first().and_then(|arg| named(arg)))
-        .or_else(|| args.get(1).and_then(|arg| named(arg)))
+    exe.and_then(|exe| path_named(&exe.to_string_lossy()))
+        .or_else(|| args.first().and_then(|arg| path_named(arg)))
+        .or_else(|| args.get(1).and_then(|arg| path_named(arg)))
 }
 
 /// Whether the group that reported has left: only that clears its app, never a group first seen.

@@ -408,4 +408,16 @@ mod tests {
         let width = construct[0].len() as f32 * art::cell(Agent::Codex);
         assert!((width - 16.).abs() < 0.01, "{width}");
     }
+
+    #[test]
+    fn deepseek_draws_the_construct_in_its_own_blue() {
+        assert_eq!(
+            art::art(Agent::DeepSeek, Eyes::Center),
+            art::art(Agent::Codex, Eyes::Center),
+            "every agent but Claude and Hermes draws the construct"
+        );
+        assert_eq!(art::tint(Agent::DeepSeek, 'o'), Some(art::hue(0x4D6BFE)));
+        assert_eq!(art::tint(Agent::DeepSeek, 'c'), Some(art::core()));
+        assert_eq!(art::cell(Agent::DeepSeek), 1.6);
+    }
 }

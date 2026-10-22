@@ -15,6 +15,8 @@ const HERMES: u32 = 0x9B7BEA;
 const GOLD: u32 = 0xDEB86E;
 /// The eye of every other agent's construct.
 const CORE: u32 = 0x78DCEB;
+/// DeepSeek's blue, from its own mark.
+const DEEPSEEK: u32 = 0x4D6BFE;
 /// The gray an agent no brand names wears.
 const UNKNOWN: u32 = 0x737373;
 /// The marks' colors: a thought, a warning, a failure.
@@ -153,6 +155,7 @@ fn brand(agent: Agent) -> u32 {
         Agent::Cursor => 0x26251E,
         Agent::Droid => 0xFFFFFF,
         Agent::Goose => 0x101010,
+        Agent::DeepSeek => DEEPSEEK,
         _ => UNKNOWN,
     }
 }
