@@ -43,14 +43,8 @@ pub fn blocked(records: &Records) -> Option<&Record> {
 
 /// The permission prompt in `text`, read as Tellurion reads it: narrow on purpose, so prose that merely holds the words is no prompt and no key goes astray.
 pub fn offered(text: &str) -> Option<Offered> {
-    let lines: Vec<&str> = text.lines().rev().take(LINES).collect();
-    let says_no = lines.iter().any(|line| {
-        line.contains("No, and tell Claude what to do differently")
-            || line.contains("No, and tell Codex what to do differently")
-    });
-    let cancelled = lines.iter().any(|line| line.contains("Esc to cancel"));
-    let numbered_no = lines.iter().any(|line| numbered_no(line));
-    if !(says_no || (numbered_no && cancelled)) {
+    let lines = foot(text);
+    if !waits(&lines) {
         return None;
     }
     // The topmost option decides: only a "Yes" there leaves Enter meaning "allow".
@@ -59,6 +53,27 @@ pub fn offered(text: &str) -> Option<Offered> {
         allow: marked,
         deny: true,
     })
+}
+
+/// Whether the screen still names what "No" would answer, so some permission prompt stands, readable or not.
+pub fn waiting_on(text: &str) -> bool {
+    waits(&foot(text))
+}
+
+/// The screen's foot, newest line first.
+fn foot(text: &str) -> Vec<&str> {
+    text.lines().rev().take(LINES).collect()
+}
+
+/// The lines hold a "No" to answer or a numbered one beside "Esc to cancel".
+fn waits(lines: &[&str]) -> bool {
+    let says_no = lines.iter().any(|line| {
+        line.contains("No, and tell Claude what to do differently")
+            || line.contains("No, and tell Codex what to do differently")
+    });
+    let cancelled = lines.iter().any(|line| line.contains("Esc to cancel"));
+    let numbered = lines.iter().any(|line| numbered_no(line));
+    says_no || (numbered && cancelled)
 }
 
 /// An option line: whether it is a "Yes", and whether the marker is on it.
@@ -166,6 +181,19 @@ mod tests {
         assert_eq!(offered(" ❯ 1. No\n   2. Yes\n Esc to cancel\n"), None);
         // A numbered "No" needs "Esc to cancel" beside it.
         assert_eq!(offered("│ 2. No\n│ Try another folder\n"), None);
+    }
+
+    #[test]
+    fn a_prompt_that_is_not_readable_still_stands_on_screen() {
+        // The marker on "No" leaves `offered` nothing to answer, but the prompt itself is there.
+        let unreadable = " ❯ 1. No\n   2. Yes\n Esc to cancel\n";
+        assert_eq!(offered(unreadable), None);
+        assert!(waiting_on(unreadable), "a prompt stands");
+        assert!(!waiting_on("$ ls\nREADME.md\n"), "a shell is no prompt");
+        assert!(
+            !waiting_on("Run the suite; Esc to cancel a run.\n"),
+            "prose alone is no prompt"
+        );
     }
 
     fn record(state: State, kind: Option<Kind>) -> Record {

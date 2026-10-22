@@ -394,6 +394,38 @@ fn typing_sees_done_and_error_but_herdr_s() {
 }
 
 #[test]
+fn a_prompt_that_left_the_screen_takes_its_blocked_records() {
+    let mut records = Records::default();
+    records.report("build".into(), record(State::Working, None));
+    records.report("ask".into(), record(State::Blocked, Some("permission")));
+    assert!(records.answered());
+    let ids: Vec<&str> = records.iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["build"], "the work stays");
+    assert!(!records.answered(), "nothing left to answer");
+}
+
+#[test]
+fn the_typed_note_goes_with_the_block_it_answers() {
+    let mut records = Records::default();
+    records.report("ask".into(), record(State::Blocked, Some("permission")));
+    assert!(!records.typed());
+    records.note_typed();
+    assert!(records.typed());
+    assert!(records.answered(), "the block goes");
+    assert!(!records.typed(), "and the note with it");
+    records.report("ask".into(), record(State::Blocked, Some("permission")));
+    records.note_typed();
+    records.report("ask".into(), record(State::Blocked, Some("permission")));
+    assert!(!records.typed(), "a fresh report is a fresh situation");
+    records.note_typed();
+    records.prompt();
+    assert!(!records.typed());
+    records.note_typed();
+    records.reset();
+    assert!(!records.typed());
+}
+
+#[test]
 fn each_change_of_the_state_a_row_shows_is_noted() {
     let mut records = Records::default();
     assert!(!records.restate(), "none shows yet");

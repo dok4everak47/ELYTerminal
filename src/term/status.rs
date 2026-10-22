@@ -213,12 +213,15 @@ pub struct Records {
     shows: Option<State>,
     /// The record a row showed at the last note, its tools and words too.
     noted: Option<Record>,
+    /// The user typed since the last report, so a blocked record the screen no longer shows may go.
+    typed: bool,
 }
 
 impl Records {
     /// A program's report: replaces the record at `id` whole.
     pub fn report(&mut self, id: String, record: Record) {
         self.reported = true;
+        self.typed = false;
         self.put(id, record);
     }
 
@@ -257,6 +260,7 @@ impl Records {
         {
             return false;
         }
+        self.typed = false;
         self.list.retain(|(id, ..)| !id.starts_with(HERDR));
         for (id, record) in agents {
             self.put(id.clone(), record.clone());
@@ -268,6 +272,7 @@ impl Records {
     pub fn reset(&mut self) {
         self.list.clear();
         self.reported = false;
+        self.typed = false;
     }
 
     fn put(&mut self, id: String, record: Record) {
@@ -301,8 +306,28 @@ impl Records {
 
     /// A new prompt: working, blocked and idle records go, done and error stay.
     pub fn prompt(&mut self) {
+        self.typed = false;
         self.list
             .retain(|(_, record, _)| matches!(record.state, State::Done | State::Error));
+    }
+
+    /// The blocked records go, once the screen that showed their prompt shows it no more; true when any went.
+    pub fn answered(&mut self) -> bool {
+        self.typed = false;
+        let before = self.list.len();
+        self.list
+            .retain(|(_, record, _)| record.state != State::Blocked);
+        self.list.len() != before
+    }
+
+    /// The user typed while a blocked record stood.
+    pub fn note_typed(&mut self) {
+        self.typed = true;
+    }
+
+    /// Whether the user typed since the last report, so the screen may retire a blocked record.
+    pub fn typed(&self) -> bool {
+        self.typed
     }
 
     /// The user typed: done and error records are seen and go, but herdr's, which herdr marks seen; true when any went.

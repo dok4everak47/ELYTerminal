@@ -37,7 +37,7 @@ pub(super) fn prompt(
             .variant(variant)
             .size(ControlSize::Sm)
             .on_click(move |_, window, cx| {
-                let answered = terminal.update(cx, |view, _| view.consent(answer));
+                let answered = terminal.update(cx, |view, cx| view.consent(answer, cx));
                 if !answered {
                     workspace.update(cx, |this, cx| this.select(index, window, cx));
                 }

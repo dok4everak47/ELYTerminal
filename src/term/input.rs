@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use super::{
+    consent,
     keys::{self, Action, Key, Kitty},
     view::TerminalView,
 };
@@ -73,6 +74,9 @@ impl TerminalView {
         }
         drop(term);
         self.pty.write(bytes);
+        if consent::blocked(&self.records).is_some() {
+            self.records.note_typed();
+        }
         if self.records.seen() {
             self.restate(cx);
         }

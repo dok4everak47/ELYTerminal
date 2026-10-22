@@ -304,6 +304,10 @@ impl TerminalView {
                 }
             }
         }
+        // A prompt answered elsewhere leaves its blocked record behind; the screen can tell.
+        if drawn {
+            self.retire(cx);
+        }
         // ponytail: a full search per output batch while find is open; search only new lines if it lags.
         if drawn && self.finder.is_some() {
             self.search(false, cx);
