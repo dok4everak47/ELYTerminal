@@ -462,7 +462,7 @@ impl Render for TerminalView {
             .py(px(settings.padding_y))
             // The window's glass grounds the theme's background; a ground the program set paints over it.
             .when(ink.ground, |root| {
-                root.bg(ink.bg.alpha(settings.background_opacity))
+                root.bg(ink.bg.alpha(settings.ground_alpha()))
             });
         let root = [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
             .into_iter()

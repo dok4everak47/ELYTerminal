@@ -175,6 +175,15 @@ impl Settings {
         }
         Ok(())
     }
+
+    /// The alpha a program's ground paints at: whole over the image, else the window's.
+    pub fn ground_alpha(&self) -> f32 {
+        if self.background_image.is_empty() || self.background_image_opacity <= 0.0 {
+            self.background_opacity
+        } else {
+            1.0
+        }
+    }
 }
 
 /// The image at `image`: a file at a full path this user may read.
@@ -445,6 +454,27 @@ mod tests {
             error.to_string(),
             "background_image_opacity is 2, outside 0 to 1"
         );
+    }
+
+    #[test]
+    fn a_grounds_alpha_is_whole_over_an_image() {
+        let mut settings = Settings {
+            background_opacity: 0.88,
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.ground_alpha(),
+            0.88,
+            "no image, the window's opacity"
+        );
+        settings.background_image = "/wall.png".into();
+        assert_eq!(
+            settings.ground_alpha(),
+            1.0,
+            "an image, the ground is whole"
+        );
+        settings.background_image_opacity = 0.0;
+        assert_eq!(settings.ground_alpha(), 0.88, "an image that draws nothing");
     }
 
     #[test]
