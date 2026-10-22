@@ -69,6 +69,10 @@ pub struct Settings {
     pub cursor_blink: bool,
     pub background_opacity: f32,
     pub background_blur: bool,
+    /// A full path to the terminal's background image; empty shows none.
+    pub background_image: String,
+    /// How strongly the background image shows, from 0 to 1.
+    pub background_image_opacity: f32,
     pub padding_x: f32,
     pub padding_y: f32,
     pub scrollback: u32,
@@ -105,6 +109,8 @@ impl Default for Settings {
             cursor_blink: true,
             background_opacity: 0.88,
             background_blur: true,
+            background_image: String::new(),
+            background_image_opacity: 1.0,
             padding_x: 10.0,
             padding_y: 8.0,
             scrollback: 10_000,
@@ -126,6 +132,7 @@ impl Default for Settings {
 pub const FONT_SIZE: RangeInclusive<f32> = 6.0..=72.0;
 pub const LINE_HEIGHT: RangeInclusive<f32> = 1.0..=2.0;
 pub const OPACITY: RangeInclusive<f32> = 0.3..=1.0;
+pub const IMAGE_OPACITY: RangeInclusive<f32> = 0.0..=1.0;
 pub const PADDING: RangeInclusive<f32> = 0.0..=64.0;
 pub const SCROLLBACK: RangeInclusive<u32> = 0..=100_000;
 pub const COLUMN: RangeInclusive<f32> = 160.0..=960.0;
@@ -137,6 +144,11 @@ impl Settings {
         within("font_size", self.font_size, &FONT_SIZE)?;
         within("line_height", self.line_height, &LINE_HEIGHT)?;
         within("background_opacity", self.background_opacity, &OPACITY)?;
+        within(
+            "background_image_opacity",
+            self.background_image_opacity,
+            &IMAGE_OPACITY,
+        )?;
         within("padding_x", self.padding_x, &PADDING)?;
         within("padding_y", self.padding_y, &PADDING)?;
         within("scrollback", self.scrollback, &SCROLLBACK)?;
@@ -158,8 +170,27 @@ impl Settings {
                 program_path(field, program)?;
             }
         }
+        if !self.background_image.is_empty() {
+            image_path(&self.background_image)?;
+        }
         Ok(())
     }
+}
+
+/// The image at `image`: a file at a full path this user may read.
+fn image_path(image: &str) -> anyhow::Result<()> {
+    let path = Path::new(image);
+    anyhow::ensure!(
+        path.is_absolute(),
+        "background_image is {image:?}, which is not a full path"
+    );
+    anyhow::ensure!(
+        path.is_file(),
+        "background_image is {image:?}, which names no file"
+    );
+    std::fs::File::open(path)
+        .with_context(|| format!("background_image is {image:?}, which cannot be read"))?;
+    Ok(())
 }
 
 /// The program `field` names, as a session starts it or a row opens it: a file at a full path, or the first in `PATH`'s full folders.
@@ -357,6 +388,63 @@ mod tests {
             ..Settings::default()
         };
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn a_background_image_names_a_readable_file_or_none() {
+        use std::fs::{self, Permissions};
+        use std::os::unix::fs::PermissionsExt;
+
+        let image = |image: &str| Settings {
+            background_image: image.into(),
+            ..Settings::default()
+        };
+        assert!(image("").validate().is_ok(), "no image");
+        let error = image("wall.png").validate().expect_err("a relative path");
+        assert_eq!(
+            error.to_string(),
+            "background_image is \"wall.png\", which is not a full path"
+        );
+        let error = image("/no/such/wall.png").validate().expect_err("no file");
+        assert_eq!(
+            error.to_string(),
+            "background_image is \"/no/such/wall.png\", which names no file"
+        );
+        let folder = env::temp_dir().join(format!("elyterminal-image-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("a test folder");
+        let file = folder.join("wall.png");
+        fs::write(&file, b"png").expect("a test image");
+        let at = file.to_str().expect("a UTF-8 temp path");
+        assert!(image(at).validate().is_ok(), "a file at a full path");
+        assert!(
+            image(folder.to_str().expect("a UTF-8 temp path"))
+                .validate()
+                .is_err(),
+            "a folder"
+        );
+        // Root may read what any mode allows.
+        if unsafe { libc::geteuid() } != 0 {
+            fs::set_permissions(&file, Permissions::from_mode(0o000)).expect("a mode");
+            let error = image(at).validate().expect_err("unreadable");
+            assert!(
+                error.to_string().contains("which cannot be read"),
+                "{error}"
+            );
+        }
+        fs::remove_dir_all(&folder).expect("cleanup");
+    }
+
+    #[test]
+    fn an_image_opacity_outside_its_range_names_its_field() {
+        let settings = Settings {
+            background_image_opacity: 2.0,
+            ..Settings::default()
+        };
+        let error = settings.validate().expect_err("too strong");
+        assert_eq!(
+            error.to_string(),
+            "background_image_opacity is 2, outside 0 to 1"
+        );
     }
 
     #[test]

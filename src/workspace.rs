@@ -31,6 +31,7 @@ use crate::{
     term::{Events, Launch, Pty},
 };
 
+mod background;
 mod column;
 mod events;
 mod sessions;
@@ -103,6 +104,8 @@ pub struct Workspace {
     git: Entity<GitPanel>,
     /// What the window shows of the desktop, and the blur behind it.
     background: Blur,
+    /// The terminal's background image.
+    wallpaper: background::Wallpaper,
     /// Column widths a drag shows before the settings hold them.
     dragged: Dragged,
     /// The repositories whose session groups are folded.
@@ -140,6 +143,7 @@ impl Workspace {
             files: cx.new(|_| Files::new(launch.cwd.clone())),
             git,
             background: Blur::new(window, SettingsStore::get(cx)),
+            wallpaper: background::Wallpaper::new(SettingsStore::get(cx)),
             dragged: Dragged::default(),
             folded: Folded::default(),
             menu: None,
@@ -148,6 +152,8 @@ impl Workspace {
             ticking: None,
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
+                let image = SettingsStore::get(cx).background_image.clone();
+                this.wallpaper.follow(cx, &image);
                 cx.notify();
             }),
             _acted: acted,
@@ -279,9 +285,16 @@ impl Render for Workspace {
             .sessions
             .get(self.active)
             .map(|session| session.terminal.clone());
+        // The image fills the body, clipped, under the grid's text.
+        let content = div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .children(self.wallpaper.element(settings))
+            .children(shown);
         let mut terminal = ShellColumn::new("terminal")
             .title(self.title().to_string())
-            .children(shown);
+            .child(content);
         if settings.show_sessions {
             let home = dirs::home_dir();
             let editor = settings.editor.trim();

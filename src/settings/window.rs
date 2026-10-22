@@ -88,12 +88,15 @@ pub struct SettingsWindow {
     section: SharedString,
     shell: Entity<TextInput>,
     editor: Entity<TextInput>,
+    image: Entity<TextInput>,
     /// The shortcut list's search.
     search: Entity<TextInput>,
     /// Why the typed shell is not saved.
     refused: Option<SharedString>,
     /// Why the typed editor is not saved.
     editor_refused: Option<SharedString>,
+    /// Why the typed background image is not saved.
+    image_refused: Option<SharedString>,
     /// Why the last change did not save.
     failed: Option<SharedString>,
     /// Refusals so far; a field keyed by it drops its draft and shows the settings again.
@@ -109,6 +112,7 @@ pub struct SettingsWindow {
     hooks_busy: bool,
     _typed: Subscription,
     _editor_typed: Subscription,
+    _image_typed: Subscription,
     _settings: Subscription,
     _blink: Task<()>,
     _hooks: Task<()>,
@@ -128,6 +132,11 @@ impl SettingsWindow {
             input.set_text(SettingsStore::get(cx).editor.clone(), cx);
             input
         });
+        let image = cx.new(|cx| {
+            let mut input = TextInput::new(window, cx).placeholder("Background image");
+            input.set_text(SettingsStore::get(cx).background_image.clone(), cx);
+            input
+        });
         let typed = cx.subscribe(&shell, |this, input, event: &InputEvent, cx| {
             if let InputEvent::Changed = event {
                 let shell = input.read(cx).text().to_string();
@@ -140,6 +149,12 @@ impl SettingsWindow {
                 this.save_editor(editor, cx);
             }
         });
+        let image_typed = cx.subscribe(&image, |this, input, event: &InputEvent, cx| {
+            if let InputEvent::Changed = event {
+                let image = input.read(cx).text().to_string();
+                this.save_image(image, cx);
+            }
+        });
         // Focus inside, so the window's keys find its context.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -148,9 +163,11 @@ impl SettingsWindow {
             section: SECTIONS[0].0.into(),
             shell,
             editor,
+            image,
             search,
             refused: None,
             editor_refused: None,
+            image_refused: None,
             failed: None,
             drafts: 0,
             font,
@@ -160,6 +177,7 @@ impl SettingsWindow {
             hooks_busy: false,
             _typed: typed,
             _editor_typed: editor_typed,
+            _image_typed: image_typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),
             _hooks: Self::read_hooks(cx),
@@ -224,6 +242,23 @@ impl SettingsWindow {
                 }
                 Err(error) => {
                     log::debug!("settings: the editor stays: {error:#}");
+                    Some(format!("{error:#}").into())
+                }
+            };
+        cx.notify();
+    }
+
+    /// Saves `image` when it names a readable file; else says why and keeps the saved one.
+    fn save_image(&mut self, image: String, cx: &mut Context<Self>) {
+        self.image_refused =
+            match SettingsStore::update(cx, |settings| settings.background_image = image.clone()) {
+                Ok(()) => {
+                    log::info!("settings: the background image is {image:?}");
+                    self.failed = None;
+                    None
+                }
+                Err(error) => {
+                    log::debug!("settings: the background image stays: {error:#}");
                     Some(format!("{error:#}").into())
                 }
             };

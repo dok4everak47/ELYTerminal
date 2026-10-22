@@ -1,8 +1,10 @@
 use std::ops::RangeInclusive;
 
 use ely_gpui_component::{
-    forms::{FontPicker, NumberInput, RadioCard, Slider, Switch},
+    feedback::InlineMessage,
+    forms::{FontPicker, NumberInput, PathInput, RadioCard, Slider, Switch},
     layout::SimpleGrid,
+    primitives::Severity,
     settings::{SettingsRow, SettingsSection},
     theme::{ActiveTheme, ControlSize, Mix, Radius, TextSize},
 };
@@ -13,7 +15,10 @@ use gpui::{
 
 use super::{SettingsWindow, choice, set, switch};
 use crate::{
-    settings::{CursorStyle, FONT_SIZE, LINE_HEIGHT, OPACITY, PADDING, Settings, SettingsStore},
+    settings::{
+        CursorStyle, FONT_SIZE, IMAGE_OPACITY, LINE_HEIGHT, OPACITY, PADDING, Settings,
+        SettingsStore,
+    },
     themes::{self, TerminalTheme},
 };
 
@@ -139,6 +144,44 @@ impl SettingsWindow {
                     .text_size(theme.text_size(TextSize::Sm))
                     .child(format!("{opacity}%")),
             );
+        let image = div()
+            .w(theme.prose_width())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(PathInput::new("settings-background-image", &self.image))
+            .children(
+                (self.image_refused.clone()).map(|why| InlineMessage::new(Severity::Danger, why)),
+            );
+        let image_opacity = percent(settings.background_image_opacity);
+        let slider = Slider::new("background_image_opacity", image_opacity)
+            .range(
+                percent(*IMAGE_OPACITY.start()),
+                percent(*IMAGE_OPACITY.end()),
+            )
+            .disabled(settings.background_image.is_empty())
+            .on_change({
+                let this = this.clone();
+                move |percent, _, cx| {
+                    let value = fraction(percent);
+                    set(
+                        &this,
+                        format!("background_image_opacity is {value}"),
+                        cx,
+                        |settings| settings.background_image_opacity = value,
+                    );
+                }
+            });
+        let image_opacity = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().w(theme.label_width()).child(slider))
+            .child(
+                div()
+                    .text_size(theme.text_size(TextSize::Sm))
+                    .child(format!("{image_opacity}%")),
+            );
         let background = SettingsSection::new("Window")
             .row(SettingsRow::new("Background opacity").control(opacity))
             .row(SettingsRow::new("Background blur").control(switch(
@@ -147,6 +190,8 @@ impl SettingsWindow {
                 settings.background_blur,
                 |settings, on| settings.background_blur = on,
             )))
+            .row(SettingsRow::new("Background image").control(image))
+            .row(SettingsRow::new("Image opacity").control(image_opacity))
             .row(SettingsRow::new("Horizontal padding").control(self.number(
                 "padding_x",
                 settings.padding_x,
@@ -345,13 +390,22 @@ mod tests {
 
     #[test]
     fn each_percent_saves_as_its_own_short_fraction() {
+        let each = |from: u32| {
+            for whole in from..=100 {
+                let saved = fraction(f64::from(whole));
+                assert_eq!(percent(saved), f64::from(whole));
+                let text = serde_json::to_string(&saved).expect("a number");
+                assert!(text.len() <= 4, "{whole}% saves as {text}");
+            }
+        };
         let (low, high) = (percent(*OPACITY.start()), percent(*OPACITY.end()));
         assert_eq!((low, high), (30., 100.));
-        for whole in 30..=100 {
-            let saved = fraction(f64::from(whole));
-            assert_eq!(percent(saved), f64::from(whole));
-            let text = serde_json::to_string(&saved).expect("a number");
-            assert!(text.len() <= 4, "{whole}% saves as {text}");
-        }
+        each(30);
+        let (low, high) = (
+            percent(*IMAGE_OPACITY.start()),
+            percent(*IMAGE_OPACITY.end()),
+        );
+        assert_eq!((low, high), (0., 100.));
+        each(0);
     }
 }
