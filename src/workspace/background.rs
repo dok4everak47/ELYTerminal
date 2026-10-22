@@ -1,15 +1,17 @@
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, App, ImageSource, IntoElement, ObjectFit, ParentElement, Styled, StyledImage, div,
-    img,
+    AnyElement, App, ImageSource, ImgResourceLoader, IntoElement, ObjectFit, ParentElement,
+    RenderImage, Resource, Styled, StyledImage, Window, div, img,
 };
 
-use crate::settings::Settings;
+use crate::settings::{Settings, SettingsStore};
 
-/// The terminal's background image: the path it shows, and the path whose pixels gpui could not read.
+/// The terminal's background image: the path it shows, the pixels the window holds, and the path it could not read.
 pub struct Wallpaper {
     shown: String,
+    /// The decoded image whose tile the window holds, for dropping when the path changes.
+    loaded: Option<Arc<RenderImage>>,
     failed: Rc<RefCell<Option<String>>>,
 }
 
@@ -22,14 +24,32 @@ impl Wallpaper {
         }
         Self {
             shown,
+            loaded: None,
             failed: Rc::new(RefCell::new(None)),
         }
     }
 
-    /// Shows the image at `image`, and drops the one it showed from gpui's cache.
-    pub fn follow(&mut self, cx: &mut App, image: &str) {
+    /// Keeps the decoded image the window paints, so a path change can drop its tile.
+    pub fn settle(&mut self, window: &mut Window, cx: &mut App) {
+        let opacity = SettingsStore::get(cx).background_image_opacity;
+        if self.shown.is_empty() || opacity <= 0.0 {
+            return;
+        }
+        let resource = Resource::from(PathBuf::from(&self.shown));
+        if let Some(Ok(image)) = window.get_asset::<ImgResourceLoader>(&resource, cx) {
+            self.loaded = Some(image);
+        }
+    }
+
+    /// Shows the image at `image`, dropping the tile and the cache entry of the one it showed.
+    pub fn follow(&mut self, window: &mut Window, cx: &mut App, image: &str) {
         if image == self.shown {
             return;
+        }
+        if let Some(loaded) = self.loaded.take()
+            && let Err(error) = window.drop_image(loaded)
+        {
+            log::error!("app: the background image's tile stays: {error:#}");
         }
         if !self.shown.is_empty() {
             ImageSource::from(PathBuf::from(&self.shown)).remove_asset(cx);

@@ -153,7 +153,7 @@ impl Workspace {
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
                 let image = SettingsStore::get(cx).background_image.clone();
-                this.wallpaper.follow(cx, &image);
+                this.wallpaper.follow(window, cx, &image);
                 cx.notify();
             }),
             _acted: acted,
@@ -232,6 +232,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.background.fit(window);
+        self.wallpaper.settle(window, cx);
         let now = Instant::now();
         if let Some(wish) = ticking::reduced_motion()
             && cx.reduce_motion() != wish

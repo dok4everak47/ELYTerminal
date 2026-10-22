@@ -12,6 +12,8 @@ pub struct Ink {
     pub ansi: [Hsla; 16],
     pub fg: Hsla,
     pub bg: Hsla,
+    /// Whether a program set the ground, even to the theme's own color.
+    pub ground: bool,
     pub cursor: Hsla,
     pub cursor_text: Hsla,
     pub selection: Hsla,
@@ -32,6 +34,7 @@ impl Ink {
             ansi,
             fg: named(NamedColor::Foreground).unwrap_or(theme.foreground),
             bg: named(NamedColor::Background).unwrap_or(theme.background),
+            ground: set[NamedColor::Background].is_some(),
             cursor: named(NamedColor::Cursor).unwrap_or(theme.cursor),
             cursor_text: theme.cursor_text,
             selection: theme.selection_background,
@@ -173,9 +176,25 @@ mod tests {
             hsla(Rgb { r: 1, g: 2, b: 3 })
         );
         assert_eq!(ink.bg, hsla(Rgb { r: 9, g: 9, b: 9 }));
+        assert!(ink.ground, "a program's ground is its own");
         assert_eq!(
             ink.resolve(Color::Named(NamedColor::DimRed), &set),
             ink.ansi[1].opacity(DIM)
         );
+    }
+
+    #[test]
+    fn a_ground_the_program_set_counts_even_at_the_theme_color() {
+        let plain = ink(&Colors::default());
+        assert!(!plain.ground, "the theme grounds the terminal");
+        let mut set = Colors::default();
+        set[NamedColor::Background] = Some(Rgb {
+            r: 0x1e,
+            g: 0x1e,
+            b: 0x2e,
+        });
+        let own = ink(&set);
+        assert!(own.ground, "the program grounds the terminal");
+        assert_eq!(own.bg, plain.bg, "the theme's own color, yet a ground");
     }
 }
