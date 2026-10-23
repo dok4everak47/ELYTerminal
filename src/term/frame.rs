@@ -94,7 +94,8 @@ impl Frame {
 /// The screen as it shows now, scrolled back or not; `lit` matches wear their washes.
 pub fn frame<T: EventListener>(term: &Term<T>, ink: &Ink, lit: &[(Match, Hsla)]) -> Frame {
     let mut frame = Frame::default();
-    frame_into(term, ink, lit, &mut frame)
+    frame_into(term, ink, lit, &mut frame);
+    frame
 }
 
 /// Reads the screen into `out`, reusing its rows' buffers; `out` may hold more or fewer rows than the screen.
@@ -103,7 +104,7 @@ pub fn frame_into<T: EventListener>(
     ink: &Ink,
     lit: &[(Match, Hsla)],
     out: &mut Frame,
-) -> Frame {
+) {
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
     out.reset();
@@ -175,7 +176,6 @@ pub fn frame_into<T: EventListener>(
     out.caret = (0..out.rows.len() as i32)
         .contains(&row)
         .then_some((row as usize, at.column.0));
-    std::mem::take(out)
 }
 
 fn push(row: &mut Row, shown: char, style: Style) {
@@ -414,16 +414,14 @@ mod tests {
         let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
         let fresh = frame(&term, &ink, &[]);
         let mut pool = Frame::default();
-        let reused = frame_into(&term, &ink, &[], &mut pool);
+        frame_into(&term, &ink, &[], &mut pool);
+        assert_eq!(fresh, pool, "frame_into into a fresh buffer matches frame");
+        // A second pass into the same (now-filled) buffer must still match and must not blank it.
+        frame_into(&term, &ink, &[], &mut pool);
+        assert_eq!(fresh, pool, "frame_into reuse keeps the old frame intact");
         assert_eq!(
-            fresh, reused,
-            "frame_into into a fresh buffer matches frame"
-        );
-        // A second pass into the same (now-filled) buffer must still match.
-        let reused_again = frame_into(&term, &ink, &[], &mut pool);
-        assert_eq!(
-            fresh, reused_again,
-            "frame_into reuse keeps the old frame intact"
+            pool.rows[0].text, fresh.rows[0].text,
+            "reuse does not blank the grid"
         );
     }
 
