@@ -76,6 +76,14 @@ pub fn install(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// How a shell of this file name reads a path typed into it: PowerShell alone expands nothing inside single quotes.
+fn quoting(name: &str) -> Quote {
+    match name {
+        "pwsh" | "powershell" => Quote::PowerShell,
+        _ => Quote::Posix,
+    }
+}
+
 /// How to start `shell`, or the login shell when empty, in `cwd` so it reports its folder.
 pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
     let path = if shell.is_empty() {
@@ -93,10 +101,7 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
         cwd,
         env: Vec::new(),
         reports: true,
-        quote: match name.as_str() {
-            "pwsh" | "powershell" => Quote::PowerShell,
-            _ => Quote::Posix,
-        },
+        quote: quoting(&name),
     };
     let script = |name: &str| dir.join(name).display().to_string();
     // The zsh hooks are reachable on their own, for a config whose system /etc/zshenv takes ZDOTDIR back.

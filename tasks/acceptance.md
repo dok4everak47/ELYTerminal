@@ -155,6 +155,17 @@ What no check reached: no real KWin drew the blur; of Wayland desktops, only Hyp
 | The macOS menu bar | T22 | `shot` lists every item with its key | Pass |
 | The same shortcuts off macOS, Ctrl-Shift where they collide | T22 | xdotool on a real X11 window: select all, size, toggle, find, quit | Pass |
 
+## 12b. Taken from upstream
+
+| PRD line | Task | Evidence | Status |
+|---|---|---|---|
+| The terminal shows a scrollbar over its history, a drag moving the view | T70 | `scrollbar`'s unit test over the thumb's share, ratio and offset; `src/term/scrollbar.rs` is upstream T58's file unchanged; two review rounds, the second passing | Partial |
+| Fallback fonts, each checked as the terminal draws it, listed in Settings › Appearance | T71 | `fallbacks` tests in `settings`; live runs with a bad fallback (refused, naming `font_fallbacks`), a valid one, and an older file naming none; two review rounds | Partial |
+| A plain click on the line the shell reads moves its cursor there | T72 | `term::click` tests, 12 of them; a real bash 3.2 pty sending D without C, which round 1's fix covers; two review rounds | Partial |
+| Files dropped on the terminal type their paths, escaped for the session's shell | T73 | `term::drop` tests over spaces, quotes, `$`, globs, zsh's `^` and `~`, a newline and a name not in UTF-8, the output fed to real sh, bash and zsh and read back exactly; the shell-name mapping pinned by `each_shell_reads_a_dropped_path_the_way_it_reads_one` | Partial |
+
+These four are Partial because `shot` cannot produce a PNG on this machine — Screen Recording is denied — so no round saw the thumb drawn, a fallback glyph rendered, a click move a cursor or a drop land in a window. The code, the unit tests and the real-shell checks stand in their place; a capture on a machine that grants Screen Recording would close them.
+
 ## 13. Acceptance
 
 | PRD line | Evidence | Status |

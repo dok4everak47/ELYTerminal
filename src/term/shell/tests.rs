@@ -440,3 +440,14 @@ fn an_unknown_shell_starts_without_integration() {
         )]
     );
 }
+
+#[test]
+fn each_shell_reads_a_dropped_path_the_way_it_reads_one() {
+    for name in ["pwsh", "powershell"] {
+        assert_eq!(quoting(name), Quote::PowerShell, "{name}");
+    }
+    // Every other shell this tree integrates with escapes a path as a POSIX shell does.
+    for name in ["sh", "bash", "zsh", "fish", "swsh", ""] {
+        assert_eq!(quoting(name), Quote::Posix, "{name}");
+    }
+}

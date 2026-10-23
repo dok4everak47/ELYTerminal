@@ -58,6 +58,8 @@ Ghostty is the bar for what the terminal does. ELYTerminal owns its engine on `a
 - IME: marked text drawn at the cursor; committed text sent to the program.
 - Mouse: select by character, word (double press) and line (triple press); Shift extends; mouse reporting (X10, normal, button, any; SGR and UTF-8); wheel scrolls back, or reports, or sends arrows on the alternate screen.
 - Clipboard: copy, paste (bracketed when asked), copy on select per setting, OSC 52 writes.
+- Files dropped on the terminal type their paths, each escaped for the session's own shell and followed by a space, sent as a paste; a path not in UTF-8 or holding a control character is refused.
+- Click to move: while OSC 133 says the shell reads a line, a plain click on that line moves the shell's cursor there, as Ghostty does; a shell whose prompt says `click_events`, as fish from 4.1, hears the click as a mouse report instead.
 - Links: OSC 8 and plain URLs; Cmd-press (Ctrl-press off macOS) opens them. Inside herdr, while it takes the mouse, herdr opens them, web links only, as herdr does, whole where its pane wraps them, and underlines them while the key is held; with Shift the terminal opens what it sees.
 - Focus reporting, title (OSC 0/2), scrollback limit per setting, find in scrollback (Ely's `FindWidget`).
 - Bell: no sound. The session row marks it until the session is shown.
