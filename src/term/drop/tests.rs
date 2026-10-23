@@ -47,3 +47,49 @@ fn a_path_with_a_control_character_types_nothing() {
         assert!(error.to_string().contains("control character"), "{error}");
     }
 }
+
+#[test]
+fn a_path_not_in_utf_8_is_refused_by_name() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+    let path = PathBuf::from(OsString::from_vec(b"/tmp/a\xffb".to_vec()));
+    let error = typed(&[path], Quote::Posix).unwrap_err();
+    let said = format!("{error:#}");
+    assert!(said.contains("is no UTF-8 a session can type"), "{said}");
+}
+
+#[test]
+fn real_shells_read_a_dropped_path_back_whole() {
+    let paths = [
+        "/tmp/my file.png",
+        "/tmp/it's (1)&$x",
+        "/tmp/a^b~c#d",
+        "/tmp/中文 b",
+        "/tmp/back\\slash",
+        "/tmp/glob*?[x]",
+        "/tmp/a{b,c}",
+    ];
+    let typed = typed_as(Quote::Posix, &paths);
+    // The typed words go in unquoted, so the shell splits them as it would a prompt's line.
+    let words = format!("set -- {typed}\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done");
+    // zsh turns extendedglob on, where `^` is a pattern's own; the owner's shell runs it.
+    let shells = [
+        ("sh", String::new()),
+        ("bash", String::new()),
+        ("zsh", "setopt extendedglob\n".to_string()),
+    ];
+    for (shell, prelude) in shells {
+        let script = format!("{prelude}{words}");
+        let run = std::process::Command::new(shell)
+            .args(["-c", &script])
+            .output()
+            .unwrap_or_else(|error| panic!("{shell}: {error}"));
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{shell}: {stderr}");
+        let read: Vec<&str> = std::str::from_utf8(&run.stdout)
+            .expect("utf-8")
+            .lines()
+            .collect();
+        assert_eq!(read, paths, "{shell} read the words back changed");
+    }
+}
