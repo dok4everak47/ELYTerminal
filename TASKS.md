@@ -190,3 +190,13 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 41. DeepSeek Harness
 
 - [ ] T69 DeepSeek Harness's sessions show its critter, which the owner asked for: the foreground detector names `dsh` by file name, and also by the `bin.js` a `dsh` shim `exec`s node on, under `@deepseek-ai/dsh/lib/` or `deepseek-harness/apps/cli/lib/`, since that launcher leaves no `dsh` in the leader's own name; `dsh` names it as a report's app too, and its row draws the construct every agent but Claude and Hermes has, in DeepSeek's blue. Settings installs no hook for it — its hooks are Claude Code's own shape, read from a `hooks.json` — so its state comes from the foreground alone.
+
+## 42. Upstream, taken one by one
+
+- [ ] T70 The terminal shows a scrollbar over its history, taken from upstream T58: a thumb along the right edge, in Ely's sizes and colors, stands where the view stands in the history and a drag moves the view through it; it stays hidden without history, as on the alternate screen, and it answers the wheel a program has taken for the mouse.
+
+- [ ] T71 Fallback fonts, taken from upstream T60: `font_fallbacks` lists installed families the terminal tries in order for a character Font family lacks, through gpui's `Font::fallbacks`; each must load as the terminal draws it or the save is refused naming the field; Settings › Appearance lists one `FontPicker` per family with a remove button, then Add fallback, and a file from before reads as no fallbacks.
+
+- [ ] T72 A plain click on the line the shell reads moves its cursor there, taken from upstream T59: while OSC 133 says the shell reads a line, a click that stays in its cell, past the prompt the cursor's line shows, sends Left or Right arrows through the key encoder, one per character, soft wraps joined; never on the alternate screen, under mouse tracking or with a selection. A shell whose prompt says `click_events`, as fish from 4.1 does, hears the click as an SGR press and moves its own cursor instead.
+
+- [ ] T73 Files dropped on the terminal type their paths, taken from upstream T66: each escaped for the session's own shell and followed by a space, sent as a paste; a POSIX shell escapes the characters it reads specially, zsh's `^` and `~` among them, and PowerShell single-quotes the path with its quotes doubled. A path not in UTF-8 or holding a control character stops the drop, logged. `shot` plays a drop with `drop@x,y`, its paths in `SHOT_DROP`.
