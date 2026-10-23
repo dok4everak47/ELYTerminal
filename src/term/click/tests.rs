@@ -188,6 +188,17 @@ fn input_reads_the_line_its_prompt_started() {
 }
 
 #[test]
+fn a_command_that_ends_stops_the_shell_reading_a_line() {
+    assert_eq!(Shell::Reading(Click::Arrows).done(), Shell::Busy);
+    assert_eq!(
+        Shell::Reading(Click::Absolute).done(),
+        Shell::Busy,
+        "a shell that sends D without C, as bash 3.2 does, reads no line after its command"
+    );
+    assert_eq!(Shell::Prompting(Click::Relative).done(), Shell::Busy);
+}
+
+#[test]
 fn a_prompt_that_prints_nothing_starts_the_input_at_its_first_typed_cell() {
     let empty = "\x1b]133;A;click_events=1\x07\x1b]133;B\x07";
     let typed = term(20, &format!("echo hi\r\nhi\r\n{empty}abcdef"));

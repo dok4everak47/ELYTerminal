@@ -37,6 +37,11 @@ impl Shell {
             Self::Busy => Self::Reading(Click::Arrows),
         }
     }
+
+    /// The shell after D: the command ended, so it reads no line, even from a shell that sends no C.
+    pub fn done(self) -> Self {
+        Self::Busy
+    }
 }
 
 /// Arrows from the cursor to `click`, right positive; none when `click` lies off the input after the cursor's prompt, soft wraps joined.

@@ -275,7 +275,11 @@ impl TerminalView {
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
                 PtyEvent::Mouse(mode) => self.mouse = mode,
-                PtyEvent::Mark(Mark::Done(status)) => self.finished(status, cx),
+                // D ends the command: the shell reads no line, though a shell sending no C never said it ran one.
+                PtyEvent::Mark(Mark::Done(status)) => {
+                    self.shell = self.shell.done();
+                    self.finished(status, cx);
+                }
                 // A new prompt ends what was working, waiting or idle; done and error stay.
                 PtyEvent::Mark(Mark::Prompt(click)) => {
                     self.shell = click::Shell::Prompting(click);
