@@ -193,7 +193,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 
 ## 42. Upstream, taken one by one
 
-- [ ] T70 The terminal shows a scrollbar over its history, taken from upstream T58: a thumb along the right edge, in Ely's sizes and colors, stands where the view stands in the history and a drag moves the view through it; it stays hidden without history, as on the alternate screen, and it answers the wheel a program has taken for the mouse.
+- [x] T70 The terminal shows a scrollbar over its history, taken from upstream T58: a thumb along the right edge, in Ely's sizes and colors, stands where the view stands in the history and a drag moves the view through it; it stays hidden without history, as on the alternate screen, and it answers the wheel a program has taken for the mouse.
 
 - [ ] T71 Fallback fonts, taken from upstream T60: `font_fallbacks` lists installed families the terminal tries in order for a character Font family lacks, through gpui's `Font::fallbacks`; each must load as the terminal draws it or the save is refused naming the field; Settings › Appearance lists one `FontPicker` per family with a remove button, then Add fallback, and a file from before reads as no fallbacks.
 
