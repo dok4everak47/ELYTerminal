@@ -20,7 +20,7 @@ pub fn load_font(font: &Font, system: &TextSystem) -> anyhow::Result<FontId> {
     let loaded = system.get_font_for_id(id);
     anyhow::ensure!(
         loaded.is_some_and(|loaded| loaded.family == font.family),
-        "font_family is {:?}, which the terminal cannot load",
+        "the terminal cannot load {:?}",
         font.family
     );
     Ok(id)

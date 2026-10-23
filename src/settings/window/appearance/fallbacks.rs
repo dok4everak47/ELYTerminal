@@ -51,31 +51,35 @@ impl SettingsWindow {
                 )
         };
         let rows = families.iter().enumerate().map(|(index, family)| {
-            let picker = FontPicker::new(("font_fallback", index), &self.fallbacks[index])
+            let picker = FontPicker::new(keyed(&self.fallbacks[index]), &self.fallbacks[index])
                 .selected(family.clone())
                 .on_change(pick(&this, index));
             let remove = IconButton::new(("remove_fallback", index), IconName::X).on_click({
                 let (this, family) = (this.clone(), family.clone());
-                move |_, _, cx| {
-                    set(
-                        &this,
-                        format!("font_fallbacks drops {family:?}"),
-                        cx,
-                        |settings| {
-                            settings.font_fallbacks.remove(index);
-                        },
-                    );
+                move |_, window, cx| {
+                    let dropped = format!("font_fallbacks drops {family:?}");
+                    let removed = set(&this, dropped, cx, |settings| {
+                        settings.font_fallbacks.remove(index);
+                    });
+                    // Each input left keeps its own family, and none the dropped one.
+                    if removed {
+                        this.update(cx, |this, _| this.fallbacks.remove(index));
+                        window.blur(cx);
+                    }
                 }
             });
             row(index, picker, remove)
         });
         let next = families.len();
         let add = if self.adding {
-            let picker = FontPicker::new(("font_fallback", next), &self.fallbacks[next])
+            let picker = FontPicker::new(keyed(&self.fallbacks[next]), &self.fallbacks[next])
                 .on_change(pick(&this, next));
             let cancel = IconButton::new("cancel_fallback", IconName::X).on_click({
                 let this = this.clone();
-                move |_, _, cx| this.update(cx, |this, cx| this.leave_adding(cx))
+                move |_, window, cx| {
+                    this.update(cx, |this, cx| this.leave_adding(cx));
+                    window.blur(cx);
+                }
             });
             row(next, picker, cancel)
         } else {
@@ -105,6 +109,11 @@ impl SettingsWindow {
         self.adding = false;
         cx.notify();
     }
+}
+
+/// A fallback picker's id, its input's: Ely's combobox keeps state by id and listens to the input it met first.
+fn keyed(input: &Entity<TextInput>) -> (&'static str, u64) {
+    ("font_fallback", input.entity_id().as_u64())
 }
 
 /// Saves the family picked at fallback `index`, past the last adds one; a refusal shows the saved family again, the list closed.
