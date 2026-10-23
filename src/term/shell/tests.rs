@@ -293,7 +293,11 @@ fn zsh_says_why_it_marks_no_prompt_without_prompt_percent() {
     run.send("false");
     let ended = [Mark::Output, Mark::Done(Some(1))];
     run.until("the command's marks", |run| run.marks.ends_with(&ended));
-    assert!(!run.marks.iter().any(|m| matches!(m, Mark::Prompt(_))), "{:?}", run.marks);
+    assert!(
+        !run.marks.iter().any(|m| matches!(m, Mark::Prompt(_))),
+        "{:?}",
+        run.marks
+    );
     run.finish();
 }
 
