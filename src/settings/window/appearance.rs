@@ -22,6 +22,8 @@ use crate::{
     themes::{self, TerminalTheme},
 };
 
+mod fallbacks;
+
 /// Each cursor style, its key and its name.
 const CURSORS: [(CursorStyle, &str, &str); 4] = [
     (CursorStyle::Block, "block", "Block"),
@@ -79,6 +81,7 @@ impl SettingsWindow {
             });
         let font = SettingsSection::new("Font")
             .row(SettingsRow::new("Family").control(div().w(theme.prose_width()).child(family)))
+            .row(self.fallbacks_row(cx))
             .row(SettingsRow::new("Size").control(self.number(
                 "font_size",
                 settings.font_size,
