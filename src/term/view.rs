@@ -18,6 +18,7 @@ use gpui::{
 
 use super::{
     agent::Agent,
+    click,
     find::Finder,
     fonts::look,
     frame::frame,
@@ -87,6 +88,8 @@ pub struct TerminalView {
     pub(super) ended: Option<i32>,
     /// A command started, as OSC 133 C says, since the last one ended.
     pub(super) ran: bool,
+    /// Where the shell stands, as its OSC 133 marks say.
+    pub(super) shell: click::Shell,
     /// The system notifications it posted.
     pub(super) notices: Notices,
     /// The program's title; empty while it names none.
@@ -150,6 +153,7 @@ impl TerminalView {
             records: Records::default(),
             ended: None,
             ran: false,
+            shell: click::Shell::Busy,
             notices: Notices::default(),
             title: String::new(),
             front: true,
@@ -276,12 +280,13 @@ impl TerminalView {
                 PtyEvent::Mouse(mode) => self.mouse = mode,
                 PtyEvent::Mark(Mark::Done(status)) => self.finished(status, cx),
                 // A new prompt ends what was working, waiting or idle; done and error stay.
-                PtyEvent::Mark(Mark::Prompt) => {
+                PtyEvent::Mark(Mark::Prompt(click)) => {
+                    self.shell = click::Shell::Prompting(click);
                     self.records.prompt();
                     self.restate(cx);
                 }
-                PtyEvent::Mark(Mark::Output) => self.ran = true,
-                PtyEvent::Mark(_) => {}
+                PtyEvent::Mark(Mark::Output) => (self.ran, self.shell) = (true, click::Shell::Busy),
+                PtyEvent::Mark(Mark::Input) => self.shell = self.shell.reads(),
                 PtyEvent::Status(status) => self.heard(status, cx),
                 PtyEvent::Ask(ask) => {
                     self.ask(ask, cx);

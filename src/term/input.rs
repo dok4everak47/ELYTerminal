@@ -120,6 +120,19 @@ impl TerminalView {
         }
     }
 
+    /// Presses and lets go of `name` without modifiers, as the keyboard would.
+    pub(super) fn tap_key(&mut self, name: &str, cx: &mut Context<Self>) {
+        let keystroke = Keystroke {
+            modifiers: Default::default(),
+            key: name.into(),
+            key_char: None,
+        };
+        let facts = Facts::default();
+        if self.send(&keystroke, Action::Press, facts, cx).is_some() {
+            self.send(&keystroke, Action::Release, facts, cx);
+        }
+    }
+
     /// Sends what `keystroke` means to the program: none when it is text the input method types.
     fn send(
         &mut self,

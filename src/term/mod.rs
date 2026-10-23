@@ -1,5 +1,6 @@
 mod agent;
 mod boxes;
+mod click;
 pub(crate) mod consent;
 mod find;
 pub mod frame;
