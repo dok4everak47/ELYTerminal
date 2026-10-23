@@ -195,7 +195,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 
 - [x] T70 The terminal shows a scrollbar over its history, taken from upstream T58: a thumb along the right edge, in Ely's sizes and colors, stands where the view stands in the history and a drag moves the view through it; it stays hidden without history, as on the alternate screen, and it answers the wheel a program has taken for the mouse.
 
-- [ ] T71 Fallback fonts, taken from upstream T60: `font_fallbacks` lists installed families the terminal tries in order for a character Font family lacks, through gpui's `Font::fallbacks`; each must load as the terminal draws it or the save is refused naming the field; Settings › Appearance lists one `FontPicker` per family with a remove button, then Add fallback, and a file from before reads as no fallbacks.
+- [x] T71 Fallback fonts, taken from upstream T60: `font_fallbacks` lists installed families the terminal tries in order for a character Font family lacks, through gpui's `Font::fallbacks`; each must load as the terminal draws it or the save is refused naming the field; Settings › Appearance lists one `FontPicker` per family with a remove button, then Add fallback, and a file from before reads as no fallbacks.
 
 - [ ] T72 A plain click on the line the shell reads moves its cursor there, taken from upstream T59: while OSC 133 says the shell reads a line, a click that stays in its cell, past the prompt the cursor's line shows, sends Left or Right arrows through the key encoder, one per character, soft wraps joined; never on the alternate screen, under mouse tracking or with a selection. A shell whose prompt says `click_events`, as fish from 4.1 does, hears the click as an SGR press and moves its own cursor instead.
 
