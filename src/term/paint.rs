@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{collections::hash_map::DefaultHasher, hash::Hasher, rc::Rc};
 
 use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::{
@@ -116,7 +116,9 @@ fn paint_preedit(
     let runs = runs(text, &style, look.fg, look, window);
     let width = window
         .text_system()
-        .shape_line(text.to_string().into(), look.size, &runs, None)
+        .shape_line_by_hash(hash(text), text.len(), look.size, &runs, None, || {
+            text.to_string().into()
+        })
         .width
         .max(cell.width);
     window.paint_quad(fill(Bounds::new(corner, size(width, cell.height)), look.bg));
@@ -235,10 +237,14 @@ fn draw(
     look: &Look,
     window: &mut Window,
 ) {
-    let shaped =
-        window
-            .text_system()
-            .shape_line(content.to_string().into(), look.size, runs, force);
+    let shaped = window.text_system().shape_line_by_hash(
+        hash(content),
+        content.len(),
+        look.size,
+        runs,
+        force,
+        || content.to_string().into(),
+    );
     let baseline = top.y + look.baseline;
     for run in &shaped.runs {
         for glyph in &run.glyphs {
@@ -276,7 +282,6 @@ fn color_at(runs: &[TextRun], index: usize) -> Hsla {
 fn upward(y: Pixels) -> Pixels {
     -y
 }
-
 #[cfg(not(target_os = "macos"))]
 fn upward(y: Pixels) -> Pixels {
     y
@@ -445,6 +450,13 @@ fn paint_cursor(
         }
         CursorShape::Hidden => {}
     }
+}
+
+/// A line's content hash for the text-layout cache; collisions draw the wrong glyphs and are accepted by gpui's contract.
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(text.as_bytes());
+    hasher.finish()
 }
 
 #[cfg(test)]

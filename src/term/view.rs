@@ -21,7 +21,7 @@ use super::{
     click,
     find::Finder,
     fonts::look,
-    frame::frame,
+    frame::{Frame, frame, frame_into},
     ink::Ink,
     input::{self, Find, Held, NextPrompt, PreviousPrompt},
     marks::Mark,
@@ -96,6 +96,8 @@ pub struct TerminalView {
     /// Its window is active.
     pub(super) active: bool,
     cell: (u16, u16),
+    /// The last frame's buffer, reused when its paint is done to skip a fresh heap allocation.
+    last_frame: Option<Rc<Frame>>,
     /// Focused in an active window, as the program last heard.
     focused: bool,
     blinking: bool,
@@ -156,6 +158,7 @@ impl TerminalView {
             front: true,
             active: false,
             cell: (8, 16),
+            last_frame: None,
             focused: false,
             blinking: false,
             shown: true,
@@ -356,14 +359,36 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = SettingsStore::get(cx).clone();
-        let theme = themes::active(&settings, window.appearance(), cx);
+        // The settings' values render needs, copied out so cx may be borrowed mutably below.
+        let settings = SettingsStore::get(cx);
+        let theme = themes::active(settings, window.appearance(), cx);
+        let padding = (settings.padding_x, settings.padding_y);
+        let ground = (
+            settings.background_image.clone(),
+            settings.background_image_opacity,
+            settings.background_opacity,
+        );
+        let font = (
+            settings.font_family.clone(),
+            settings.font_fallbacks.clone(),
+            settings.ligatures,
+            settings.line_height,
+        );
         let term = self.pty.term.lock();
         let ink = Ink::new(&theme, term.colors());
         let lit = self.finder.as_ref().map_or_else(Vec::new, |finder| {
             finder.lit(&term, cx.theme().colors.warning)
         });
-        let shown = frame(&term, &ink, &lit);
+        let shown = self
+            .last_frame
+            .take()
+            .and_then(|frame| Rc::try_unwrap(frame).ok())
+            .map(|mut frame| {
+                frame_into(&term, &ink, &lit, &mut frame);
+                Rc::new(frame)
+            })
+            .unwrap_or_else(|| Rc::new(frame(&term, &ink, &lit)));
+        self.last_frame = Some(shown.clone());
         let blinks = term.cursor_style().blinking;
         let span = Span::of(&term);
         drop(term);
@@ -402,11 +427,13 @@ impl Render for TerminalView {
             .on_scroll_wheel(cx.listener(Self::wheel))
             .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| view.drop_paths(paths, cx)))
             .size_full()
-            .px(px(settings.padding_x))
-            .py(px(settings.padding_y))
+            .px(px(padding.0))
+            .py(px(padding.1))
             // The glass grounds the theme's background; a ground the program set paints whole over a drawn image.
             .when(ink.ground, |root| {
-                root.bg(ink.bg.alpha(wallpaper::ground_alpha(window, cx, &settings)))
+                root.bg(ink.bg.alpha(wallpaper::ground_alpha(
+                    window, cx, &ground.0, ground.1, ground.2,
+                )))
             });
         let root = [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
             .into_iter()
@@ -414,20 +441,22 @@ impl Render for TerminalView {
                 root.on_mouse_up(button, cx.listener(Self::mouse_up))
                     .on_mouse_up_out(button, cx.listener(Self::mouse_up))
             });
-        let root = match look(&settings, zoom::size(cx), &ink, window) {
+        let root = match look(
+            &font.0,
+            &font.1,
+            font.2,
+            font.3,
+            zoom::size(cx),
+            &ink,
+            window,
+        ) {
             Ok(look) => {
                 self.cell = (
                     f32::from(look.cell.width).round() as u16,
                     f32::from(look.cell.height).round() as u16,
                 );
                 let preedit = self.marked.clone();
-                root.child(paint::grid(
-                    cx.entity(),
-                    Rc::new(shown),
-                    cursor,
-                    preedit,
-                    look,
-                ))
+                root.child(paint::grid(cx.entity(), shown, cursor, preedit, look))
             }
             Err(error) => {
                 log::error!("terminal {}: {error:#}", self.pty.pid);

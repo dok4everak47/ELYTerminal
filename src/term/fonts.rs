@@ -6,7 +6,6 @@ use gpui::{
 };
 
 use super::{ink::Ink, paint::Look};
-use crate::settings::Settings;
 
 /// The bundled Nerd Font that draws icons any font lacks; gpui loads no font without an `m`.
 pub const ICONS: &str = "JetBrainsMono Nerd Font Mono";
@@ -28,20 +27,22 @@ pub fn load_font(font: &Font, system: &TextSystem) -> anyhow::Result<FontId> {
 
 /// Font, cell and metrics at `points` on this window.
 pub(super) fn look(
-    settings: &Settings,
+    family: &str,
+    fallbacks: &[String],
+    ligatures: bool,
+    line_height: f32,
     points: f32,
     ink: &Ink,
     window: &Window,
 ) -> anyhow::Result<Look> {
     let font = Font {
-        family: settings.font_family.clone().into(),
-        features: if settings.ligatures {
+        family: family.into(),
+        features: if ligatures {
             FontFeatures::default()
         } else {
             FontFeatures::disable_ligatures()
         },
-        fallbacks: (!settings.font_fallbacks.is_empty())
-            .then(|| FontFallbacks::from_fonts(settings.font_fallbacks.clone())),
+        fallbacks: (!fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(fallbacks.to_vec())),
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
     };
@@ -50,13 +51,10 @@ pub(super) fn look(
     let id = load_font(&font, system)?;
     let advance = system
         .advance(id, text, 'M')
-        .map_err(|error| anyhow::anyhow!("{} cannot measure M: {error}", settings.font_family))?;
+        .map_err(|error| anyhow::anyhow!("{family} cannot measure M: {error}"))?;
     let scale = window.scale_factor();
     let snap = |length: Pixels| px((f32::from(length) * scale).round() / scale);
-    let cell = size(
-        snap(advance.width).max(px(1.)),
-        snap(text * settings.line_height),
-    );
+    let cell = size(snap(advance.width).max(px(1.)), snap(text * line_height));
     let (ascent, descent) = (system.ascent(id, text), system.descent(id, text).abs());
     let icons = Font {
         family: ICONS.into(),

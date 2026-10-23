@@ -57,7 +57,7 @@ pub struct Cursor {
 }
 
 /// A terminal's screen as it paints.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     pub rows: Vec<Row>,
     pub cursor: Option<Cursor>,
@@ -83,11 +83,39 @@ impl Frame {
     }
 }
 
+impl Frame {
+    /// Fills `out` with the screen and returns it, keeping each row's allocations.
+    pub fn reset(&mut self) {
+        self.cursor = None;
+        self.caret = None;
+    }
+}
+
 /// The screen as it shows now, scrolled back or not; `lit` matches wear their washes.
 pub fn frame<T: EventListener>(term: &Term<T>, ink: &Ink, lit: &[(Match, Hsla)]) -> Frame {
+    let mut frame = Frame::default();
+    frame_into(term, ink, lit, &mut frame)
+}
+
+/// Reads the screen into `out`, reusing its rows' buffers; `out` may hold more or fewer rows than the screen.
+pub fn frame_into<T: EventListener>(
+    term: &Term<T>,
+    ink: &Ink,
+    lit: &[(Match, Hsla)],
+    out: &mut Frame,
+) -> Frame {
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
-    let mut rows = vec![Row::default(); term.screen_lines()];
+    out.reset();
+    out.rows.truncate(term.screen_lines());
+    while out.rows.len() < term.screen_lines() {
+        out.rows.push(Row::default());
+    }
+    for row in &mut out.rows {
+        row.text.clear();
+        row.runs.clear();
+        row.alone.clear();
+    }
     let at = content.cursor.point;
     let mut cursor = None;
     for indexed in content.display_iter {
@@ -127,7 +155,7 @@ pub fn frame<T: EventListener>(term: &Term<T>, ink: &Ink, lit: &[(Match, Hsla)])
         } else {
             cell.c
         };
-        push(&mut rows[row], shown, look);
+        push(&mut out.rows[row], shown, look);
         if point == at && content.cursor.shape != CursorShape::Hidden {
             cursor = Some(Cursor {
                 row,
@@ -139,18 +167,15 @@ pub fn frame<T: EventListener>(term: &Term<T>, ink: &Ink, lit: &[(Match, Hsla)])
             });
         }
         if let Some(alone) = alone {
-            rows[row].alone.push((point.column.0, alone, look));
+            out.rows[row].alone.push((point.column.0, alone, look));
         }
     }
     let row = at.line.0 + offset;
-    let caret = (0..rows.len() as i32)
+    out.cursor = cursor;
+    out.caret = (0..out.rows.len() as i32)
         .contains(&row)
         .then_some((row as usize, at.column.0));
-    Frame {
-        rows,
-        cursor,
-        caret,
-    }
+    std::mem::take(out)
 }
 
 fn push(row: &mut Row, shown: char, style: Style) {
@@ -378,6 +403,27 @@ mod tests {
             grounds(&shown)[3],
             (1, Some(ink.selection)),
             "the selection wins"
+        );
+    }
+
+    #[test]
+    fn frame_into_reuses_buffers_and_matches_frame() {
+        let mut term = Term::new(Config::default(), &TermSize::new(12, 3), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, "ab中d\r\ne\u{301}f".as_bytes());
+        let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
+        let fresh = frame(&term, &ink, &[]);
+        let mut pool = Frame::default();
+        let reused = frame_into(&term, &ink, &[], &mut pool);
+        assert_eq!(
+            fresh, reused,
+            "frame_into into a fresh buffer matches frame"
+        );
+        // A second pass into the same (now-filled) buffer must still match.
+        let reused_again = frame_into(&term, &ink, &[], &mut pool);
+        assert_eq!(
+            fresh, reused_again,
+            "frame_into reuse keeps the old frame intact"
         );
     }
 

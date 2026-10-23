@@ -158,6 +158,7 @@ impl Rig {
         let whole = shift(TransformationMatrix::unit(), by((pose.shake, -pose.lift)));
         let breath = shift(whole, by((0.0, -pose.bob)));
         let head = turn(breath, at((256.0, 236.0)), pose.tilt);
+        // Each layer's SVG rasterizes once per (path, size × scale × 2) into the window's atlas and is never evicted; the key is constant on one display, so a move across scale factors leaves at most one stale tile per layer.
         for (part, key, svg) in &self.layers {
             let Some((matrix, alpha)) = moved(part, pose, [whole, head], &at, &by) else {
                 continue;

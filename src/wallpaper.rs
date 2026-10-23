@@ -34,6 +34,10 @@ impl Wallpaper {
     pub fn settle(&mut self, window: &mut Window, cx: &mut App) {
         let opacity = SettingsStore::get(cx).background_image_opacity;
         if self.shown.is_empty() || opacity <= 0.0 {
+            // An image nothing draws still holds its pixels and the window's tile; let both go.
+            if self.loaded.is_some() {
+                self.drop_loaded(window, cx, "the background image no longer draws");
+            }
             return;
         }
         if let Some(image) = decoded(window, cx, &self.shown) {
@@ -46,6 +50,18 @@ impl Wallpaper {
         if image == self.shown {
             return;
         }
+        self.drop_loaded(window, cx, "the background image changed");
+        self.shown = image.to_string();
+        *self.failed.borrow_mut() = None;
+        if image.is_empty() {
+            log::info!("app: the terminal shows no background image");
+        } else {
+            log::info!("app: the terminal's background image is {image:?}");
+        }
+    }
+
+    /// Drops the decoded image and the cache entry of the path it came from.
+    fn drop_loaded(&mut self, window: &mut Window, cx: &mut App, why: &str) {
         if let Some(loaded) = self.loaded.take()
             && let Err(error) = window.drop_image(loaded)
         {
@@ -53,13 +69,7 @@ impl Wallpaper {
         }
         if !self.shown.is_empty() {
             ImageSource::from(PathBuf::from(&self.shown)).remove_asset(cx);
-        }
-        self.shown = image.to_string();
-        *self.failed.borrow_mut() = None;
-        if image.is_empty() {
-            log::info!("app: the terminal shows no background image");
-        } else {
-            log::info!("app: the terminal's background image is {image:?}");
+            log::info!("app: {why}, its pixels dropped");
         }
     }
 
@@ -146,15 +156,16 @@ fn drawn(window: &mut Window, cx: &mut App, image: &str, opacity: f32) -> bool {
 }
 
 /// The alpha a program's ground paints at: whole over a drawn image, else the window's.
-pub fn ground_alpha(window: &mut Window, cx: &mut App, settings: &Settings) -> f32 {
-    if drawn(
-        window,
-        cx,
-        &settings.background_image,
-        settings.background_image_opacity,
-    ) {
+pub fn ground_alpha(
+    window: &mut Window,
+    cx: &mut App,
+    image: &str,
+    image_opacity: f32,
+    background_opacity: f32,
+) -> f32 {
+    if drawn(window, cx, image, image_opacity) {
         1.0
     } else {
-        settings.background_opacity
+        background_opacity
     }
 }
