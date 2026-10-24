@@ -121,6 +121,25 @@ fn dsh_tui_s_launcher_names_it_where_its_script_s_own_name_does_not() {
 }
 
 #[test]
+fn a_python_s_inline_script_names_the_agent_its_launcher_hides() {
+    // Hermes runs as `python3 -I -c`, so neither its exe nor its first two arguments name it; only the script's text carries `hermes-agent`.
+    let python = Path::new("/Users/x/.hermes/tools/python-3.14.9/bin/python3");
+    let script = "import os, sys\nsys.path.insert(0, '/Users/x/.hermes/hermes-agent')\nfrom hermes_cli.main import main\nsys.exit(main())";
+    assert_eq!(
+        of(Some(python), &args(&["python3", "-I", "-c", script])),
+        Some(Agent::Hermes)
+    );
+    // Another program's inline script names nothing.
+    let theirs = "import os\nprint('hi')";
+    assert_eq!(
+        of(Some(python), &args(&["python3", "-I", "-c", theirs])),
+        None
+    );
+    // No `-c`, so no script is read.
+    assert_eq!(of(Some(python), &args(&["python3", "-I"])), None);
+}
+
+#[test]
 fn a_name_is_read_without_its_folders_or_its_case() {
     assert_eq!(of(Some(Path::new("/opt/CLAUDE")), &[]), Some(Agent::Claude));
     assert_eq!(of(None, &args(&["/opt/GEMINI"])), Some(Agent::Gemini));

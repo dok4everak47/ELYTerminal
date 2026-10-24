@@ -151,12 +151,26 @@ fn path_named(path: &str) -> Option<Agent> {
     })
 }
 
-/// The agent `exe` and `args` name, if either does: a wrapper script or the node running it stands where the tool's own name would, so the first two arguments are read too.
+/// The agent `exe` and `args` name, if either does: a wrapper script or the node running it stands where the tool's own name would, so the first two arguments are read too, and a python's inline script, where Hermes' launcher leaves its name alone.
 pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
     exe.and_then(|exe| path_named(&exe.to_string_lossy()))
         .or_else(|| args.first().and_then(|arg| path_named(arg)))
         .or_else(|| args.get(1).and_then(|arg| path_named(arg)))
+        .or_else(|| scripted(args))
 }
+
+/// The agent a python's inline `-c` script names: Hermes' launcher is `python3 -I -c`, whose text alone carries `hermes-agent`.
+fn scripted(args: &[String]) -> Option<Agent> {
+    let script = args.iter().position(|arg| arg == "-c")?;
+    let text = args.get(script + 1)?;
+    FOLDERS
+        .iter()
+        .find(|(folder, _)| text.contains(folder))
+        .map(|(_, agent)| *agent)
+}
+
+/// The folder a launcher's inline script names, where no file does: Hermes' carries its checkout alone.
+const FOLDERS: &[(&str, Agent)] = &[("/hermes-agent", Agent::Hermes)];
 
 /// `dst` (`dsh-tui`) keeps its own node process as the foreground leader and runs the chosen backend as a child of it, so the foreground detector only ever sees DeepSeek. The backend — `claude`, `codex` — hangs below the launcher in the process tree, where `of` cannot reach it; walk the session's descendants for one it names.
 pub(crate) fn dispatch(session_pid: u32) -> Option<Agent> {
