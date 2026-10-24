@@ -48,6 +48,8 @@ pub struct Session {
     pub waiting: bool,
     /// The colour its row wears, if any.
     pub accent: Option<Accent>,
+    /// Pinned above the unpinned, as Tellurion's sidebar does.
+    pub pinned: bool,
     /// Whether the pointer is over its row, which shows the chip.
     pub hovered: bool,
     /// The look its mark shows, and since when.
@@ -98,9 +100,9 @@ impl Session {
 
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
     pub fn note(&mut self, now: Instant, cx: &App, row: bool, sigil: bool) -> Option<Duration> {
-        let shows = self.looks(cx).or_else(|| {
-            Self::idle_look(status::agent(self, cx).is_some(), self.look.is_some())
-        });
+        let shows = self
+            .looks(cx)
+            .or_else(|| Self::idle_look(status::agent(self, cx).is_some(), self.look.is_some()));
         // A progress report changes the look but not the state the clock times.
         match (self.look, shows) {
             (Some((shown, since)), Some(shows)) if shown.same_state(shows) => {

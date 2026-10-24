@@ -23,6 +23,7 @@ pub fn menu(
     let downwards = workspace.clone();
     let others = workspace.clone();
     let close = workspace.clone();
+    let pinner = workspace.clone();
     let mut colors = Menu::new().item(
         MenuItem::radio("None", session.accent.is_none()).on_click(wearing(workspace, pid, None)),
     );
@@ -35,7 +36,20 @@ pub fn menu(
             )),
         );
     }
+    let pinned = session.pinned;
     Menu::new()
+        .item(
+            MenuItem::new(if pinned { "Unpin" } else { "Pin" })
+                .icon(if pinned {
+                    IconName::PinOff
+                } else {
+                    IconName::Pin
+                })
+                .on_click(move |window, cx| {
+                    pinner.update(cx, |this, cx| this.pin(pid, !pinned, window, cx));
+                }),
+        )
+        .separator()
         .item(
             MenuItem::new("Rename…")
                 .icon(IconName::Pencil)

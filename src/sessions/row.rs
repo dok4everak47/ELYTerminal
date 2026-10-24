@@ -113,16 +113,20 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let bell = session
         .bell
         .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
+    let pin = session
+        .pinned
+        .then(|| Icon::new(IconName::Pin).color(cx.theme().colors.fg_muted));
     let unseen = session
         .unseen
         .then(|| unseen(session.unseen_lit(now, reduced(cx)), cx));
-    if lead.is_some() || bell.is_some() || unseen.is_some() {
+    if lead.is_some() || pin.is_some() || bell.is_some() || unseen.is_some() {
         item = item.leading(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .children(lead)
+                .children(pin)
                 .children(bell)
                 .children(unseen),
         );
@@ -237,10 +241,7 @@ fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyEl
             .group_hover(group.clone(), |style| style.opacity(0.))
             .child(place)
     });
-    div()
-        .flex_none()
-        .children(badge)
-        .into_any_element()
+    div().flex_none().children(badge).into_any_element()
 }
 
 /// The hover chip: the editor, more and close buttons, drawn only under the pointer, so it never takes a Tab stop.

@@ -44,6 +44,7 @@ impl Workspace {
             unseen_at: Instant::now(),
             waiting: false,
             accent: None,
+            pinned: false,
             hovered: false,
             look: None,
             mood: None,
@@ -189,6 +190,12 @@ impl Workspace {
         }
         let other = self.sessions[target].terminal.read(cx).pid();
         self.sessions.swap(index, target);
+        // A swap across the pinned edge breaks the pinned-first order: re-partition to restore it.
+        if self.sessions[index].pinned != self.sessions[target].pinned {
+            let active_pid = self.sessions[self.active].terminal.read(cx).pid() as usize;
+            self.reorder_pinned();
+            self.active = self.index_of(active_pid, cx).unwrap_or(self.active);
+        }
         if self.active == index {
             self.active = target;
         } else if self.active == target {
@@ -340,6 +347,54 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Pins session `pid` to the top, or unpins it, reordering so pinned sessions float first.
+    pub(crate) fn pin(
+        &mut self,
+        pid: usize,
+        pin: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.index_of(pid, cx) else {
+            return;
+        };
+        if self.sessions[index].pinned == pin {
+            return;
+        }
+        if self.rename.is_some() {
+            self.finish_rename(true, false, window, cx);
+        }
+        // The active session's terminal, to re-find it after the reorder.
+        let active_pid = self.sessions[self.active].terminal.read(cx).pid() as usize;
+        self.sessions[index].pinned = pin;
+        // A stable partition: pinned first, each group's relative order kept, so grouping,
+        // Move Up/Down and the shortcut digits keep their meaning.
+        self.reorder_pinned();
+        self.active = self.index_of(active_pid, cx).unwrap_or(self.active);
+        self.menu = None;
+        log::info!("app: session {pid} {}", if pin { "pins" } else { "unpins" });
+        cx.notify();
+    }
+
+    /// Reorders `sessions` so pinned float first, each group's relative order kept.
+    fn reorder_pinned(&mut self) {
+        let pinned: Vec<bool> = self.sessions.iter().map(|s| s.pinned).collect();
+        let mut order = partition_pinned(&pinned);
+        if (0..order.len()).all(|at| order[at] == at) {
+            return;
+        }
+        // Permute in place along the cycles of `order`, by swaps alone: no clone, no Default.
+        for start in 0..order.len() {
+            let mut at = start;
+            while order[at] != at {
+                let next = order[at];
+                self.sessions.swap(at, next);
+                order[at] = at;
+                at = next;
+            }
+        }
+    }
+
     /// Gives session `pid`'s row a colour, or takes it away.
     pub(crate) fn wear(&mut self, pid: usize, accent: Option<Accent>, cx: &mut Context<Self>) {
         let Some(index) = self.index_of(pid, cx) else {
@@ -355,5 +410,49 @@ impl Workspace {
             None => log::info!("app: session {pid} wears no colour"),
         }
         cx.notify();
+    }
+}
+
+/// The order of `sessions` once pinned ones float first, each group's relative order kept.
+fn partition_pinned(pinned: &[bool]) -> Vec<usize> {
+    let mut order: Vec<usize> = Vec::with_capacity(pinned.len());
+    order.extend(
+        pinned
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| **p)
+            .map(|(i, _)| i),
+    );
+    order.extend(
+        pinned
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !**p)
+            .map(|(i, _)| i),
+    );
+    order
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_float_first_and_order_stays() {
+        let pinned = [false, true, false, true];
+        assert_eq!(partition_pinned(&pinned), vec![1, 3, 0, 2]);
+    }
+
+    #[test]
+    fn no_pinned_is_a_noop_order() {
+        assert_eq!(partition_pinned(&[false, false]), vec![0, 1]);
+    }
+
+    #[test]
+    fn a_swap_across_the_pinned_edge_restores_order() {
+        // Pinned and unpinned swapped would break the invariant; re-partitioning fixes it.
+        let mut pinned = [true, false];
+        pinned.swap(0, 1);
+        assert_eq!(partition_pinned(&pinned), vec![1, 0]);
     }
 }
