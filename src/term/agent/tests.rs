@@ -88,6 +88,34 @@ fn deepseek_s_launcher_names_it_where_its_script_s_own_name_does_not() {
 }
 
 #[test]
+fn dsh_tui_s_launcher_names_it_where_its_script_s_own_name_does_not() {
+    // npm's install puts the package's folder in the same place.
+    assert_eq!(
+        of(
+            Some(Path::new("/opt/homebrew/bin/node")),
+            &args(&[
+                "node",
+                "/Users/x/.local/lib/node_modules/@deepseek-harness-tui/dsh-tui/bin/dsh-tui.js"
+            ])
+        ),
+        Some(Agent::DeepSeek)
+    );
+    // The command's own name, as a wrapper sets it.
+    assert_eq!(
+        of(Some(Path::new("/usr/local/bin/dsh-tui")), &[]),
+        Some(Agent::DeepSeek)
+    );
+    assert_eq!(
+        of(
+            Some(Path::new("/nix/store/x/bin/node")),
+            &args(&["dsh-tui", "web"])
+        ),
+        Some(Agent::DeepSeek)
+    );
+    assert_eq!(Agent::named("dsh-tui"), Some(Agent::DeepSeek));
+}
+
+#[test]
 fn a_name_is_read_without_its_folders_or_its_case() {
     assert_eq!(of(Some(Path::new("/opt/CLAUDE")), &[]), Some(Agent::Claude));
     assert_eq!(of(None, &args(&["/opt/GEMINI"])), Some(Agent::Gemini));
