@@ -46,6 +46,8 @@ pub struct Spec<'a> {
     pub home: Option<&'a Path>,
     pub now: Instant,
     pub condensed: bool,
+    /// Whether the row stands under a group header, which carries the ahead/behind count.
+    pub grouped: bool,
     /// The program that opens a folder, when the settings name one.
     pub editor: Option<&'a str>,
 }
@@ -65,6 +67,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         home,
         now,
         condensed,
+        grouped,
         editor,
     } = spec;
     let terminal = session.terminal.read(cx);
@@ -98,6 +101,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         session.summary.as_ref(),
         clock,
         action.as_deref(),
+        grouped,
     ) {
         item = item.detail(facts);
     }
@@ -202,16 +206,21 @@ fn unseen(lit: bool, cx: &App) -> AnyElement {
 }
 
 /// What the row's detail line says: how long its state has lasted, the last tool, the agent, the branch and its counts.
+/// `grouped` rows leave the ahead/behind count to the group header that carries it.
 pub fn facts(
     agent: Option<Agent>,
     summary: Option<&git::Summary>,
     clock: Option<String>,
     action: Option<&str>,
+    grouped: bool,
 ) -> Option<String> {
     let git = summary.map(|summary| match (summary.added, summary.removed) {
         (0, 0) => summary.branch.clone(),
         (added, removed) => format!("{} · +{added} -{removed}", summary.branch),
     });
+    let ahead = summary
+        .filter(|summary| !grouped && (summary.ahead > 0 || summary.behind > 0))
+        .map(|summary| format!("↑{}/↓{}", summary.ahead, summary.behind));
     let named = agent.map(|agent| agent.name().to_string());
     let action = action.map(str::to_string);
     let facts: Vec<String> = clock
@@ -219,6 +228,7 @@ pub fn facts(
         .chain(action)
         .chain(named)
         .chain(git)
+        .chain(ahead)
         .collect();
     (!facts.is_empty()).then(|| facts.join(" · "))
 }
@@ -394,34 +404,53 @@ mod tests {
 
     #[test]
     fn the_detail_line_leads_with_what_is_happening_now() {
-        let summary = |added, removed| git::Summary {
+        let summary = |added, removed, ahead, behind| git::Summary {
             root: std::path::PathBuf::from("/repo"),
             branch: "main".into(),
             added,
             removed,
+            ahead,
+            behind,
         };
-        assert_eq!(facts(None, None, None, None), None);
+        assert_eq!(facts(None, None, None, None, false), None);
         assert_eq!(
-            facts(Some(Agent::Claude), None, None, None).as_deref(),
+            facts(Some(Agent::Claude), None, None, None, false).as_deref(),
             Some("Claude")
         );
         assert_eq!(
-            facts(None, Some(&summary(2, 1)), None, None).as_deref(),
+            facts(None, Some(&summary(2, 1, 0, 0)), None, None, false).as_deref(),
             Some("main · +2 -1")
         );
         assert_eq!(
             facts(
                 Some(Agent::Claude),
-                Some(&summary(0, 0)),
+                Some(&summary(0, 0, 0, 0)),
                 Some("2m".into()),
-                Some("Edit: cart.py")
+                Some("Edit: cart.py"),
+                false
             )
             .as_deref(),
             Some("2m · Edit: cart.py · Claude · main")
         );
         assert_eq!(
-            facts(None, Some(&summary(0, 3)), None, Some("Run: make")).as_deref(),
+            facts(
+                None,
+                Some(&summary(0, 3, 0, 0)),
+                None,
+                Some("Run: make"),
+                false
+            )
+            .as_deref(),
             Some("Run: make · main · +0 -3")
+        );
+        assert_eq!(
+            facts(None, Some(&summary(0, 0, 3, 1)), None, None, false).as_deref(),
+            Some("main · ↑3/↓1")
+        );
+        // A grouped row leaves the ahead/behind count to its header.
+        assert_eq!(
+            facts(None, Some(&summary(0, 0, 3, 1)), None, None, true).as_deref(),
+            Some("main")
         );
     }
 

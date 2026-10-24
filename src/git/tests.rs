@@ -460,4 +460,29 @@ fn a_summary_names_the_work_tree_every_folder_in_it_lies_in() {
     assert_eq!(summary(&folder("summary-none")).expect("a read"), None);
 }
 
+#[test]
+fn a_summary_counts_its_branch_ahead_of_and_behind_its_upstream() {
+    let root = repository("summary-ahead-behind");
+    write(&root, "base.txt", "base\n");
+    prepare(&root, &["add", "base.txt"]);
+    prepare(&root, &["commit", "-q", "-m", "base"]);
+    // A branch at the base, then main moves ahead and the branch moves ahead of main.
+    prepare(&root, &["branch", "upstream", "HEAD"]);
+    write(&root, "mine.txt", "mine\n");
+    prepare(&root, &["add", "mine.txt"]);
+    prepare(&root, &["commit", "-q", "-m", "mine"]);
+    prepare(&root, &["checkout", "-q", "upstream"]);
+    write(&root, "theirs.txt", "theirs\n");
+    prepare(&root, &["add", "theirs.txt"]);
+    prepare(&root, &["commit", "-q", "-m", "theirs"]);
+    prepare(&root, &["checkout", "-q", "main"]);
+    prepare(&root, &["branch", "--set-upstream-to=upstream", "main"]);
+    let read = summary(&root).expect("a read").expect("a work tree");
+    assert_eq!((read.ahead, read.behind), (1, 1), "one ahead, one behind");
+    // Without an upstream there is no lead or lag to report.
+    prepare(&root, &["branch", "--unset-upstream", "main"]);
+    let read = summary(&root).expect("a read").expect("a work tree");
+    assert_eq!((read.ahead, read.behind), (0, 0));
+}
+
 mod diffs;

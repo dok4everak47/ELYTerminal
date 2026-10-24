@@ -16,6 +16,9 @@ pub struct Summary {
     pub branch: String,
     pub added: u32,
     pub removed: u32,
+    /// The commits the branch is ahead of, and behind, its upstream; both none without one.
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// Reads `folder`'s work tree, branch and the lines it changed against HEAD; none outside a work tree.
@@ -34,11 +37,14 @@ pub fn summary(folder: &Path) -> anyhow::Result<Option<Summary>> {
     let root = work_tree(folder)?;
     let branch = named(folder)?;
     let (added, removed) = changed_lines(folder)?;
+    let (ahead, behind) = ahead_behind(folder)?;
     Ok(Some(Summary {
         root,
         branch,
         added,
         removed,
+        ahead,
+        behind,
     }))
 }
 
@@ -72,6 +78,45 @@ fn named(folder: &Path) -> anyhow::Result<String> {
         .chars()
         .take(7)
         .collect())
+}
+
+/// The commits `folder`'s branch is ahead of and behind its upstream; both none without one.
+fn ahead_behind(folder: &Path) -> anyhow::Result<(u32, u32)> {
+    let output = git(
+        folder,
+        &["rev-list", "--count", "--left-right", "HEAD...@{upstream}"],
+        &[],
+    )?;
+    if !output.status.success() {
+        // A branch with no upstream is the common case: nothing to compare against.
+        if said(&output).contains("no upstream") || said(&output).contains("unknown revision") {
+            return Ok((0, 0));
+        }
+        log::warn!(
+            "git: rev-list for ahead/behind in {} failed: {}",
+            folder.display(),
+            said(&output)
+        );
+        return Ok((0, 0));
+    }
+    // `--count --left-right` prints the two counts on one line, tab-separated: ahead, behind.
+    let line = output
+        .stdout
+        .split(|&byte| byte == b'\n')
+        .find(|line| !line.is_empty());
+    let (left, right) = line
+        .map(|line| {
+            let mut fields = line.splitn(2, |&byte| byte == b'\t');
+            (fields.next(), fields.next())
+        })
+        .unwrap_or((None, None));
+    let ahead = left
+        .map(|bytes| String::from_utf8_lossy(bytes).trim().parse().unwrap_or(0))
+        .unwrap_or(0);
+    let behind = right
+        .map(|bytes| String::from_utf8_lossy(bytes).trim().parse().unwrap_or(0))
+        .unwrap_or(0);
+    Ok((ahead, behind))
 }
 
 /// The lines `folder`'s changes add and drop against HEAD; none before the first commit.

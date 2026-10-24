@@ -69,7 +69,7 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
         })
         .collect();
     let count = sessions.len();
-    let line = |index: usize| {
+    let line = |index: usize, grouped: bool| {
         row::row(
             row::Spec {
                 workspace,
@@ -81,6 +81,7 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
                 now,
                 condensed,
                 editor,
+                grouped,
             },
             renaming,
             cx,
@@ -92,12 +93,12 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
         .flat_map(|(at, row)| {
             let mut lines = Vec::new();
             match row {
-                Row::Session(index) => lines.push(line(index)),
+                Row::Session(index) => lines.push(line(index, false)),
                 Row::Group(group) => {
                     let folded = folded.has(&group.root);
                     lines.push(groups::header(workspace, &group, at, folded, sessions, cx));
                     if !folded {
-                        lines.extend(group.sessions.iter().map(|&index| line(index)));
+                        lines.extend(group.sessions.iter().map(|&index| line(index, true)));
                     }
                 }
             }

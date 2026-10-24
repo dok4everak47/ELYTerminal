@@ -161,6 +161,7 @@ fn chevron(folded: bool) -> IconName {
 /// What the group's sessions are doing, as a header says it, and how many run an agent.
 fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
     let (mut counts, mut agents) = ([0usize; 4], 0);
+    let (mut ahead, mut behind) = (0u32, 0u32);
     for index in &group.sessions {
         let session = &sessions[*index];
         let at = match session.looks(cx) {
@@ -174,12 +175,16 @@ fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
             counts[at] += 1;
         }
         agents += usize::from(crate::sessions::status::agent(session, cx).is_some());
+        if let Some(summary) = &session.summary {
+            ahead = ahead.max(summary.ahead);
+            behind = behind.max(summary.behind);
+        }
     }
-    said(counts, agents)
+    said(counts, agents, ahead, behind)
 }
 
-/// What a header says of `counts` — working, waiting, done, failed — and of the agents, a state no session is in left out.
-fn said(counts: [usize; 4], agents: usize) -> Vec<String> {
+/// What a header says of `counts` — working, waiting, done, failed — and of the agents, a state no session is in left out, and of the branch's lead or lag on its upstream.
+fn said(counts: [usize; 4], agents: usize, ahead: u32, behind: u32) -> Vec<String> {
     let told = counts
         .into_iter()
         .zip(["working", "waiting", "done", "failed"])
@@ -187,7 +192,8 @@ fn said(counts: [usize; 4], agents: usize) -> Vec<String> {
         .map(|(count, word)| format!("{count} {word}"));
     let agents =
         (agents > 0).then(|| format!("{agents} agent{}", if agents == 1 { "" } else { "s" }));
-    told.chain(agents).collect()
+    let ahead = (ahead > 0 || behind > 0).then(|| format!("↑{ahead}/↓{behind}"));
+    told.chain(agents).chain(ahead).collect()
 }
 
 #[cfg(test)]
@@ -256,12 +262,21 @@ mod tests {
 
     #[test]
     fn a_header_counts_each_state_where_it_stands_then_the_agents() {
-        assert_eq!(said([2, 1, 0, 0], 0).join(" · "), "2 working · 1 waiting");
         assert_eq!(
-            said([0, 0, 3, 1], 1).join(" · "),
+            said([2, 1, 0, 0], 0, 0, 0).join(" · "),
+            "2 working · 1 waiting"
+        );
+        assert_eq!(
+            said([0, 0, 3, 1], 1, 0, 0).join(" · "),
             "3 done · 1 failed · 1 agent"
         );
-        assert_eq!(said([0, 0, 0, 0], 2).join(" · "), "2 agents");
-        assert!(said([0, 0, 0, 0], 0).is_empty());
+        assert_eq!(said([0, 0, 0, 0], 2, 0, 0).join(" · "), "2 agents");
+        assert!(said([0, 0, 0, 0], 0, 0, 0).is_empty());
+    }
+
+    #[test]
+    fn a_header_names_its_branch_s_lead_and_lag_on_its_upstream() {
+        assert_eq!(said([0, 0, 0, 0], 0, 3, 1).join(" · "), "↑3/↓1");
+        assert_eq!(said([1, 0, 0, 0], 0, 0, 0).join(" · "), "1 working");
     }
 }
