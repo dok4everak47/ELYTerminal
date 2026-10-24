@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 #[cfg(target_os = "macos")]
 use crate::workspace::Workspace;
 #[cfg(target_os = "macos")]
-use gpui::App;
+use gpui::{App, Context};
 
 /// How many sessions wait on you or finished unseen; none leaves the Dock bare.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +29,8 @@ impl Count {
 }
 
 /// Sets the Dock badge from every terminal window's sessions, as they change. macOS alone: gpui has no badge, and no other system's dock takes one.
+///
+/// Every workspace counts, whichever window it belongs to and whenever it opened, so a window opened later is watched as the first one is, and a closing one is counted out.
 #[cfg(target_os = "macos")]
 pub fn follow(cx: &mut App) {
     let worn: Rc<RefCell<Option<String>>> = Rc::default();
@@ -58,19 +60,22 @@ pub fn follow(cx: &mut App) {
         }
     };
     sync(cx);
-    for window in cx.windows() {
-        let Some(workspace) = window.downcast::<Workspace>() else {
-            continue;
-        };
-        let Ok(entity) = workspace.entity(cx) else {
-            continue;
-        };
-        cx.observe(&entity, {
+    // A workspace opened later is watched as one open now is, so its sessions count too.
+    cx.observe_new::<Workspace>({
+        let sync = sync.clone();
+        move |_, _, cx: &mut Context<Workspace>| {
             let sync = sync.clone();
-            move |_, cx| sync(cx)
-        })
-        .detach();
-    }
+            // Its sessions waiting or finishing unseen notify it, and the badge follows.
+            cx.observe_self(move |_, cx| sync(cx)).detach();
+        }
+    })
+    .detach();
+    // A window closed takes its sessions with it, so the count is read again; the last one quits the app, whose badge goes with it.
+    cx.on_window_closed({
+        let sync = sync.clone();
+        move |cx, _| sync(cx)
+    })
+    .detach();
 }
 
 #[cfg(not(target_os = "macos"))]

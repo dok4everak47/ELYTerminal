@@ -56,6 +56,10 @@ impl Workspace {
                 log::debug!("app: hidden session {} is done", index + 1);
                 session.mark_unseen(std::time::Instant::now());
             }
+            // A session that goes on to something else is no longer sitting finished unseen, so its dot and its count go.
+            TerminalEvent::Shows(Some(_)) if index != self.active => {
+                session.unseen = false;
+            }
             TerminalEvent::Shows(_) => {}
             // Its row reads the agent off the terminal itself; the notify below draws it.
             TerminalEvent::Agent(_) => {}
