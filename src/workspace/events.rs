@@ -46,21 +46,21 @@ impl Workspace {
                 session.bell = true;
             }
             TerminalEvent::Bell => {}
-            // A hidden session that starts waiting marks its row until it is shown.
-            TerminalEvent::Shows(Some(State::Blocked)) if index != self.active => {
-                log::debug!("app: hidden session {} waits", index + 1);
-                session.waiting = true;
-                // Waiting is no longer finished, so its dot goes: one session counts once.
-                session.unseen = false;
-            }
-            // A hidden session that finishes blinks its dot until it is shown.
-            TerminalEvent::Shows(Some(State::Done)) if index != self.active => {
-                log::debug!("app: hidden session {} is done", index + 1);
-                session.mark_unseen(std::time::Instant::now());
-            }
-            // A session that goes on to anything else is no longer sitting finished unseen, so its dot and its count go.
-            TerminalEvent::Shows(_) if index != self.active => {
-                session.unseen = false;
+            // A hidden session's marks follow the state its row shows, so one session counts once: waiting while it waits on you, its dot while it finished unseen. Any other state, and no state at all, is evidence of neither, so both go — a mark that stuck would keep counting a session that is no longer in it.
+            TerminalEvent::Shows(state) if index != self.active => {
+                let waits = *state == Some(State::Blocked);
+                if waits && !session.waiting {
+                    log::debug!("app: hidden session {} waits", index + 1);
+                }
+                session.waiting = waits;
+                if *state == Some(State::Done) {
+                    if !session.unseen {
+                        log::debug!("app: hidden session {} is done", index + 1);
+                    }
+                    session.mark_unseen(std::time::Instant::now());
+                } else {
+                    session.unseen = false;
+                }
             }
             TerminalEvent::Shows(_) => {}
             // Its row reads the agent off the terminal itself; the notify below draws it.
