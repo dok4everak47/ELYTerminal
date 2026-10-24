@@ -107,7 +107,7 @@ fn strings(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn path(pid: Pid) -> io::Result<PathBuf> {
+pub(in crate::term) fn path(pid: Pid) -> io::Result<PathBuf> {
     let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: the buffer holds the size given.
     let length =
@@ -222,32 +222,12 @@ fn variable(pair: &[u8]) -> Option<(String, OsString)> {
     ))
 }
 
-/// Whether `child` is `ancestor` or hangs below it: climbs each parent at most `HOPS` times.
-pub(in crate::term) fn is_descendant(child: i32, ancestor: i32) -> bool {
-    let mut at = child;
-    for _ in 0..HOPS {
-        if at == ancestor {
-            return true;
-        }
-        if at <= 1 {
-            return false;
-        }
-        match parent(at) {
-            Some(parent) => at = parent,
-            None => return false,
-        }
-    }
-    false
-}
-
-/// How far up the process tree a descendant check may climb.
-const HOPS: usize = 16;
-
 /// `pid`'s parent process id.
 #[cfg(target_os = "macos")]
 fn parent(pid: i32) -> Option<i32> {
     use std::mem::size_of;
-    let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    // `PROC_PIDTBSDINFO` fills `proc_bsdinfo`; the short variant's size is refused (EFAULT).
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     // SAFETY: `info` holds the size given, and the call fills plain C data.
     let read = unsafe {
         libc::proc_pidinfo(
@@ -255,10 +235,10 @@ fn parent(pid: i32) -> Option<i32> {
             libc::PROC_PIDTBSDINFO,
             0,
             (&raw mut info).cast(),
-            size_of::<libc::proc_bsdshortinfo>() as i32,
+            size_of::<libc::proc_bsdinfo>() as i32,
         )
     };
-    (read == size_of::<libc::proc_bsdshortinfo>() as i32).then_some(info.pbsi_ppid as i32)
+    (read == size_of::<libc::proc_bsdinfo>() as i32).then_some(info.pbi_ppid as i32)
 }
 
 /// `pid`'s parent process id.
@@ -268,4 +248,64 @@ fn parent(pid: i32) -> Option<i32> {
     // `comm` may hold spaces, so the ppid is the field after the last `)` in `(comm)`.
     let after = stat.rfind(')')?;
     stat[after..].split_whitespace().nth(2)?.parse().ok()
+}
+
+/// Every `(pid, parent)` pair on the machine.
+#[cfg(target_os = "macos")]
+fn list_parents() -> Vec<(i32, i32)> {
+    use std::mem::size_of;
+    // `proc_listpids` fills a buffer of i32 pids; `PROC_ALL_PIDS` is 1 (sys/proc_info.h), which libc omits here.
+    let mut pids: Vec<i32> = vec![0; 4096];
+    let filled = unsafe {
+        libc::proc_listpids(
+            1,
+            0,
+            pids.as_mut_ptr().cast(),
+            (pids.len() * size_of::<i32>()) as i32,
+        )
+    };
+    if filled < 0 {
+        return Vec::new();
+    }
+    let count = (filled as usize) / size_of::<i32>();
+    pids[..count]
+        .iter()
+        .copied()
+        .filter(|&pid| pid > 0)
+        .filter_map(|pid| parent(pid).map(|ppid| (pid, ppid)))
+        .collect()
+}
+
+/// Every `(pid, parent)` pair on the machine.
+#[cfg(target_os = "linux")]
+fn list_parents() -> Vec<(i32, i32)> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.filter_map(|entry| {
+        let name = entry.ok()?.file_name();
+        let pid = name.to_string_lossy().parse::<i32>().ok()?;
+        parent(pid).map(|ppid| (pid, ppid))
+    })
+    .collect()
+}
+
+/// Every descendant of `root`: walks each process's parent from `root` down, so a process outside `root`'s tree costs nothing.
+pub(in crate::term) fn descendants(root: i32) -> Vec<i32> {
+    let parents = list_parents();
+    let mut children: std::collections::HashMap<i32, Vec<i32>> = std::collections::HashMap::new();
+    for (pid, parent) in parents {
+        children.entry(parent).or_default().push(pid);
+    }
+    let mut found = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if let Some(kids) = children.get(&node) {
+            for kid in kids {
+                found.push(*kid);
+                stack.push(*kid);
+            }
+        }
+    }
+    found
 }

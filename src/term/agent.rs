@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use gpui::{Context, Task};
@@ -155,59 +155,17 @@ pub fn of(exe: Option<&Path>, args: &[String]) -> Option<Agent> {
         .or_else(|| args.get(1).and_then(|arg| path_named(arg)))
 }
 
-/// `dst` (`dsh-tui`) keeps its own node process as the foreground leader and runs the chosen backend as a child, so the foreground detector only ever sees DeepSeek. It writes the active backend to this file, which `dsh-tui.js` says the row reads.
-const DSH_LAST_RUN: &str = ".dsh-tui/last-run.json";
-
-/// The path `dst` records its active backend at.
-fn last_run_path() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(DSH_LAST_RUN))
-}
-
-/// What `dst` recorded as its active backend, and the pid it ran it under: `claude` and `codex` promote to their own agents, anything else stays DeepSeek.
-fn parse_last_run(text: &str) -> Option<(Agent, Option<u32>)> {
-    #[derive(serde::Deserialize)]
-    struct LastRun {
-        #[serde(rename = "backendId")]
-        backend_id: String,
-        #[serde(default)]
-        pid: Option<u32>,
-    }
-    let LastRun { backend_id, pid } = serde_json::from_str(text).ok()?;
-    // `dst` must name a backend, or the record names no agent this session runs.
-    if backend_id.is_empty() {
-        return None;
-    }
-    let agent = match backend_id.as_str() {
-        "claude" => Agent::Claude,
-        "codex" => Agent::Codex,
-        // `dsh` and `deepseek` stay the harness's own brand; anything else the app does not know.
-        "dsh" | "deepseek" => Agent::DeepSeek,
-        other => {
-            log::debug!("agent: last-run backend {other:?} is no agent this app knows");
-            return None;
-        }
-    };
-    Some((agent, pid))
-}
-
-/// The agent `dst` runs in the session `pid` leads, read from the file it writes; the backend's pid must hang below `pid`, or the file names none, so another `dst` does not answer for this one.
+/// `dst` (`dsh-tui`) keeps its own node process as the foreground leader and runs the chosen backend as a child of it, so the foreground detector only ever sees DeepSeek. The backend — `claude`, `codex` — hangs below the launcher in the process tree, where `of` cannot reach it; walk the session's descendants for one it names.
 pub(crate) fn dispatch(session_pid: u32) -> Option<Agent> {
-    let path = last_run_path()?;
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) => {
-            log::error!("agent: {path:?} does not read: {error}");
-            return None;
-        }
-    };
-    let (agent, recorded) = parse_last_run(&text)?;
-    match recorded {
-        Some(recorded) if !super::herdr::unix::is_descendant(recorded as i32, session_pid as i32) => {
-            log::debug!("agent: {path:?} names pid {recorded}, not below session {session_pid}");
-            None
-        }
-        _ => Some(agent),
-    }
+    super::herdr::unix::descendants(session_pid as i32)
+        .into_iter()
+        .find_map(|pid| {
+            let Ok((args, _)) = super::herdr::unix::launch(pid) else {
+                return None;
+            };
+            let exe = super::herdr::unix::path(pid).ok();
+            of(exe.as_deref(), &args).filter(|agent| *agent != Agent::DeepSeek)
+        })
 }
 
 /// Whether the group that reported has left: only that clears its app, never a group first seen.

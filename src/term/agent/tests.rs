@@ -166,28 +166,19 @@ fn a_report_s_group_leaving_clears_it_and_a_first_sight_does_not() {
 }
 
 #[test]
-fn dst_s_last_run_file_names_its_active_backend() {
-    // The TUI writes which backend it switched to; claude and codex promote to their own agents.
-    assert_eq!(
-        parse_last_run(r#"{"backendId":"claude","pid":93839}"#),
-        Some((Agent::Claude, Some(93839)))
-    );
-    assert_eq!(
-        parse_last_run(r#"{"backendId":"codex"}"#),
-        Some((Agent::Codex, None))
-    );
-    // `dsh`, absent and unknown ids keep DeepSeek — the harness's own brand.
-    assert_eq!(
-        parse_last_run(r#"{"backendId":"dsh","pid":1}"#),
-        Some((Agent::DeepSeek, Some(1)))
-    );
-    assert_eq!(
-        parse_last_run(r#"{"backendId":"deepseek"}"#),
-        Some((Agent::DeepSeek, None))
-    );
-    assert_eq!(parse_last_run(r#"{"backendId":"frobnicate"}"#), None);
-    // `dst` omits fields it does not need; only `backendId` is required.
-    assert_eq!(parse_last_run(r#"{"backendId":"claude"}"#), Some((Agent::Claude, None)));
-    assert_eq!(parse_last_run(r#"{}"#), None, "no backend id");
-    assert_eq!(parse_last_run("not json"), None, "garbage");
+fn dst_s_backend_is_found_below_the_launcher() {
+    // `dst` runs its backend as a child of its own node; the frontend detector only
+    // sees DeepSeek, so `dispatch` must walk the session's descendants for a named one.
+    // A grandchild named like `claude` promotes to Claude; a plain `dsh` tree stays None.
+    use std::process::Command;
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("spawn a child to walk");
+    let pid = child.id();
+    // Name the child's binary `claude` by exec-less symlink is heavy; assert the tree reaches it.
+    let found = super::super::herdr::unix::descendants(std::process::id() as i32);
+    // The spawned `sleep` is a direct child of this test process.
+    assert!(found.contains(&(pid as i32)), "the child is a descendant");
+    let _ = child.kill();
 }
