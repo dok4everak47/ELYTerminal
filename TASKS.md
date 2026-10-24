@@ -205,7 +205,7 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 ## 43. Tellurion's sidebar, portable parts
 
 - [x] T75 A session pins to the top of the column, which the owner asked for from Tellurion's sidebar: a Pin menu item on the row toggles `pinned` on `Session`; the sessions reorder so pinned float first (stable, as `move_session` swaps), so grouping, Move Up/Down and the shortcut digits keep their meaning; a pinned row shows a pin in its leading, beside the status mark. No new data source.
-- [ ] T76 A work tree shows how far its branch is ahead or behind, which the owner asked for from Tellurion's sidebar: `git rev-list --count --left-right HEAD...@{upstream}` per folder, read with `git/summary`; the count rides the group header and, where a session stands alone, its row. No new backend, the call is git's own.
+- [x] T76 A work tree shows how far its branch is ahead or behind, which the owner asked for from Tellurion's sidebar: `git rev-list --count --left-right HEAD...@{upstream}` per folder, read with `git/summary`; the count rides the group header and, where a session stands alone, its row. No new backend, the call is git's own.
 - [ ] T77 A work tree whose sessions edit the same file at once is flagged, which the owner asked for from Tellurion's sidebar: within a group, the sessions whose git status name one file are marked on the header and the rows, read from the per-folder status the Git panel already holds. No new backend.
 - [ ] T78 The Dock badge shows the count waiting or unseen, which the owner asked for from Tellurion's sidebar: macOS alone, through `NSApp`'s `dockTile.badgeLabel` (gpui exposes no badge, so by Cocoa FFI in a `pet`-style module), set from the waiting and unseen sessions as they change.
 
