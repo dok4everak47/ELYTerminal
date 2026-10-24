@@ -89,29 +89,37 @@ pub fn neighbour(roots: &[Option<&Path>], at: usize, by: isize) -> Option<usize>
     (block(roots, at) == block(roots, target)).then_some(target)
 }
 
-/// The sessions of `group` whose git status names a file another of them names too: edits to one file at once, as Tellurion's sidebar flags.
-/// `files` is each session's changed files by its index; none while its folder was never read.
-pub fn clashing(files: &[Option<&HashSet<PathBuf>>], group: &Group) -> HashSet<usize> {
-    let mut seen: HashMap<&Path, Vec<usize>> = HashMap::new();
-    for &index in &group.sessions {
-        let Some(changed) = files.get(index).copied().flatten() else {
+/// The sessions of `group` whose folder's own changes name a file another folder's name too: edits to one file at once, as Tellurion's sidebar flags.
+///
+/// Git names a work tree's changes under a folder, not the ones one shell made, so two sessions sitting in one folder share one set by construction: they are no clash. A clash is two folders of one work tree whose changes meet.
+pub fn clashing(sessions: &[Session], group: &Group) -> HashSet<usize> {
+    let folders: Vec<(&Path, Option<&HashSet<PathBuf>>)> = sessions
+        .iter()
+        .map(|session| (session.folder.as_path(), session.files.as_ref()))
+        .collect();
+    shared(&folders, &group.sessions)
+}
+
+/// The indices of `members` whose `folders` — a folder and the files it changed — meet in one file, a folder with no read taking no part.
+fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> HashSet<usize> {
+    let mut seen: HashMap<&Path, HashMap<&Path, usize>> = HashMap::new();
+    for &index in members {
+        let Some((folder, changed)) = folders.get(index) else {
             continue;
         };
-        for file in changed {
-            seen.entry(file.as_path()).or_default().push(index);
+        let Some(changed) = changed else {
+            continue;
+        };
+        for file in *changed {
+            seen.entry(file.as_path())
+                .or_default()
+                .entry(folder)
+                .or_insert(index);
         }
     }
     seen.into_values()
-        .filter(|indices| indices.len() > 1)
-        .flatten()
-        .collect()
-}
-
-/// Each session's changed files, by its index, as `clashing` reads them.
-pub fn sets(sessions: &[Session]) -> Vec<Option<&HashSet<PathBuf>>> {
-    sessions
-        .iter()
-        .map(|session| session.files.as_ref())
+        .filter(|at| at.len() > 1)
+        .flat_map(|at| at.into_values())
         .collect()
 }
 
@@ -153,7 +161,7 @@ pub fn header(
 ) -> AnyElement {
     let theme = cx.theme();
     let said = doing(group, sessions, cx).join(" · ");
-    let clash = !clashing(&sets(sessions), group).is_empty();
+    let clash = !clashing(sessions, group).is_empty();
     let (hover, color) = (theme.colors.hover, theme.colors.fg_muted);
     let root = group.root.clone();
     let this = workspace.clone();
@@ -212,7 +220,7 @@ fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
             behind = behind.max(summary.behind);
         }
     }
-    let clash = clashing(&sets(sessions), group).len();
+    let clash = clashing(sessions, group).len();
     said(counts, agents, ahead, behind, clash)
 }
 
@@ -331,73 +339,89 @@ mod tests {
         );
     }
 
-    /// Each session's changed files as `sets` gives them: some names, or none while unread.
-    fn files(names: &[Option<&[&str]>]) -> Vec<Option<HashSet<PathBuf>>> {
-        names
+    /// A folder and the files it changed, as `shared` reads them; no read has no set.
+    fn folder(path: &str, names: Option<&[&str]>) -> (PathBuf, Option<HashSet<PathBuf>>) {
+        (
+            PathBuf::from(path),
+            names.map(|names| names.iter().map(PathBuf::from).collect()),
+        )
+    }
+
+    /// `folders` as `shared` reads it.
+    fn as_read(
+        folders: &[(PathBuf, Option<HashSet<PathBuf>>)],
+    ) -> Vec<(&Path, Option<&HashSet<PathBuf>>)> {
+        folders
             .iter()
-            .map(|names| names.map(|names| names.iter().map(PathBuf::from).collect::<HashSet<_>>()))
+            .map(|(path, files)| (path.as_path(), files.as_ref()))
             .collect()
     }
 
-    /// `files` as `clashing` reads it.
-    fn as_sets(files: &[Option<HashSet<PathBuf>>]) -> Vec<Option<&HashSet<PathBuf>>> {
-        files.iter().map(|files| files.as_ref()).collect()
+    #[test]
+    fn two_folders_editing_one_file_are_both_flagged() {
+        let folders = vec![
+            folder("/w/ely/src", Some(&["main.rs", "own.txt"])),
+            folder("/w/ely/lib", Some(&["main.rs", "other.txt"])),
+        ];
+        assert_eq!(shared(&as_read(&folders), &[0, 1]), HashSet::from([0, 1]));
     }
 
     #[test]
-    fn two_sessions_editing_one_file_are_both_flagged() {
-        let group = Group {
-            root: PathBuf::from("/w/ely"),
-            name: "ely".into(),
-            sessions: vec![0, 1, 2],
-        };
-        let files = files(&[
-            Some(&["src/main.rs", "own.txt"]),
-            Some(&["src/main.rs", "lib.rs"]),
-            Some(&["lib.rs", "src/main.rs"]),
-        ]);
-        // All three name src/main.rs; the last two also share lib.rs.
-        assert_eq!(clashing(&as_sets(&files), &group), HashSet::from([0, 1, 2]));
-    }
-
-    #[test]
-    fn a_file_only_one_session_names_flags_nothing() {
-        let group = Group {
-            root: PathBuf::from("/w/ely"),
-            name: "ely".into(),
-            sessions: vec![0, 1],
-        };
-        let files = files(&[Some(&["a.txt"]), Some(&["b.txt"])]);
-        assert!(clashing(&as_sets(&files), &group).is_empty());
-    }
-
-    #[test]
-    fn a_session_whose_folder_was_never_read_flags_nothing() {
-        let group = Group {
-            root: PathBuf::from("/w/ely"),
-            name: "ely".into(),
-            sessions: vec![0, 1],
-        };
-        let files = files(&[None, Some(&["a.txt"])]);
+    fn two_sessions_in_one_folder_are_no_clash() {
+        // Git names a folder's changes, not a shell's: one folder's set is shared by
+        // construction, so sessions sitting together are never flagged against each other.
+        let folders = vec![
+            folder("/w/ely", Some(&["main.rs", "lib.rs"])),
+            folder("/w/ely", Some(&["main.rs", "lib.rs"])),
+        ];
         assert!(
-            clashing(&as_sets(&files), &group).is_empty(),
+            shared(&as_read(&folders), &[0, 1]).is_empty(),
+            "one folder, one set"
+        );
+    }
+
+    #[test]
+    fn a_file_only_one_folder_names_flags_nothing() {
+        let folders = vec![
+            folder("/w/ely/src", Some(&["a.txt"])),
+            folder("/w/ely/lib", Some(&["b.txt"])),
+        ];
+        assert!(shared(&as_read(&folders), &[0, 1]).is_empty());
+    }
+
+    #[test]
+    fn a_folder_never_read_flags_nothing() {
+        let folders = vec![
+            folder("/w/ely/src", None),
+            folder("/w/ely/lib", Some(&["a.txt"])),
+        ];
+        assert!(
+            shared(&as_read(&folders), &[0, 1]).is_empty(),
             "an unread folder is no clash"
         );
     }
 
     #[test]
     fn a_group_names_only_the_sessions_it_holds() {
-        let group = Group {
-            root: PathBuf::from("/w/ely"),
-            name: "ely".into(),
-            sessions: vec![0, 1],
-        };
         // Session 2 shares a file with 0 but stands in no group with it.
-        let files = files(&[
-            Some(&["shared.txt"]),
-            Some(&["own.txt"]),
-            Some(&["shared.txt"]),
-        ]);
-        assert_eq!(clashing(&as_sets(&files), &group), HashSet::new());
+        let folders = vec![
+            folder("/w/ely/src", Some(&["shared.txt"])),
+            folder("/w/ely/lib", Some(&["own.txt"])),
+            folder("/w/ely/src", Some(&["shared.txt"])),
+        ];
+        assert_eq!(shared(&as_read(&folders), &[0, 1]), HashSet::new());
+    }
+
+    #[test]
+    fn three_folders_meeting_in_two_files_are_all_flagged() {
+        let folders = vec![
+            folder("/w/ely/a", Some(&["one.txt", "two.txt"])),
+            folder("/w/ely/b", Some(&["two.txt"])),
+            folder("/w/ely/c", Some(&["one.txt"])),
+        ];
+        assert_eq!(
+            shared(&as_read(&folders), &[0, 1, 2]),
+            HashSet::from([0, 1, 2])
+        );
     }
 }

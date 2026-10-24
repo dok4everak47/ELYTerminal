@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use gpui::{AppContext, Context, EntityId, Window};
 
@@ -76,6 +79,7 @@ impl Workspace {
     pub(super) fn read_summary(&mut self, index: usize, cx: &mut Context<Self>) {
         let folder = self.sessions[index].folder.clone();
         let id = self.sessions[index].terminal.entity_id();
+        let asked = folder.clone();
         let read = cx.background_spawn(async move {
             let summary = git::summary(&folder);
             let files = git::changes_file_set(&folder);
@@ -83,18 +87,21 @@ impl Workspace {
         });
         let task = cx.spawn(async move |this, cx| {
             let (summary, files) = read.await;
-            this.update(cx, |this, cx| this.note_summary(id, summary, files, cx))
-                .ok();
+            this.update(cx, |this, cx| {
+                this.note_summary(id, &asked, summary, files, cx)
+            })
+            .ok();
         });
         self.sessions[index].reading = task;
     }
 
-    /// Notes what session `id`'s folder holds in git now.
+    /// Notes what session `id`'s folder holds in git now; a read of a folder it has since left is dropped, so a slow one never speaks over a newer one.
     fn note_summary(
         &mut self,
         id: EntityId,
+        asked: &Path,
         read: anyhow::Result<Option<git::Summary>>,
-        files: anyhow::Result<Option<std::collections::HashSet<PathBuf>>>,
+        files: anyhow::Result<Option<HashSet<PathBuf>>>,
         cx: &mut Context<Self>,
     ) {
         let summary = match read {
@@ -104,8 +111,9 @@ impl Workspace {
                 None
             }
         };
+        // A failed read keeps the files it had, so a transient git failure drops no clash until the next prompt.
         let files = match files {
-            Ok(files) => files,
+            Ok(files) => Some(files),
             Err(error) => {
                 log::error!("app: a session reports no Git files: {error:#}");
                 None
@@ -118,6 +126,15 @@ impl Workspace {
         else {
             return;
         };
+        if session.folder != asked {
+            log::debug!(
+                "app: a read of {} lands after the session left it for {}; dropped",
+                asked.display(),
+                session.folder.display()
+            );
+            return;
+        }
+        let files = files.unwrap_or_else(|| session.files.clone());
         if session.summary == summary && session.files == files {
             return;
         }
