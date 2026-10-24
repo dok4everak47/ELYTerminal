@@ -102,10 +102,19 @@ pub fn clashing(sessions: &[Session], group: &Group) -> HashSet<usize> {
 
 /// The indices of `members` whose `folders` — a folder and the files it changed — meet in one file, a folder with no read taking no part.
 /// Every session of a folder that meets another is named, not one of them alone.
+/// A folder is made real before it is grouped by, as its files already are: two sessions naming one folder apart, as `/tmp/ely` and `/private/tmp/ely` do, share a set and must count as one folder. A folder with no real path was never read, so it keeps its own name and has no files to clash with.
 fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> HashSet<usize> {
+    let real: Vec<PathBuf> = folders
+        .iter()
+        .map(|(folder, _)| {
+            folder
+                .canonicalize()
+                .unwrap_or_else(|_| folder.to_path_buf())
+        })
+        .collect();
     let mut seen: HashMap<&Path, HashMap<&Path, Vec<usize>>> = HashMap::new();
     for &index in members {
-        let Some((folder, changed)) = folders.get(index) else {
+        let (Some((_, changed)), Some(folder)) = (folders.get(index), real.get(index)) else {
             continue;
         };
         let Some(changed) = changed else {
@@ -114,7 +123,7 @@ fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> 
         for file in *changed {
             seen.entry(file.as_path())
                 .or_default()
-                .entry(folder)
+                .entry(folder.as_path())
                 .or_default()
                 .push(index);
         }
@@ -347,6 +356,29 @@ mod tests {
             PathBuf::from(path),
             names.map(|names| names.iter().map(PathBuf::from).collect()),
         )
+    }
+
+    #[test]
+    fn one_folder_named_by_two_spellings_is_no_clash() {
+        // Two sessions may name one folder apart, as /tmp/ely and /private/tmp/ely do on
+        // macOS. Their sets hold the same real paths, so they are one folder, not two whose
+        // changes meet: flagging them would say "2 editing same file" of one folder's work.
+        let root = std::env::temp_dir().join(format!("elyterminal-clash-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a folder");
+        let read = std::fs::canonicalize(&root).expect("the folder's real path");
+        let files = HashSet::from([read.join("main.rs")]);
+        let folders = [
+            (root.as_path(), Some(&files)),
+            (read.as_path(), Some(&files)),
+        ];
+        if root == read {
+            return; // This system has no second spelling to try.
+        }
+        assert!(
+            shared(&folders, &[0, 1]).is_empty(),
+            "one folder by two spellings is one folder"
+        );
+        std::fs::remove_dir(&root).ok();
     }
 
     /// `folders` as `shared` reads it.
