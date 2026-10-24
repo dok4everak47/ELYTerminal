@@ -61,12 +61,15 @@ pub(super) fn tipped(session: &Session, child: AnyElement, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// The agent a session's row names: the foreground's, herdr's, or the app its report named.
+/// The agent a session's row names: the app a report named, the foreground's, or herdr's.
 pub fn agent(session: &Session, cx: &App) -> Option<Agent> {
     let view = session.terminal.read(cx);
-    view.agent
-        .or_else(|| herdr(view))
-        .or_else(|| resolve(view.report_group, view.report_app.as_deref()))
+    pick(view.report_group, view.report_app.as_deref(), view.agent).or_else(|| herdr(view))
+}
+
+/// The agent the session names: one that reports itself through OSC 7501 wins over the foreground detector, since a launcher may front a backend it cannot name.
+fn pick(report: Option<i32>, app: Option<&str>, foreground: Option<Agent>) -> Option<Agent> {
+    resolve(report, app).or_else(|| foreground)
 }
 
 /// herdr's agent in the record its row shows.
@@ -101,6 +104,27 @@ fn a_reports_app_names_its_agent() {
         "no group names nothing"
     );
     assert_eq!(resolve(Some(7), Some("no-such-app")), None);
+}
+
+#[test]
+fn a_report_outranks_the_foreground_launcher() {
+    // dsh-tui (DeepSeek) fronts Hermes, which reports itself; the row names Hermes, not DeepSeek.
+    assert_eq!(
+        pick(Some(7), Some("hermes"), Some(Agent::DeepSeek)),
+        Some(Agent::Hermes)
+    );
+    // With no report, the foreground detector still names the agent.
+    assert_eq!(
+        pick(Some(7), None, Some(Agent::Claude)),
+        Some(Agent::Claude)
+    );
+    // A report that names no agent leaves the foreground alone.
+    assert_eq!(
+        pick(Some(7), Some("no-such-app"), Some(Agent::Claude)),
+        Some(Agent::Claude)
+    );
+    // No report and no foreground name nothing.
+    assert_eq!(pick(None, None, None), None);
 }
 
 #[test]

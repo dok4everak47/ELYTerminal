@@ -135,7 +135,10 @@ fn named(list: &[(&str, Agent)], name: &str) -> Option<Agent> {
 const SCRIPTS: &[(&str, Agent)] = &[
     ("@deepseek-ai/dsh/lib/bin.js", Agent::DeepSeek),
     ("deepseek-harness/apps/cli/lib/bin.js", Agent::DeepSeek),
-    ("@deepseek-harness-tui/dsh-tui/bin/dsh-tui.js", Agent::DeepSeek),
+    (
+        "@deepseek-harness-tui/dsh-tui/bin/dsh-tui.js",
+        Agent::DeepSeek,
+    ),
 ];
 
 /// The agent a program's path names: its file's own name, else a launcher's script it runs.

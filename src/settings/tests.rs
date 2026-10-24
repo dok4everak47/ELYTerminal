@@ -276,8 +276,7 @@ fn fallback_fonts_are_none_unless_named_and_none_is_empty() {
 
 #[test]
 fn start_in_closed_parses() {
-    let settings: Settings =
-        serde_json::from_str(r#"{"start_in":"closed"}"#).expect("parses");
+    let settings: Settings = serde_json::from_str(r#"{"start_in":"closed"}"#).expect("parses");
     assert_eq!(settings.start_in, StartIn::Closed);
 }
 
