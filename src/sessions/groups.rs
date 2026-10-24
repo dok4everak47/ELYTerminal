@@ -89,9 +89,7 @@ pub fn neighbour(roots: &[Option<&Path>], at: usize, by: isize) -> Option<usize>
     (block(roots, at) == block(roots, target)).then_some(target)
 }
 
-/// The sessions of `group` whose folder's own changes name a file another folder's name too: edits to one file at once, as Tellurion's sidebar flags.
-///
-/// Git names a work tree's changes under a folder, not the ones one shell made, so two sessions sitting in one folder share one set by construction: they are no clash. A clash is two folders of one work tree whose changes meet.
+/// The sessions of `group` whose folder's own changes name a file another folder's name too: edits to one file at once, as Tellurion's sidebar flags. Git names a work tree's changes under a folder, not the ones one shell made, so two sessions sitting in one folder share one set by construction: they are no clash. A clash is two folders of one work tree whose changes meet.
 pub fn clashing(sessions: &[Session], group: &Group) -> HashSet<usize> {
     let folders: Vec<(&Path, Option<&HashSet<PathBuf>>)> = sessions
         .iter()
@@ -100,9 +98,7 @@ pub fn clashing(sessions: &[Session], group: &Group) -> HashSet<usize> {
     shared(&folders, &group.sessions)
 }
 
-/// The indices of `members` whose `folders` — a folder and the files it changed — meet in one file, a folder with no read taking no part.
-/// Every session of a folder that meets another is named, not one of them alone.
-/// A folder is made real before it is grouped by, as its files already are: two sessions naming one folder apart, as `/tmp/ely` and `/private/tmp/ely` do, share a set and must count as one folder. A folder with no real path was never read, so it keeps its own name and has no files to clash with.
+/// The indices of `members` whose `folders` — a folder and the files it changed — meet in one file, a folder with no read taking no part; every session of a folder that meets another is named, not one of them alone. A folder is made real before it is grouped by, as its files already are: two sessions naming one folder apart share a set and must count as one folder, and a folder with no real path was never read, so it keeps its own name and has no files to clash with.
 fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> HashSet<usize> {
     let real: Vec<PathBuf> = folders
         .iter()
@@ -360,9 +356,7 @@ mod tests {
 
     #[test]
     fn one_folder_named_by_two_spellings_is_no_clash() {
-        // Two sessions may name one folder apart, as /tmp/ely and /private/tmp/ely do on
-        // macOS. Their sets hold the same real paths, so they are one folder, not two whose
-        // changes meet: flagging them would say "2 editing same file" of one folder's work.
+        // Two sessions may name one folder apart; their sets hold the same real paths, so they are one folder, not two whose changes meet.
         let root = std::env::temp_dir().join(format!("elyterminal-clash-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("a folder");
         let read = std::fs::canonicalize(&root).expect("the folder's real path");
@@ -402,8 +396,7 @@ mod tests {
 
     #[test]
     fn two_sessions_in_one_folder_are_no_clash() {
-        // Git names a folder's changes, not a shell's: one folder's set is shared by
-        // construction, so sessions sitting together are never flagged against each other.
+        // Git names a folder's changes, not a shell's: one folder's set is shared by construction, so sessions sitting together are never flagged against each other.
         let folders = vec![
             folder("/w/ely", Some(&["main.rs", "lib.rs"])),
             folder("/w/ely", Some(&["main.rs", "lib.rs"])),
@@ -448,8 +441,7 @@ mod tests {
 
     #[test]
     fn every_session_of_a_folder_that_meets_another_is_named() {
-        // Two sessions in src, one in lib: all three are in folders whose sets meet,
-        // so all three are flagged, not one of src's pair alone.
+        // Two sessions in src, one in lib: all three stand in folders whose sets meet, so all three are flagged, not one of src's pair alone.
         let folders = vec![
             folder("/w/ely/src", Some(&["main.rs"])),
             folder("/w/ely/src", Some(&["main.rs"])),

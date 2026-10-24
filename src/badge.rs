@@ -28,9 +28,7 @@ impl Count {
     }
 }
 
-/// Sets the Dock badge from every terminal window's sessions, as they change. macOS alone: gpui has no badge, and no other system's dock takes one.
-///
-/// Every workspace counts, whichever window it belongs to and whenever it opened, so a window opened later is watched as the first one is, and a closing one is counted out.
+/// Sets the Dock badge from every terminal window's sessions, as they change. macOS alone: gpui has no badge, and no other system's dock takes one. Every workspace counts, whichever window it belongs to and whenever it opened, so a window opened later is watched as the first one is, and a closing one is counted out.
 #[cfg(target_os = "macos")]
 pub fn follow(cx: &mut App) {
     let worn: Rc<RefCell<Option<String>>> = Rc::default();

@@ -59,8 +59,7 @@ pub struct Session {
     pub mood: Option<(Agent, sprite::Mood, Instant)>,
     /// Its folder in git: the branch and the lines it changed, once read.
     pub summary: Option<git::Summary>,
-    /// The files it has changed in git, once read; none while unread or no work tree.
-    /// Compared across a group's sessions to flag edits to one file at once.
+    /// The files it has changed in git, once read; none while unread or no work tree. Compared across a group's sessions to flag edits to one file at once.
     pub files: Option<HashSet<PathBuf>>,
     /// The read of that summary, held while it runs.
     pub reading: Task<()>,
