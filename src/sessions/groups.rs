@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -89,6 +89,32 @@ pub fn neighbour(roots: &[Option<&Path>], at: usize, by: isize) -> Option<usize>
     (block(roots, at) == block(roots, target)).then_some(target)
 }
 
+/// The sessions of `group` whose git status names a file another of them names too: edits to one file at once, as Tellurion's sidebar flags.
+/// `files` is each session's changed files by its index; none while its folder was never read.
+pub fn clashing(files: &[Option<&HashSet<PathBuf>>], group: &Group) -> HashSet<usize> {
+    let mut seen: HashMap<&Path, Vec<usize>> = HashMap::new();
+    for &index in &group.sessions {
+        let Some(changed) = files.get(index).copied().flatten() else {
+            continue;
+        };
+        for file in changed {
+            seen.entry(file.as_path()).or_default().push(index);
+        }
+    }
+    seen.into_values()
+        .filter(|indices| indices.len() > 1)
+        .flatten()
+        .collect()
+}
+
+/// Each session's changed files, by its index, as `clashing` reads them.
+pub fn sets(sessions: &[Session]) -> Vec<Option<&HashSet<PathBuf>>> {
+    sessions
+        .iter()
+        .map(|session| session.files.as_ref())
+        .collect()
+}
+
 /// The root's folder, on one line.
 fn name(root: &Path) -> SharedString {
     let name = root.file_name().map_or_else(
@@ -127,6 +153,7 @@ pub fn header(
 ) -> AnyElement {
     let theme = cx.theme();
     let said = doing(group, sessions, cx).join(" · ");
+    let clash = !clashing(&sets(sessions), group).is_empty();
     let (hover, color) = (theme.colors.hover, theme.colors.fg_muted);
     let root = group.root.clone();
     let this = workspace.clone();
@@ -147,6 +174,11 @@ pub fn header(
         .child(Icon::new(chevron(folded)).size(IconSize::Xs))
         .child(group.name.clone())
         .children((!said.is_empty()).then(|| div().child(said)))
+        .children(clash.then(|| {
+            Icon::new(IconName::File)
+                .size(IconSize::Xs)
+                .color(theme.colors.warning)
+        }))
         .into_any_element()
 }
 
@@ -158,7 +190,7 @@ fn chevron(folded: bool) -> IconName {
     }
 }
 
-/// What the group's sessions are doing, as a header says it, and how many run an agent.
+/// What the group's sessions are doing, as a header says it, and how many run an agent, and whether two of them edit one file.
 fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
     let (mut counts, mut agents) = ([0usize; 4], 0);
     let (mut ahead, mut behind) = (0u32, 0u32);
@@ -180,11 +212,12 @@ fn doing(group: &Group, sessions: &[Session], cx: &App) -> Vec<String> {
             behind = behind.max(summary.behind);
         }
     }
-    said(counts, agents, ahead, behind)
+    let clash = clashing(&sets(sessions), group).len();
+    said(counts, agents, ahead, behind, clash)
 }
 
-/// What a header says of `counts` — working, waiting, done, failed — and of the agents, a state no session is in left out, and of the branch's lead or lag on its upstream.
-fn said(counts: [usize; 4], agents: usize, ahead: u32, behind: u32) -> Vec<String> {
+/// What a header says of `counts` — working, waiting, done, failed — and of the agents, a state no session is in left out, of the branch's lead or lag on its upstream, and of `clash` sessions editing one file.
+fn said(counts: [usize; 4], agents: usize, ahead: u32, behind: u32, clash: usize) -> Vec<String> {
     let told = counts
         .into_iter()
         .zip(["working", "waiting", "done", "failed"])
@@ -193,7 +226,8 @@ fn said(counts: [usize; 4], agents: usize, ahead: u32, behind: u32) -> Vec<Strin
     let agents =
         (agents > 0).then(|| format!("{agents} agent{}", if agents == 1 { "" } else { "s" }));
     let ahead = (ahead > 0 || behind > 0).then(|| format!("↑{ahead}/↓{behind}"));
-    told.chain(agents).chain(ahead).collect()
+    let clash = (clash > 0).then(|| format!("{clash} editing same file"));
+    told.chain(agents).chain(ahead).chain(clash).collect()
 }
 
 #[cfg(test)]
@@ -263,20 +297,107 @@ mod tests {
     #[test]
     fn a_header_counts_each_state_where_it_stands_then_the_agents() {
         assert_eq!(
-            said([2, 1, 0, 0], 0, 0, 0).join(" · "),
+            said([2, 1, 0, 0], 0, 0, 0, 0).join(" · "),
             "2 working · 1 waiting"
         );
         assert_eq!(
-            said([0, 0, 3, 1], 1, 0, 0).join(" · "),
+            said([0, 0, 3, 1], 1, 0, 0, 0).join(" · "),
             "3 done · 1 failed · 1 agent"
         );
-        assert_eq!(said([0, 0, 0, 0], 2, 0, 0).join(" · "), "2 agents");
-        assert!(said([0, 0, 0, 0], 0, 0, 0).is_empty());
+        assert_eq!(said([0, 0, 0, 0], 2, 0, 0, 0).join(" · "), "2 agents");
+        assert!(said([0, 0, 0, 0], 0, 0, 0, 0).is_empty());
     }
 
     #[test]
     fn a_header_names_its_branch_s_lead_and_lag_on_its_upstream() {
-        assert_eq!(said([0, 0, 0, 0], 0, 3, 1).join(" · "), "↑3/↓1");
-        assert_eq!(said([1, 0, 0, 0], 0, 0, 0).join(" · "), "1 working");
+        assert_eq!(said([0, 0, 0, 0], 0, 3, 1, 0).join(" · "), "↑3/↓1");
+        assert_eq!(said([1, 0, 0, 0], 0, 0, 0, 0).join(" · "), "1 working");
+    }
+
+    #[test]
+    fn a_header_says_how_many_edit_one_file() {
+        assert_eq!(
+            said([0, 0, 0, 0], 0, 0, 0, 2).join(" · "),
+            "2 editing same file"
+        );
+        assert_eq!(
+            said([1, 0, 0, 0], 0, 0, 0, 3).join(" · "),
+            "1 working · 3 editing same file",
+            "the flag comes last"
+        );
+        assert_eq!(
+            said([0, 0, 0, 0], 0, 0, 0, 1).join(" · "),
+            "1 editing same file"
+        );
+    }
+
+    /// Each session's changed files as `sets` gives them: some names, or none while unread.
+    fn files(names: &[Option<&[&str]>]) -> Vec<Option<HashSet<PathBuf>>> {
+        names
+            .iter()
+            .map(|names| names.map(|names| names.iter().map(PathBuf::from).collect::<HashSet<_>>()))
+            .collect()
+    }
+
+    /// `files` as `clashing` reads it.
+    fn as_sets(files: &[Option<HashSet<PathBuf>>]) -> Vec<Option<&HashSet<PathBuf>>> {
+        files.iter().map(|files| files.as_ref()).collect()
+    }
+
+    #[test]
+    fn two_sessions_editing_one_file_are_both_flagged() {
+        let group = Group {
+            root: PathBuf::from("/w/ely"),
+            name: "ely".into(),
+            sessions: vec![0, 1, 2],
+        };
+        let files = files(&[
+            Some(&["src/main.rs", "own.txt"]),
+            Some(&["src/main.rs", "lib.rs"]),
+            Some(&["lib.rs", "src/main.rs"]),
+        ]);
+        // All three name src/main.rs; the last two also share lib.rs.
+        assert_eq!(clashing(&as_sets(&files), &group), HashSet::from([0, 1, 2]));
+    }
+
+    #[test]
+    fn a_file_only_one_session_names_flags_nothing() {
+        let group = Group {
+            root: PathBuf::from("/w/ely"),
+            name: "ely".into(),
+            sessions: vec![0, 1],
+        };
+        let files = files(&[Some(&["a.txt"]), Some(&["b.txt"])]);
+        assert!(clashing(&as_sets(&files), &group).is_empty());
+    }
+
+    #[test]
+    fn a_session_whose_folder_was_never_read_flags_nothing() {
+        let group = Group {
+            root: PathBuf::from("/w/ely"),
+            name: "ely".into(),
+            sessions: vec![0, 1],
+        };
+        let files = files(&[None, Some(&["a.txt"])]);
+        assert!(
+            clashing(&as_sets(&files), &group).is_empty(),
+            "an unread folder is no clash"
+        );
+    }
+
+    #[test]
+    fn a_group_names_only_the_sessions_it_holds() {
+        let group = Group {
+            root: PathBuf::from("/w/ely"),
+            name: "ely".into(),
+            sessions: vec![0, 1],
+        };
+        // Session 2 shares a file with 0 but stands in no group with it.
+        let files = files(&[
+            Some(&["shared.txt"]),
+            Some(&["own.txt"]),
+            Some(&["shared.txt"]),
+        ]);
+        assert_eq!(clashing(&as_sets(&files), &group), HashSet::new());
     }
 }

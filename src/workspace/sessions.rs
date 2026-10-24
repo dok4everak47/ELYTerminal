@@ -49,6 +49,7 @@ impl Workspace {
             look: None,
             mood: None,
             summary: None,
+            files: None,
             reading: Task::ready(()),
             _events: events,
         });

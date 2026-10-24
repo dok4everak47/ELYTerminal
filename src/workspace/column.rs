@@ -1,4 +1,4 @@
-use std::{path::Path, time::Instant};
+use std::{collections::HashSet, path::Path, time::Instant};
 
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton},
@@ -69,6 +69,17 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
         })
         .collect();
     let count = sessions.len();
+    let files = groups::sets(sessions);
+    let clashing: HashSet<usize> = groups::rows(&roots)
+        .into_iter()
+        .filter_map(|row| match row {
+            groups::Row::Group(group) => Some(groups::clashing(&files, &group)),
+            groups::Row::Session(_) => None,
+        })
+        .fold(HashSet::new(), |mut all, clash| {
+            all.extend(clash);
+            all
+        });
     let line = |index: usize, grouped: bool| {
         row::row(
             row::Spec {
@@ -82,6 +93,7 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
                 condensed,
                 editor,
                 grouped,
+                clash: clashing.contains(&index),
             },
             renaming,
             cx,

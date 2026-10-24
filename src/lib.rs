@@ -3,6 +3,7 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 pub mod agents;
 pub mod app;
+pub mod badge;
 pub mod blur;
 pub mod files;
 pub mod git;

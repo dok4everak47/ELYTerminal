@@ -12,7 +12,7 @@ use ely_gpui_component::{
     forms::TextInput,
     lists::ListItem,
     primitives::{Icon, IconName},
-    theme::{ActiveTheme, ControlSize, Radius, TextSize},
+    theme::{ActiveTheme, ControlSize, IconSize, Radius, TextSize},
 };
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -48,6 +48,8 @@ pub struct Spec<'a> {
     pub condensed: bool,
     /// Whether the row stands under a group header, which carries the ahead/behind count.
     pub grouped: bool,
+    /// Whether it edits a file another session of its work tree edits too.
+    pub clash: bool,
     /// The program that opens a folder, when the settings name one.
     pub editor: Option<&'a str>,
 }
@@ -68,6 +70,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         now,
         condensed,
         grouped,
+        clash,
         editor,
     } = spec;
     let terminal = session.terminal.read(cx);
@@ -123,7 +126,12 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let unseen = session
         .unseen
         .then(|| unseen(session.unseen_lit(now, reduced(cx)), cx));
-    if lead.is_some() || pin.is_some() || bell.is_some() || unseen.is_some() {
+    let clash = clash.then(|| {
+        Icon::new(IconName::File)
+            .size(IconSize::Xs)
+            .color(cx.theme().colors.warning)
+    });
+    if lead.is_some() || pin.is_some() || bell.is_some() || unseen.is_some() || clash.is_some() {
         item = item.leading(
             div()
                 .flex()
@@ -131,6 +139,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
                 .gap_1()
                 .children(lead)
                 .children(pin)
+                .children(clash)
                 .children(bell)
                 .children(unseen),
         );

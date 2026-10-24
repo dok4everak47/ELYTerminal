@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui::{AppContext, Context, EntityId, Window};
 
 use super::Workspace;
@@ -74,10 +76,14 @@ impl Workspace {
     pub(super) fn read_summary(&mut self, index: usize, cx: &mut Context<Self>) {
         let folder = self.sessions[index].folder.clone();
         let id = self.sessions[index].terminal.entity_id();
-        let read = cx.background_spawn(async move { git::summary(&folder) });
+        let read = cx.background_spawn(async move {
+            let summary = git::summary(&folder);
+            let files = git::changes_file_set(&folder);
+            (summary, files)
+        });
         let task = cx.spawn(async move |this, cx| {
-            let summary = read.await;
-            this.update(cx, |this, cx| this.note_summary(id, summary, cx))
+            let (summary, files) = read.await;
+            this.update(cx, |this, cx| this.note_summary(id, summary, files, cx))
                 .ok();
         });
         self.sessions[index].reading = task;
@@ -88,12 +94,20 @@ impl Workspace {
         &mut self,
         id: EntityId,
         read: anyhow::Result<Option<git::Summary>>,
+        files: anyhow::Result<Option<std::collections::HashSet<PathBuf>>>,
         cx: &mut Context<Self>,
     ) {
         let summary = match read {
             Ok(summary) => summary,
             Err(error) => {
                 log::error!("app: a session reports no Git summary: {error:#}");
+                None
+            }
+        };
+        let files = match files {
+            Ok(files) => files,
+            Err(error) => {
+                log::error!("app: a session reports no Git files: {error:#}");
                 None
             }
         };
@@ -104,13 +118,14 @@ impl Workspace {
         else {
             return;
         };
-        if session.summary == summary {
+        if session.summary == summary && session.files == files {
             return;
         }
         if let Some(summary) = &summary {
             log::debug!("app: a session is on {}", summary.branch);
         }
         session.summary = summary;
+        session.files = files;
         cx.notify();
     }
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     ffi::OsStr,
     io::Write,
     path::{Path, PathBuf},
@@ -232,6 +233,15 @@ pub fn changes(folder: &Path) -> anyhow::Result<Option<Vec<(PathBuf, GitStatus)>
         })
         .collect::<anyhow::Result<_>>()
         .map(Some)
+}
+
+/// The files `folder` has changed, each by its full path; none outside a work tree.
+/// Tells which sessions in a work tree edit the same file, as Tellurion's sidebar does.
+pub fn changes_file_set(folder: &Path) -> anyhow::Result<Option<HashSet<PathBuf>>> {
+    let Some(changes) = changes(folder)? else {
+        return Ok(None);
+    };
+    Ok(Some(changes.into_iter().map(|(path, _)| path).collect()))
 }
 
 /// A changed file, by its path from the work tree's top; a staged rename keeps its old path.

@@ -137,6 +137,7 @@ pub fn open(launch: Launch, cx: &mut App) -> anyhow::Result<WindowHandle<Workspa
         })
     })?;
     crate::pet::follow(window, cx);
+    crate::badge::follow(cx);
     log::info!(
         "app: main window open at {} by {}, blur: {background:?} on {}",
         f32::from(kept.width),
