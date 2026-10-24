@@ -76,15 +76,22 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let clock = look
         .filter(|(look, _)| matches!(look, Look::Working(_) | Look::Waiting | Look::Error))
         .map(|(_, elapsed)| title::elapsed(elapsed));
-    let mut item = ListItem::new(("session", pid), session.display_title().to_string())
+    let path = shown(&session.folder, home);
+    let has_path = !path.is_empty();
+    let main = if has_path {
+        path.clone()
+    } else {
+        session.display_title().to_string()
+    };
+    let mut item = ListItem::new(("session", pid), main)
         .selected(active)
         .strong(session.bell || session.waiting)
         .on_click({
             let workspace = workspace.clone();
             move |_, window, cx| workspace.update(cx, |this, cx| this.select(index, window, cx))
         });
-    if !condensed {
-        item = item.description(shown(&session.folder, home));
+    if !condensed && has_path {
+        item = item.description(session.display_title().to_string());
     }
     if let Some(facts) = facts(
         status::agent(session, cx),
@@ -120,9 +127,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
                 .children(unseen),
         );
     }
-    item = item.trailing(trailing(
-        workspace, index, count, session, editor, &group, cx,
-    ));
+    item = item.trailing(trailing(index, count, &group, cx));
     let mut body = div().flex_1().min_w_0().flex_col().child(item);
     if !condensed && let Some(bar) = activity(look, reduced(cx), cx) {
         body = body.child(bar);
@@ -146,10 +151,12 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     div()
         .id(("session-row", pid))
         .group(group)
+        .relative()
         .flex()
         .items_stretch()
         .children(accent)
         .child(body)
+        .children(hover_chip(workspace, session, editor, cx))
         .on_mouse_down(gpui::MouseButton::Right, move |event, _, cx| {
             this.update(cx, |this, cx| this.open_menu(pid, event.position, cx))
         })
@@ -212,18 +219,8 @@ pub fn facts(
     (!facts.is_empty()).then(|| facts.join(" · "))
 }
 
-/// The row's trailing: its shortcut, which hover swaps for the chip of what it offers.
-fn trailing(
-    workspace: &Entity<Workspace>,
-    index: usize,
-    count: usize,
-    session: &Session,
-    editor: Option<&str>,
-    group: &SharedString,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let pid = session.terminal.read(cx).pid() as usize;
+/// The row's trailing: the shortcut badge, hidden under the pointer so the chip may cover it.
+fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyElement {
     let place = shortcut(index, count);
     let badge = place.map(|place| {
         let theme = cx.theme();
@@ -240,6 +237,25 @@ fn trailing(
             .group_hover(group.clone(), |style| style.opacity(0.))
             .child(place)
     });
+    div()
+        .flex_none()
+        .children(badge)
+        .into_any_element()
+}
+
+/// The hover chip: the editor, more and close buttons, drawn only under the pointer, so it never takes a Tab stop.
+/// Spans the whole row from the right, covering the shortcut badge, centred on the row.
+fn hover_chip(
+    workspace: &Entity<Workspace>,
+    session: &Session,
+    editor: Option<&str>,
+    cx: &App,
+) -> Option<AnyElement> {
+    if !session.hovered {
+        return None;
+    }
+    let pid = session.terminal.read(cx).pid() as usize;
+    let theme = cx.theme();
     let more = workspace.clone();
     let shut = workspace.clone();
     let editor = editor.map(|program| {
@@ -253,11 +269,11 @@ fn trailing(
                 open_editor(&program, &folder);
             })
     });
-    // Drawn only under the pointer, so a hidden control never takes a Tab stop.
-    let chip = session.hovered.then(|| {
+    Some(
         div()
             .absolute()
             .top_0()
+            .bottom_0()
             .right_0()
             .flex()
             .items_center()
@@ -289,14 +305,8 @@ fn trailing(
                         shut.update(cx, |this, cx| this.close_pid(pid, window, cx));
                     }),
             )
-    });
-    div()
-        .relative()
-        .flex()
-        .items_center()
-        .children(badge)
-        .children(chip)
-        .into_any_element()
+            .into_any_element(),
+    )
 }
 
 /// The shortcut Cmd-N (Alt-N off macOS) names session `index` of `count` by, if a key names it.
