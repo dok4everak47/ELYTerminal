@@ -87,7 +87,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let main = if has_path {
         path.clone()
     } else {
-        session.display_title().to_string()
+        session.display_title(cx).to_string()
     };
     let mut item = ListItem::new(("session", pid), main)
         .selected(active)
@@ -97,7 +97,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
             move |_, window, cx| workspace.update(cx, |this, cx| this.select(index, window, cx))
         });
     if !condensed && has_path {
-        item = item.description(session.display_title().to_string());
+        item = item.description(session.display_title(cx).to_string());
     }
     if let Some(facts) = facts(
         status::agent(session, cx),

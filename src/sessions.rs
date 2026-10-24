@@ -67,9 +67,14 @@ pub struct Session {
 }
 
 impl Session {
-    /// The title its row and the window wear: the user's, else the program's, else the app's name.
-    pub fn display_title(&self) -> &str {
-        title::displayed(self.custom.as_deref(), &self.title, TITLE)
+    /// The title its row and the window wear: the user's, else the agent's where the program's is the launcher's, else the program's, else the app's name.
+    pub fn display_title(&self, cx: &App) -> &str {
+        title::displayed(
+            self.custom.as_deref(),
+            &self.title,
+            TITLE,
+            status::agent(self, cx),
+        )
     }
 
     /// Notes that it finished while another session was shown, so its dot blinks until it is.

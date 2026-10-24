@@ -110,7 +110,7 @@ impl Workspace {
         self.active = index;
         self.menu = None;
         log::debug!("app: session {} shown", index + 1);
-        self.retitle(window);
+        self.retitle(window, cx);
         cx.notify();
     }
 
@@ -331,7 +331,7 @@ impl Workspace {
             window.focus(&handle, cx);
         }
         if index.is_some_and(|index| index == self.active) {
-            self.retitle(window);
+            self.retitle(window, cx);
         }
         cx.notify();
     }

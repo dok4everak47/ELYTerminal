@@ -195,17 +195,18 @@ impl Workspace {
     }
 
     /// The shown session's title, or the app's name while its program names none.
-    fn title(&self) -> &str {
-        self.sessions
-            .get(self.active)
-            .map_or(TITLE, Session::display_title)
+    fn title(&self, cx: &App) -> String {
+        self.sessions.get(self.active).map_or_else(
+            || TITLE.to_string(),
+            |session| session.display_title(cx).to_string(),
+        )
     }
 
-    fn retitle(&self, window: &mut Window) {
-        let title = self.title();
+    fn retitle(&self, window: &mut Window, cx: &App) {
+        let title = self.title(cx);
         if window.window_title() != title {
             log::debug!("app: the title is {title:?}");
-            window.set_window_title(title);
+            window.set_window_title(&title);
         }
     }
 
@@ -291,7 +292,7 @@ impl Render for Workspace {
             .get(self.active)
             .map(|session| session.terminal.clone());
         let mut terminal = ShellColumn::new("terminal")
-            .title(self.title().to_string())
+            .title(self.title(cx))
             .children(shown);
         if settings.show_sessions {
             let home = dirs::home_dir();

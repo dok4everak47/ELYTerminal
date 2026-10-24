@@ -76,7 +76,7 @@ impl Workspace {
             self.read_summary(index, cx);
         }
         if index == self.active {
-            self.retitle(window);
+            self.retitle(window, cx);
         }
         cx.notify();
     }

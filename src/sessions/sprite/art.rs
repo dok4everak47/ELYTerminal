@@ -10,8 +10,8 @@ const CLAUDE: u32 = 0xD97757;
 const INK: u32 = 0x0B0A09;
 /// The hairline around that ground.
 const LINE: u32 = 0x2E271D;
-/// Hermes' violet, and the gold of its eyes.
-const HERMES: u32 = 0x9B7BEA;
+/// Hermes' teal, and the gold of its eyes.
+const HERMES: u32 = 0x2DD4BF;
 const GOLD: u32 = 0xDEB86E;
 /// The eye of every other agent's construct.
 const CORE: u32 = 0x78DCEB;

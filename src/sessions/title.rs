@@ -2,20 +2,36 @@
 
 use std::time::Duration;
 
+use crate::term::Agent;
+
 /// `title` without the activity glyphs an agent prefixes it with, as GhosttyEXTREME cleans a header's.
 pub fn clean_title(title: &str) -> String {
     let kept = title.trim_start_matches(|c: char| !(c.is_alphanumeric() || c == '~' || c == '/'));
     kept.trim().to_string()
 }
 
-/// The title a session shows: the user's, else the program's, else the app's name.
-pub fn displayed<'a>(custom: Option<&'a str>, program: &'a str, app: &'a str) -> &'a str {
-    match custom {
-        Some(custom) if !custom.is_empty() => custom,
+/// The title a session shows: the user's, else the agent's where the program's is the launcher's, else the program's, else the app's name.
+pub fn displayed<'a>(
+    custom: Option<&'a str>,
+    program: &'a str,
+    app: &'a str,
+    agent: Option<Agent>,
+) -> &'a str {
+    match (custom.filter(|custom| !custom.is_empty()), agent) {
+        (Some(custom), _) => custom,
+        (None, Some(agent)) if fronted(program, agent) => agent.name(),
         _ if program.is_empty() => app,
         _ => program,
     }
 }
+
+/// Whether `program` is the launcher's own title, so the agent behind it should name the session: dsh-tui names itself, which hid Hermes.
+fn fronted(program: &str, agent: Agent) -> bool {
+    agent != Agent::DeepSeek && program.to_lowercase().contains(LAUNCHER)
+}
+
+/// The launcher's name, which its own title carries.
+const LAUNCHER: &str = "deepseek";
 
 /// `elapsed` as a row says it: `59s`, `59m`, `1h 5m`, as GhosttyEXTREME's detail line does.
 pub fn elapsed(elapsed: Duration) -> String {
@@ -62,13 +78,48 @@ mod tests {
 
     #[test]
     fn a_name_the_user_gave_wins_over_the_program_s() {
-        assert_eq!(displayed(Some("Deploy"), "zsh", "ELYTerminal"), "Deploy");
-        assert_eq!(displayed(None, "zsh", "ELYTerminal"), "zsh");
-        assert_eq!(displayed(None, "", "ELYTerminal"), "ELYTerminal");
         assert_eq!(
-            displayed(Some(""), "zsh", "ELYTerminal"),
+            displayed(Some("Deploy"), "zsh", "ELYTerminal", None),
+            "Deploy"
+        );
+        assert_eq!(displayed(None, "zsh", "ELYTerminal", None), "zsh");
+        assert_eq!(displayed(None, "", "ELYTerminal", None), "ELYTerminal");
+        assert_eq!(
+            displayed(Some(""), "zsh", "ELYTerminal", None),
             "zsh",
             "an empty name gives way"
+        );
+    }
+
+    #[test]
+    fn a_launcher_s_own_title_gives_way_to_the_agent_it_fronts() {
+        // dsh-tui titles itself, so Hermes behind it names the session.
+        assert_eq!(
+            displayed(None, "DEEPSEEK HARNESS", "ELYTerminal", Some(Agent::Hermes)),
+            "Hermes"
+        );
+        assert_eq!(
+            displayed(None, "deepseek harness", "ELYTerminal", Some(Agent::Claude)),
+            "Claude"
+        );
+        // The launcher with no agent behind it stays itself.
+        assert_eq!(
+            displayed(
+                None,
+                "DEEPSEEK HARNESS",
+                "ELYTerminal",
+                Some(Agent::DeepSeek)
+            ),
+            "DEEPSEEK HARNESS"
+        );
+        assert_eq!(
+            displayed(None, "DEEPSEEK HARNESS", "ELYTerminal", None),
+            "DEEPSEEK HARNESS"
+        );
+        // An agent's own title is its business.
+        assert_eq!(
+            displayed(None, "✳ Claude Code", "ELYTerminal", Some(Agent::Claude)),
+            "✳ Claude Code"
         );
     }
 
