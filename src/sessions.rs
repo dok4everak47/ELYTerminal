@@ -85,12 +85,21 @@ impl Session {
         orb::look(view.records().shown().map(|(_, record)| record), failed)
     }
 
+    /// The look a session shows with no status record: a foreground agent that swallows its
+    /// backend's OSC 7501, as `dst` does, still works, so its critter animates; a bare shell
+    /// and a once-agentless row rest.
+    fn idle_look(has_agent: bool, had_look: bool) -> Option<Look> {
+        if has_agent {
+            Some(Look::Working(None))
+        } else {
+            had_look.then_some(Look::Idle)
+        }
+    }
+
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
     pub fn note(&mut self, now: Instant, cx: &App, row: bool, sigil: bool) -> Option<Duration> {
-        // A row that ran an agent keeps an idle orb once it goes, as an agentless row always has one.
         let shows = self.looks(cx).or_else(|| {
-            let held = status::agent(self, cx).is_some() || self.look.is_some();
-            held.then_some(Look::Idle)
+            Self::idle_look(status::agent(self, cx).is_some(), self.look.is_some())
         });
         // A progress report changes the look but not the state the clock times.
         match (self.look, shows) {
@@ -337,6 +346,16 @@ mod tests {
     fn control_characters_show_as_their_pictures() {
         assert_eq!(one_line("a\nb\tc\rd\0e\u{7f}"), "a␊b␉c␍d␀e␡");
         assert_eq!(one_line("café ✓"), "café ✓", "printable text stays");
+    }
+
+    #[test]
+    fn an_agent_without_a_status_animates_as_working() {
+        // `dst` swallows its backend's OSC 7501, so no record reaches the pty, but the
+        // agent still leads the foreground; the row must read as working, not idle, so its
+        // critter moves. A bare shell with no record stays idle.
+        assert_eq!(Session::idle_look(false, false), None);
+        assert_eq!(Session::idle_look(false, true), Some(Look::Idle));
+        assert_eq!(Session::idle_look(true, false), Some(Look::Working(None)));
     }
 
     #[test]
