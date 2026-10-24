@@ -123,7 +123,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
   - Font family: a list of installed fonts. Font size. Line height. Ligatures.
   - Cursor: style (block, bar, underline, hollow), blink, with a live preview.
   - Background opacity: a slider. Background blur: a switch.
-  - Background image: a full path, with Browse; empty shows none. Image opacity: a slider. Image veil: a slider, darkening the image under the columns' text.
+  - Background image: a full path, with Browse; empty shows none. Restore default takes the three fields back together: no image, its opacity 100%, its veil 35%. Image opacity: a slider. Image veil: a slider, darkening the image under the columns' text.
   - Padding: horizontal and vertical.
 - Terminal
   - Shell: a path; empty runs the login shell.

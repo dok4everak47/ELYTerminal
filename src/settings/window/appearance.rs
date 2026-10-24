@@ -1,10 +1,8 @@
 use std::ops::RangeInclusive;
 
 use ely_gpui_component::{
-    feedback::InlineMessage,
-    forms::{FontPicker, NumberInput, PathInput, RadioCard, Slider, Switch},
+    forms::{FontPicker, NumberInput, RadioCard, Slider, Switch},
     layout::SimpleGrid,
-    primitives::Severity,
     settings::{SettingsRow, SettingsSection},
     theme::{ActiveTheme, ControlSize, Mix, Radius, TextSize},
 };
@@ -23,6 +21,7 @@ use crate::{
 };
 
 mod fallbacks;
+mod wallpaper;
 
 /// Each cursor style, its key and its name.
 const CURSORS: [(CursorStyle, &str, &str); 4] = [
@@ -147,15 +146,6 @@ impl SettingsWindow {
                     .text_size(theme.text_size(TextSize::Sm))
                     .child(format!("{opacity}%")),
             );
-        let image = div()
-            .w(theme.prose_width())
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(PathInput::new("settings-background-image", &self.image))
-            .children(
-                (self.image_refused.clone()).map(|why| InlineMessage::new(Severity::Danger, why)),
-            );
         let image_opacity = percent(settings.background_image_opacity);
         let slider = Slider::new("background_image_opacity", image_opacity)
             .range(
@@ -222,7 +212,7 @@ impl SettingsWindow {
                 settings.background_blur,
                 |settings, on| settings.background_blur = on,
             )))
-            .row(SettingsRow::new("Background image").control(image))
+            .row(self.image_row(cx))
             .row(SettingsRow::new("Image opacity").control(image_opacity))
             .row(SettingsRow::new("Image veil").control(veil))
             .row(SettingsRow::new("Horizontal padding").control(self.number(

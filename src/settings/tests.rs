@@ -187,6 +187,51 @@ fn a_background_image_names_a_readable_file_or_none() {
 }
 
 #[test]
+fn restoring_the_background_image_takes_all_three_fields_back() {
+    use std::fs;
+
+    let folder = env::temp_dir().join(format!("elyterminal-restore-{}", std::process::id()));
+    fs::create_dir_all(&folder).expect("a test folder");
+    let file = folder.join("wall.png");
+    fs::write(&file, b"png").expect("a test image");
+    let named = file.to_str().expect("a UTF-8 temp path");
+    let fresh = Settings::default();
+    let moved = Settings {
+        background_image: named.into(),
+        background_image_opacity: 0.4,
+        background_image_veil: 0.9,
+        ..Settings::default()
+    };
+    assert!(fresh.background_is_default(), "a new settings stands there");
+    assert!(!moved.background_is_default(), "a picture has been set");
+    let mut restored = moved;
+    restored.restore_background();
+    assert!(restored.background_is_default(), "restore lands");
+    assert_eq!(restored.background_image, IMAGE_DEFAULTS.image);
+    assert_eq!(restored.background_image_opacity, IMAGE_DEFAULTS.opacity);
+    assert_eq!(restored.background_image_veil, IMAGE_DEFAULTS.veil);
+    // A new settings is what restore yields, so the two cannot drift apart.
+    let from_default = (
+        Settings::default().background_image_opacity,
+        Settings::default().background_image_veil,
+    );
+    assert_eq!(
+        (
+            restored.background_image_opacity,
+            restored.background_image_veil
+        ),
+        from_default,
+        "the same numbers a new settings uses"
+    );
+    // Restoring again changes nothing.
+    let mut again = restored.clone();
+    again.restore_background();
+    assert_eq!(again, restored, "restore twice is restore once");
+    restored.validate().expect("the restore validates");
+    fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+#[test]
 fn an_image_opacity_outside_its_range_names_its_field() {
     let settings = Settings {
         background_image_opacity: 2.0,

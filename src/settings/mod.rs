@@ -51,6 +51,21 @@ pub enum PanelTab {
     Files,
 }
 
+/// What Restore puts back: no image, shown whole, lightly veiled.
+pub const IMAGE_DEFAULTS: BackgroundImage = BackgroundImage {
+    image: String::new(),
+    opacity: 1.0,
+    veil: 0.35,
+};
+
+/// The window's background image: its path, how strongly it shows, and how strongly a veil covers it.
+pub struct BackgroundImage {
+    /// Empty shows none.
+    pub image: String,
+    pub opacity: f32,
+    pub veil: f32,
+}
+
 /// Everything the settings window edits. A field the file leaves out takes its default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -116,9 +131,9 @@ impl Default for Settings {
             cursor_blink: true,
             background_opacity: 0.88,
             background_blur: true,
-            background_image: String::new(),
-            background_image_opacity: 1.0,
-            background_image_veil: 0.35,
+            background_image: IMAGE_DEFAULTS.image,
+            background_image_opacity: IMAGE_DEFAULTS.opacity,
+            background_image_veil: IMAGE_DEFAULTS.veil,
             padding_x: 10.0,
             padding_y: 8.0,
             scrollback: 10_000,
@@ -191,6 +206,20 @@ impl Settings {
             image_path(&self.background_image)?;
         }
         Ok(())
+    }
+
+    /// Puts the window's background image back to no image at its default opacity and veil.
+    pub fn restore_background(&mut self) {
+        self.background_image = IMAGE_DEFAULTS.image.clone();
+        self.background_image_opacity = IMAGE_DEFAULTS.opacity;
+        self.background_image_veil = IMAGE_DEFAULTS.veil;
+    }
+
+    /// Whether the background image already stands where `restore_background` leaves it.
+    pub fn background_is_default(&self) -> bool {
+        self.background_image.is_empty()
+            && self.background_image_opacity == IMAGE_DEFAULTS.opacity
+            && self.background_image_veil == IMAGE_DEFAULTS.veil
     }
 }
 
