@@ -164,3 +164,30 @@ fn a_report_s_group_leaving_clears_it_and_a_first_sight_does_not() {
     assert!(left(Some(7), None), "nothing leads any more");
     assert!(!left(None, None));
 }
+
+#[test]
+fn dst_s_last_run_file_names_its_active_backend() {
+    // The TUI writes which backend it switched to; claude and codex promote to their own agents.
+    assert_eq!(
+        parse_last_run(r#"{"backendId":"claude","pid":93839}"#),
+        Some((Agent::Claude, Some(93839)))
+    );
+    assert_eq!(
+        parse_last_run(r#"{"backendId":"codex"}"#),
+        Some((Agent::Codex, None))
+    );
+    // `dsh`, absent and unknown ids keep DeepSeek — the harness's own brand.
+    assert_eq!(
+        parse_last_run(r#"{"backendId":"dsh","pid":1}"#),
+        Some((Agent::DeepSeek, Some(1)))
+    );
+    assert_eq!(
+        parse_last_run(r#"{"backendId":"deepseek"}"#),
+        Some((Agent::DeepSeek, None))
+    );
+    assert_eq!(parse_last_run(r#"{"backendId":"frobnicate"}"#), None);
+    // `dst` omits fields it does not need; only `backendId` is required.
+    assert_eq!(parse_last_run(r#"{"backendId":"claude"}"#), Some((Agent::Claude, None)));
+    assert_eq!(parse_last_run(r#"{}"#), None, "no backend id");
+    assert_eq!(parse_last_run("not json"), None, "garbage");
+}

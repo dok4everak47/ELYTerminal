@@ -221,3 +221,51 @@ fn variable(pair: &[u8]) -> Option<(String, OsString)> {
         OsString::from_vec(pair[at + 1..].to_vec()),
     ))
 }
+
+/// Whether `child` is `ancestor` or hangs below it: climbs each parent at most `HOPS` times.
+pub(in crate::term) fn is_descendant(child: i32, ancestor: i32) -> bool {
+    let mut at = child;
+    for _ in 0..HOPS {
+        if at == ancestor {
+            return true;
+        }
+        if at <= 1 {
+            return false;
+        }
+        match parent(at) {
+            Some(parent) => at = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// How far up the process tree a descendant check may climb.
+const HOPS: usize = 16;
+
+/// `pid`'s parent process id.
+#[cfg(target_os = "macos")]
+fn parent(pid: i32) -> Option<i32> {
+    use std::mem::size_of;
+    let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` holds the size given, and the call fills plain C data.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast(),
+            size_of::<libc::proc_bsdshortinfo>() as i32,
+        )
+    };
+    (read == size_of::<libc::proc_bsdshortinfo>() as i32).then_some(info.pbsi_ppid as i32)
+}
+
+/// `pid`'s parent process id.
+#[cfg(target_os = "linux")]
+fn parent(pid: i32) -> Option<i32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `comm` may hold spaces, so the ppid is the field after the last `)` in `(comm)`.
+    let after = stat.rfind(')')?;
+    stat[after..].split_whitespace().nth(2)?.parse().ok()
+}
