@@ -75,3 +75,11 @@ if [ -n "$sign" ]; then
 fi
 echo "mac-app: $app"
 echo "mac-app: $dmg"
+# Install to /Applications, signing the copy there: copying a bundle breaks its
+# ad-hoc signature, and Gatekeeper rejects a copied app with a broken one.
+dest=/Applications/ELYTerminal.app
+rm -rf "$dest"
+/bin/cp -R "$app" "$dest"
+codesign --force --sign "${sign:--}" "$dest"
+plutil -lint -s "$dest/Contents/Info.plist"
+echo "mac-app: installed $dest"
