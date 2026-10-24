@@ -201,3 +201,16 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 - [x] T72 A plain click on the line the shell reads moves its cursor there, taken from upstream T59: while OSC 133 says the shell reads a line, a click that stays in its cell, past the prompt the cursor's line shows, sends Left or Right arrows through the key encoder, one per character, soft wraps joined; never on the alternate screen, under mouse tracking or with a selection. A shell whose prompt says `click_events`, as fish from 4.1 does, hears the click as an SGR press and moves its own cursor instead.
 
 - [x] T73 Files dropped on the terminal type their paths, taken from upstream T66: each escaped for the session's own shell and followed by a space, sent as a paste; a POSIX shell escapes the characters it reads specially, zsh's `^` and `~` among them, and PowerShell single-quotes the path with its quotes doubled. A path not in UTF-8 or holding a control character stops the drop, logged. `shot` plays a drop with `drop@x,y`, its paths in `SHOT_DROP`.
+
+## 43. Tellurion's sidebar, portable parts
+
+- [x] T75 A session pins to the top of the column, which the owner asked for from Tellurion's sidebar: a Pin menu item on the row toggles `pinned` on `Session`; the sessions reorder so pinned float first (stable, as `move_session` swaps), so grouping, Move Up/Down and the shortcut digits keep their meaning; a pinned row shows a pin in its leading, beside the status mark. No new data source.
+- [ ] T76 A work tree shows how far its branch is ahead or behind, which the owner asked for from Tellurion's sidebar: `git rev-list --count --left-right HEAD...@{upstream}` per folder, read with `git/summary`; the count rides the group header and, where a session stands alone, its row. No new backend, the call is git's own.
+- [ ] T77 A work tree whose sessions edit the same file at once is flagged, which the owner asked for from Tellurion's sidebar: within a group, the sessions whose git status name one file are marked on the header and the rows, read from the per-folder status the Git panel already holds. No new backend.
+- [ ] T78 The Dock badge shows the count waiting or unseen, which the owner asked for from Tellurion's sidebar: macOS alone, through `NSApp`'s `dockTile.badgeLabel` (gpui exposes no badge, so by Cocoa FFI in a `pet`-style module), set from the waiting and unseen sessions as they change.
+
+### Not portable from Tellurion's sidebar
+
+- Plan-meter (Claude/ChatGPT cost over 5h/week): needs per-agent token-cost data no source here produces (same gap as the task text), so it has no channel.
+- localhost / port-listener cards: a separate dashboard panel, not a session-row feature, out of the sidebar's scope.
+- PR checks (↑↓ + checks): ahead/behind is T76; the checks themselves need a remote-API token and a backend this app has no reason to grow, so only the git side is taken.
