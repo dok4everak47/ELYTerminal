@@ -485,4 +485,40 @@ fn a_summary_counts_its_branch_ahead_of_and_behind_its_upstream() {
     assert_eq!((read.ahead, read.behind), (0, 0));
 }
 
+#[test]
+fn a_changed_file_set_names_the_files_whole_and_real() {
+    let root = repository("git-file-set");
+    write(&root, "kept.txt", "kept\n");
+    write(&root, "src/main.rs", "fn main() {}\n");
+    prepare(&root, &["add", "."]);
+    prepare(&root, &["commit", "-qm", "first"]);
+    write(&root, "src/main.rs", "fn main() { }\n");
+    write(&root, "src/new.rs", "new\n");
+
+    let real = |path: &Path| fs::canonicalize(path).expect("a real path");
+    let set = changes_file_set(&root)
+        .expect("a read")
+        .expect("a work tree");
+    assert_eq!(
+        set,
+        HashSet::from([
+            real(&root.join("src/main.rs")),
+            real(&root.join("src/new.rs"))
+        ]),
+        "the changed files, by their real paths"
+    );
+    // From a folder under the root, the same file keeps the path the root's read gives it.
+    let inner = changes_file_set(&root.join("src"))
+        .expect("a read")
+        .expect("a work tree");
+    assert!(
+        inner.contains(&real(&root.join("src/main.rs"))),
+        "a folder under it names the same file: {inner:?}"
+    );
+    assert_eq!(
+        changes_file_set(&folder("git-file-set-none")).expect("a read"),
+        None
+    );
+}
+
 mod diffs;

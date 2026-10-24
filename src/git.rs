@@ -235,13 +235,21 @@ pub fn changes(folder: &Path) -> anyhow::Result<Option<Vec<(PathBuf, GitStatus)>
         .map(Some)
 }
 
-/// The files `folder` has changed, each by its full path; none outside a work tree.
+/// The files `folder` has changed, each by its real path; none outside a work tree.
 /// Tells which sessions in a work tree edit the same file, as Tellurion's sidebar does.
+/// A path is made real, so two sessions naming one folder apart, as `/tmp/x` and `/private/tmp/x` do, still share the files they both name.
 pub fn changes_file_set(folder: &Path) -> anyhow::Result<Option<HashSet<PathBuf>>> {
     let Some(changes) = changes(folder)? else {
         return Ok(None);
     };
-    Ok(Some(changes.into_iter().map(|(path, _)| path).collect()))
+    let mut files = HashSet::with_capacity(changes.len());
+    for (path, _) in changes {
+        // A file gone since git named it has no real path left; it counts for no clash.
+        if let Ok(real) = path.canonicalize() {
+            files.insert(real);
+        }
+    }
+    Ok(Some(files))
 }
 
 /// A changed file, by its path from the work tree's top; a staged rename keeps its old path.
