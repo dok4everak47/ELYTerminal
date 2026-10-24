@@ -212,10 +212,10 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                                 Ok((args, _)) => {
                                     let mut found = of(exe.as_deref(), &args);
                                     // `dst` runs its backend as a child of its own node, so the foreground reads as DeepSeek; its file names the one it switched to.
-                                    if found == Some(Agent::DeepSeek) {
-                                        if let Some(dispatched) = dispatch(pid) {
-                                            found = Some(dispatched);
-                                        }
+                                    if found == Some(Agent::DeepSeek)
+                                        && let Some(dispatched) = dispatch(pid)
+                                    {
+                                        found = Some(dispatched);
                                     }
                                     (found, None)
                                 }

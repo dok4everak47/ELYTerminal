@@ -181,4 +181,6 @@ fn dst_s_backend_is_found_below_the_launcher() {
     // The spawned `sleep` is a direct child of this test process.
     assert!(found.contains(&(pid as i32)), "the child is a descendant");
     let _ = child.kill();
+    // Waited for, so the killed child leaves no zombie behind.
+    let _ = child.wait();
 }

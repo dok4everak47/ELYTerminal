@@ -69,7 +69,7 @@ pub fn agent(session: &Session, cx: &App) -> Option<Agent> {
 
 /// The agent the session names: one that reports itself through OSC 7501 wins over the foreground detector, since a launcher may front a backend it cannot name.
 fn pick(report: Option<i32>, app: Option<&str>, foreground: Option<Agent>) -> Option<Agent> {
-    resolve(report, app).or_else(|| foreground)
+    resolve(report, app).or(foreground)
 }
 
 /// herdr's agent in the record its row shows.
