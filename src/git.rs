@@ -235,21 +235,23 @@ pub fn changes(folder: &Path) -> anyhow::Result<Option<Vec<(PathBuf, GitStatus)>
         .map(Some)
 }
 
-/// The files `folder` has changed, each by its real path; none outside a work tree.
+/// The files `folder` has changed, each by its path under the folder's real one; none outside a work tree.
 /// Tells which sessions in a work tree edit the same file, as Tellurion's sidebar does.
-/// A path is made real, so two sessions naming one folder apart, as `/tmp/x` and `/private/tmp/x` do, still share the files they both name.
+/// The folder alone is made real, so two sessions naming one folder apart, as `/tmp/x` and `/private/tmp/x` do, still share the files they both name; a file keeps the name git gave it, so a file gone since it was named, and two symlinks to one target, stay the two things they are.
 pub fn changes_file_set(folder: &Path) -> anyhow::Result<Option<HashSet<PathBuf>>> {
     let Some(changes) = changes(folder)? else {
         return Ok(None);
     };
-    let mut files = HashSet::with_capacity(changes.len());
-    for (path, _) in changes {
-        // A file gone since git named it has no real path left; it counts for no clash.
-        if let Ok(real) = path.canonicalize() {
-            files.insert(real);
-        }
-    }
-    Ok(Some(files))
+    // Git already names the work tree's real root; the folder it was asked about may not be.
+    let real = folder
+        .canonicalize()
+        .with_context(|| format!("git: {} has no real path", folder.display()))?;
+    Ok(Some(
+        changes
+            .into_iter()
+            .map(|(path, _)| real.join(path.strip_prefix(folder).unwrap_or(&path)))
+            .collect(),
+    ))
 }
 
 /// A changed file, by its path from the work tree's top; a staged rename keeps its old path.

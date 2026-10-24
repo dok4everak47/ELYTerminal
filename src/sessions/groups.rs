@@ -101,8 +101,9 @@ pub fn clashing(sessions: &[Session], group: &Group) -> HashSet<usize> {
 }
 
 /// The indices of `members` whose `folders` — a folder and the files it changed — meet in one file, a folder with no read taking no part.
+/// Every session of a folder that meets another is named, not one of them alone.
 fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> HashSet<usize> {
-    let mut seen: HashMap<&Path, HashMap<&Path, usize>> = HashMap::new();
+    let mut seen: HashMap<&Path, HashMap<&Path, Vec<usize>>> = HashMap::new();
     for &index in members {
         let Some((folder, changed)) = folders.get(index) else {
             continue;
@@ -114,12 +115,13 @@ fn shared(folders: &[(&Path, Option<&HashSet<PathBuf>>)], members: &[usize]) -> 
             seen.entry(file.as_path())
                 .or_default()
                 .entry(folder)
-                .or_insert(index);
+                .or_default()
+                .push(index);
         }
     }
     seen.into_values()
         .filter(|at| at.len() > 1)
-        .flat_map(|at| at.into_values())
+        .flat_map(|at| at.into_values().flatten())
         .collect()
 }
 
@@ -410,6 +412,21 @@ mod tests {
             folder("/w/ely/src", Some(&["shared.txt"])),
         ];
         assert_eq!(shared(&as_read(&folders), &[0, 1]), HashSet::new());
+    }
+
+    #[test]
+    fn every_session_of_a_folder_that_meets_another_is_named() {
+        // Two sessions in src, one in lib: all three are in folders whose sets meet,
+        // so all three are flagged, not one of src's pair alone.
+        let folders = vec![
+            folder("/w/ely/src", Some(&["main.rs"])),
+            folder("/w/ely/src", Some(&["main.rs"])),
+            folder("/w/ely/lib", Some(&["main.rs"])),
+        ];
+        assert_eq!(
+            shared(&as_read(&folders), &[0, 1, 2]),
+            HashSet::from([0, 1, 2])
+        );
     }
 
     #[test]
