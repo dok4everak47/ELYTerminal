@@ -1,5 +1,5 @@
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -100,6 +100,8 @@ pub struct Workspace {
     sessions: Vec<Session>,
     /// The session shown.
     active: usize,
+    /// The folder a closed session ran in, so a new one may start there.
+    last_closed: Option<PathBuf>,
     files: Entity<Files>,
     git: Entity<GitPanel>,
     /// What the window shows of the desktop, and the blur behind it.
@@ -140,6 +142,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             sessions: Vec::new(),
             active: 0,
+            last_closed: None,
             files: cx.new(|_| Files::new(launch.cwd.clone())),
             git,
             background: Blur::new(window, SettingsStore::get(cx)),

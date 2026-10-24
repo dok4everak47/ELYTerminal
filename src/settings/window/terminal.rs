@@ -67,10 +67,12 @@ impl SettingsWindow {
         let start = match settings.start_in {
             StartIn::Home => "home",
             StartIn::Session => "session",
+            StartIn::Closed => "closed",
         };
         let start = SegmentedControl::new("settings-start-in", start)
             .segment("home", "Home", None)
             .segment("session", "Session's folder", None)
+            .segment("closed", "Last closed", None)
             .size(ControlSize::Sm)
             .on_change({
                 let this = this.clone();
@@ -242,6 +244,7 @@ fn start_in(this: &Entity<SettingsWindow>, value: &SharedString, cx: &mut App) {
     let start = match value.as_ref() {
         "home" => StartIn::Home,
         "session" => StartIn::Session,
+        "closed" => StartIn::Closed,
         other => unreachable!("settings: no start {other}"),
     };
     set(

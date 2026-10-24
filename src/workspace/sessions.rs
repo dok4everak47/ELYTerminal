@@ -67,6 +67,7 @@ impl Workspace {
                 .sessions
                 .get(self.active)
                 .map_or(home, |session| session.folder.clone()),
+            StartIn::Closed => self.last_closed.clone().unwrap_or(home),
         };
         let started = launch(&settings.shell, folder, &cx.global::<ShellIntegration>().0)
             .and_then(|launch| Ok((spawn(&launch, (80, 24), (8, 16), config(settings))?, launch)));
@@ -120,6 +121,7 @@ impl Workspace {
             self.finish_rename(true, false, window, cx);
         }
         let session = self.sessions.remove(index);
+        self.last_closed = Some(session.folder.clone());
         log::info!("app: session {} closes", session.terminal.read(cx).pid());
         self.menu = None;
         if self.sessions.is_empty() {

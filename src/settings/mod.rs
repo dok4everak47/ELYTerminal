@@ -19,6 +19,7 @@ pub enum StartIn {
     #[default]
     Home,
     Session,
+    Closed,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
