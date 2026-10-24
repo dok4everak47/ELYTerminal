@@ -246,12 +246,14 @@ pub fn changes_file_set(folder: &Path) -> anyhow::Result<Option<HashSet<PathBuf>
     let real = folder
         .canonicalize()
         .with_context(|| format!("git: {} has no real path", folder.display()))?;
-    Ok(Some(
-        changes
-            .into_iter()
-            .map(|(path, _)| real.join(path.strip_prefix(folder).unwrap_or(&path)))
-            .collect(),
-    ))
+    let mut files = HashSet::with_capacity(changes.len());
+    for (path, _) in changes {
+        let rest = path.strip_prefix(folder).with_context(|| {
+            format!("git: {} lies outside {}", path.display(), folder.display())
+        })?;
+        files.insert(real.join(rest));
+    }
+    Ok(Some(files))
 }
 
 /// A changed file, by its path from the work tree's top; a staged rename keeps its old path.
