@@ -112,6 +112,11 @@ fn dsh_tui_s_launcher_names_it_where_its_script_s_own_name_does_not() {
         ),
         Some(Agent::DeepSeek)
     );
+    // `dst` is a symlink alias for the same launcher, so argv[1] keeps the link name.
+    assert_eq!(
+        of(Some(Path::new("/usr/local/bin/dst")), &[]),
+        Some(Agent::DeepSeek)
+    );
     assert_eq!(Agent::named("dsh-tui"), Some(Agent::DeepSeek));
 }
 

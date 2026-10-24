@@ -95,6 +95,7 @@ const NAMES: &[(&str, Agent)] = &[
     ("hermes", Agent::Hermes),
     ("dsh", Agent::DeepSeek),
     ("dsh-tui", Agent::DeepSeek),
+    ("dst", Agent::DeepSeek),
 ];
 
 /// The names herdr reports its agents under, where they are no program's own name.
