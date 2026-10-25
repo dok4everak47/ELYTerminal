@@ -287,12 +287,20 @@ fn merged(mut root: Value, exe: &Path, agent: Agent, add: bool) -> anyhow::Resul
                 .as_array_mut()
                 .with_context(|| format!("agents: their {event} is no list"))?;
             list.push(json!({
-                "hooks": [{"type": "command", "command": command, "timeout": 5}]
+                "hooks": [{"type": "command", "command": command, "timeout": timeout(agent, event)}]
             }));
         }
     }
     hooks.retain(|_, list| !list.as_array().is_some_and(Vec::is_empty));
     Ok(root)
+}
+
+/// How long a report may take, three where Codex clamps and five elsewhere.
+fn timeout(agent: Agent, event: &str) -> u32 {
+    match (agent, event) {
+        (Agent::Codex, "SessionEnd" | "Interrupt") => 3,
+        _ => 5,
+    }
 }
 
 /// Takes this program's hooks for `agent` out of one group.

@@ -430,3 +430,30 @@ fn a_symlinked_config_stays_a_link() {
     let text = fs::read_to_string(&kept).expect("the target");
     assert!(text.contains("hook claude"), "{text}");
 }
+
+#[test]
+fn codex_gets_the_timeout_it_takes_and_claude_the_one_it_had() {
+    let root =
+        merged(json!({}), Path::new("/opt/elyterminal"), Agent::Codex, true).expect("a merge");
+    let of = |event: &str| {
+        root["hooks"][event][0]["hooks"][0]["timeout"]
+            .as_u64()
+            .expect("a timeout")
+    };
+    assert_eq!(of("SessionEnd"), 3, "codex clamps SessionEnd to three");
+    assert_eq!(of("Interrupt"), 3, "codex clamps Interrupt to three");
+    assert_eq!(of("SessionStart"), 5, "codex keeps five elsewhere");
+    assert_eq!(of("PreToolUse"), 5, "codex keeps five elsewhere");
+
+    let claude = merged(
+        json!({}),
+        Path::new("/opt/elyterminal"),
+        Agent::Claude,
+        true,
+    )
+    .expect("a merge");
+    assert_eq!(
+        claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 5,
+        "claude has no such clamp"
+    );
+}
