@@ -27,6 +27,12 @@ pub enum PtyEvent {
     Title(String),
     /// A full reset, `ESC c`.
     Reset,
+    /// A kitty graphics action, its APC body as the tap scanned it.
+    Graphics(Vec<u8>),
+    /// CSI 16 t: a program asks the cell's size in pixels before it draws images.
+    CellSize,
+    /// CSI > q: a program asks the terminal's name and version.
+    Version,
 }
 
 /// Hands the grid's events to the session; `pid` names the program in logs.
@@ -103,6 +109,10 @@ pub fn spawn(
     let mut env = HashMap::from([
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("COLORTERM".to_string(), "truecolor".to_string()),
+        // A program picks its image protocol from this; ELYTerminal speaks kitty graphics.
+        ("TERM_PROGRAM".to_string(), "elyterminal".to_string()),
+        // Programs such as yazi read the kitty graphics capability from kitty's own variables, not TERM_PROGRAM.
+        ("KITTY_WINDOW_ID".to_string(), "1".to_string()),
         // The agents' hooks stay quiet outside this app's sessions.
         ("ELYT_HOOK".to_string(), "1".to_string()),
     ]);
@@ -162,7 +172,7 @@ fn start(launch: &Launch, env: HashMap<String, String>, size: WindowSize) -> std
 impl Pty {
     /// Sends bytes to the program, as typing does.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.notifier.notify(bytes);
+        self.notifier.notify(bytes.into());
     }
 
     /// Fits the grid and tells the program its new size; both get the same counts.

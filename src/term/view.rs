@@ -22,6 +22,7 @@ use super::{
     find::Finder,
     fonts::look,
     frame::{Frame, frame, frame_into},
+    graphics::{self, Graphics},
     ink::Ink,
     input::{self, Find, Held, NextPrompt, PreviousPrompt},
     marks::Mark,
@@ -81,6 +82,8 @@ pub struct TerminalView {
     pub(super) reports: u64,
     /// What programs say they are doing, OSC 7501.
     pub(super) records: Records,
+    /// The inline images a program sent through the kitty graphics protocol.
+    pub(super) graphics: Graphics,
     /// The status its shell's last command ended with; none before one, or when it gave none.
     pub(super) ended: Option<i32>,
     /// A command started, as OSC 133 C says, since the last one ended.
@@ -150,6 +153,7 @@ impl TerminalView {
             size,
             reports: 0,
             records: Records::default(),
+            graphics: Graphics::default(),
             ended: None,
             ran: false,
             shell: click::Shell::Busy,
@@ -300,8 +304,20 @@ impl TerminalView {
                     self.title.clone_from(&title);
                     cx.emit(TerminalEvent::Title(title));
                 }
+                PtyEvent::Graphics(body) => {
+                    let at = click::caret(&self.pty.term.lock());
+                    let caret = (at.line.0 as usize, at.column.0);
+                    let pid = self.pty.foreground().unwrap_or(0);
+                    let reply = self.graphics.apply(graphics::read(&body), pid, caret);
+                    if let Some(reply) = reply {
+                        self.pty.write(reply);
+                    }
+                }
+                PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
+                PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
                 PtyEvent::Reset => {
                     self.records.reset();
+                    self.graphics.reset();
                     self.title.clear();
                     cx.emit(TerminalEvent::Title(String::new()));
                     self.restate(cx);
@@ -456,7 +472,14 @@ impl Render for TerminalView {
                     f32::from(look.cell.height).round() as u16,
                 );
                 let preedit = self.marked.clone();
-                root.child(paint::grid(cx.entity(), shown, cursor, preedit, look))
+                root.child(paint::grid(
+                    cx.entity(),
+                    shown,
+                    cursor,
+                    preedit,
+                    look,
+                    self.graphics.clone(),
+                ))
             }
             Err(error) => {
                 log::error!("terminal {}: {error:#}", self.pty.pid);

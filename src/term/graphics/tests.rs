@@ -1,0 +1,250 @@
+use super::*;
+use base64::Engine;
+
+/// A two-by-two red image, RGBA: four pixels `BGRX`.
+fn rgba() -> Vec<u8> {
+    vec![
+        0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+    ]
+}
+
+/// A real PNG, one pixel, as `f=100` carries its own size.
+const PNG: [u8; 77] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
+    0x02, 0, 0, 0, 0x02, 0x08, 0x02, 0, 0, 0, 0xfd, 0xd4, 0x9a, 0x73, 0, 0, 0, 0x14, 0x49, 0x44,
+    0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xc0, 0, 0xc2, 0x0c, 0xff, 0xff, 0xff, 0x67, 0,
+    0, 0x1e, 0xef, 0x04, 0xfc, 0xa3, 0xc8, 0xb4, 0xf7, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
+];
+
+#[test]
+fn reads_each_action_the_terminal_takes() {
+    assert!(matches!(
+        read(b"i=1,a=t,f=32;"),
+        Some(Action::Transmit {
+            id: Some(1),
+            format: 32,
+            ..
+        })
+    ));
+    assert!(matches!(
+        read(b"i=2,a=p"),
+        Some(Action::Place { id: Some(2) })
+    ));
+    assert!(matches!(
+        read(b"a=d,d=3"),
+        Some(Action::Delete {
+            id: Some(3),
+            all: false
+        })
+    ));
+    assert!(matches!(
+        read(b"a=d"),
+        Some(Action::Delete {
+            id: None,
+            all: true
+        })
+    ));
+    assert!(matches!(
+        read(b"i=9,a=q"),
+        Some(Action::Query { id: Some(9) })
+    ));
+    assert!(read(b"i=1,a=c").is_none());
+}
+
+/// The body the scanner hands `read`, after `ESC _ G` opens the APC; `G` is still in it.
+fn graphics_reply(body: &str) -> String {
+    String::from_utf8(
+        Graphics::default()
+            .apply(read(body.as_bytes()), 0, (0, 0))
+            .expect("a query replies"),
+    )
+    .expect("utf-8")
+}
+
+/// Every image it holds; the tests read the one they built.
+fn images(graphics: &Graphics) -> Vec<&Shown> {
+    graphics.shown().collect()
+}
+
+#[test]
+fn yazi_capability_probe_gets_ok() {
+    // yazi's exact query (yazi-tty/src/sequence/query.rs) as the scanner hands it: `G` then the fields.
+    let body = "Gi=278941603,s=1,v=1,a=q,t=d,f=24;AAAA";
+    assert_eq!(
+        graphics_reply(body),
+        "\x1b_Gi=278941603;OK\x1b\\",
+        "yazi sets kgp only when this reply carries its id"
+    );
+}
+
+#[test]
+fn chunks_build_an_image_as_they_arrive() {
+    let mut graphics = Graphics::default();
+    let first = STANDARD.encode(&rgba()[..8]);
+    let last = STANDARD.encode(&rgba()[8..]);
+    // The first chunk names the id, format and size; the rest are bare `m=` chunks.
+    assert!(
+        graphics
+            .apply(
+                read(format!("i=1,a=T,f=32,s=2,v=2,m=1;{first}").as_bytes()),
+                0,
+                (4, 7)
+            )
+            .is_none()
+    );
+    assert!(images(&graphics).is_empty(), "a chunk is not yet an image");
+    // A continuation chunk: no `a=`, `i=`, `f=`, `s=` or `v=`; it inherits the last header.
+    graphics.apply(read(format!("m=0;{last}").as_bytes()), 0, (4, 7));
+    let image = &images(&graphics)[0];
+    assert_eq!(image.image.frame_count(), 1);
+    let pixels = image.image.size(0);
+    assert_eq!((pixels.width.0, pixels.height.0), (2, 2));
+    assert_eq!(
+        image.cell,
+        (4, 7),
+        "`a=T` with `C=1` anchors it where the cursor stood"
+    );
+    // A delete drops it.
+    graphics.apply(read(b"a=d,d=1"), 0, (0, 0));
+    assert!(images(&graphics).is_empty());
+}
+
+#[test]
+fn a_transmit_with_no_id_takes_no_header_from_the_image_before_it() {
+    let mut graphics = Graphics::default();
+    // First a PNG with an id, as `f=100` carries its own size.
+    let png = STANDARD.encode(PNG);
+    graphics.apply(read(format!("i=7,a=T,f=100;{png}").as_bytes()), 7, (1, 1));
+    // Then exactly what yazi sends: `a=T`, no `i=`, raw RGB with `s`/`v`.
+    let rgb = STANDARD.encode([9u8; 2 * 3 * 3]);
+    graphics.apply(
+        read(format!("a=T,C=1,f=24,s=3,v=2;{rgb}").as_bytes()),
+        9,
+        (6, 4),
+    );
+    let held = images(&graphics);
+    assert_eq!(
+        held.len(),
+        2,
+        "the second stands on its own, not folded into image 7"
+    );
+    let second = held
+        .iter()
+        .find(|shown| shown.cell == (6, 4))
+        .expect("the second anchored where its own cursor stood");
+    let size = second.image.size(0);
+    assert_eq!(
+        (size.width.0, size.height.0),
+        (3, 2),
+        "read as `f=24` at its own `s`/`v`, not as the PNG before it"
+    );
+}
+
+#[test]
+fn a_continuation_chunk_still_inherits_its_header() {
+    let mut graphics = Graphics::default();
+    let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
+    let first = STANDARD.encode(&pixels[..24]);
+    let last = STANDARD.encode(&pixels[24..]);
+    graphics.apply(
+        read(format!("i=3,a=T,f=32,s=3,v=4,m=1;{first}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    // No action letter: it inherits the id, format and size above.
+    graphics.apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0));
+    let held = images(&graphics);
+    assert_eq!(held.len(), 1, "the two chunks are one image");
+    let size = held[0].image.size(0);
+    assert_eq!((size.width.0, size.height.0), (3, 4));
+}
+
+#[test]
+fn a_query_replies_ok_and_reset_clears() {
+    assert_eq!(graphics_reply("i=5,a=q"), format!("\x1b_Gi=5;OK\x1b\\"));
+    let mut graphics = Graphics::default();
+    let pixels = STANDARD.encode(rgba());
+    graphics.apply(read(format!("a=t,f=32;{pixels}").as_bytes()), 0, (0, 0));
+    assert_eq!(images(&graphics).len(), 1);
+    graphics.reset();
+    assert!(images(&graphics).is_empty());
+}
+
+#[test]
+fn yazi_transmits_without_an_id_and_gets_the_foreground_pid() {
+    // yazi sends no `i=`, so the terminal assigns one from the pid it names on the wire.
+    let foreground = 0x1234_5678;
+    let mut graphics = Graphics::default();
+    // `f=32` RGBA with `s=3,v=4` needs 48 bytes of pixels; split them into two chunks.
+    let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
+    let first = STANDARD.encode(&pixels[..24]);
+    let last = STANDARD.encode(&pixels[24..]);
+    graphics.apply(
+        read(format!("a=T,f=32,s=3,v=4,m=1;{first}").as_bytes()),
+        foreground,
+        (2, 5),
+    );
+    graphics.apply(read(format!("m=0;{last}").as_bytes()), foreground, (2, 5));
+    let held = images(&graphics);
+    let pixels = held
+        .first()
+        .expect("the image is stored, whatever id it took");
+    let size = pixels.image.size(0);
+    assert_eq!((size.width.0, size.height.0), (3, 4));
+    assert_eq!(pixels.cell, (2, 5), "anchored where the cursor stood");
+}
+
+/// yazi's virtual placement: `a=T,C=1,U=1` waits for the grid's placeholders, not the cursor.
+#[test]
+fn a_virtual_placement_spans_cells_and_stays_unanchored() {
+    let mut graphics = Graphics::default();
+    let rgb = STANDARD.encode([7u8; 2 * 3 * 3]);
+    graphics.apply(
+        read(format!("a=T,C=1,U=1,f=24,s=2,v=2,r=3,c=4;{rgb}").as_bytes()),
+        5,
+        (8, 8),
+    );
+    let held = images(&graphics);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].cell, (0, 0), "the placeholders say where it stands");
+    assert_eq!(held[0].span, (3, 4), "the placement's rows and columns");
+}
+
+#[test]
+fn a_plain_transmit_keeps_no_span() {
+    let mut graphics = Graphics::default();
+    let rgb = STANDARD.encode([7u8; 2 * 3 * 3]);
+    graphics.apply(
+        read(format!("a=T,f=24,s=2,v=2;{rgb}").as_bytes()),
+        5,
+        (8, 8),
+    );
+    let held = images(&graphics);
+    assert_eq!(held[0].span, (0, 0), "no `U=1`, no span");
+    assert_eq!(held[0].cell, (8, 8), "it anchored where the cursor stood");
+}
+
+/// yazi sends its placement over chunks: `U=1` rides the first, the rest are bare `m=` blocks.
+/// The span must live through them, or the image anchors at the cursor instead of waiting.
+#[test]
+fn a_span_survives_its_continuation_chunks() {
+    let mut graphics = Graphics::default();
+    let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
+    let first = STANDARD.encode(&pixels[..24]);
+    let last = STANDARD.encode(&pixels[24..]);
+    graphics.apply(
+        read(format!("a=T,C=1,U=1,f=32,s=3,v=4,m=1;{first}").as_bytes()),
+        5,
+        (9, 9),
+    );
+    graphics.apply(read(format!("m=0;{last}").as_bytes()), 5, (9, 9));
+    let held = images(&graphics);
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        held[0].span,
+        (0, 0),
+        "yazi names no r= or c=; the placeholders say"
+    );
+    assert_eq!(held[0].cell, (0, 0), "it never anchors at the cursor");
+}

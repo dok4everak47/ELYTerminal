@@ -41,7 +41,10 @@ impl Global for ShellIntegration {}
 impl ShellIntegration {
     /// Writes the scripts into the platform's data folder and keeps its path.
     pub fn init(cx: &mut App) -> anyhow::Result<()> {
-        let dir = dirs::data_local_dir()
+        let dir = std::env::var("XDG_DATA_HOME")
+            .ok()
+            .map(PathBuf::from)
+            .or_else(dirs::data_local_dir)
             .context("shell integration: the platform names no data folder")?
             .join("ELYTerminal")
             .join("shell-integration");
@@ -103,6 +106,25 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
         reports: true,
         quote: quoting(&name),
     };
+    // For macOS/zsh, wrap every command with `-i -c 'exec ...'` so .zshenv loads and emits OSC 7.
+    #[cfg(target_os = "macos")]
+    if name.as_str() == "zsh" {
+        // Keep original path for ZDOTDIR env var but wrap the actual command.
+        if let Some((cmd_path, args)) = launch.program.take() {
+            launch.program = Some((
+                cmd_path.clone(),
+                vec![
+                    "-i".into(),
+                    "-c".into(),
+                    format!(
+                        "exec {} {}",
+                        cmd_path.replace('\'', "'\"'\"'"),
+                        args.join(" ")
+                    ),
+                ],
+            ));
+        }
+    }
     let script = |name: &str| dir.join(name).display().to_string();
     // The zsh hooks are reachable on their own, for a config whose system /etc/zshenv takes ZDOTDIR back.
     launch

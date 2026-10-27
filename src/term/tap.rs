@@ -19,12 +19,17 @@ use super::{
 /// The longest OSC body kept; longer ones are dropped whole.
 pub(super) const MOST: usize = 4096;
 
+/// The longest kitty graphics APC body kept; the data is base64, so one image spans many of them.
+pub(super) const GRAPHIC: usize = 0x1_0000;
+
 /// A pty whose reader shows each byte to its scanners before the parser.
 pub(crate) struct Tapped<P> {
     pub inner: P,
     scanner: Osc,
     modes: Modes,
     prompts: Prompts,
+    /// Graphics actions held until the parser has read the bytes that came before them, so the cursor stands where the program put it.
+    drawings: Vec<Vec<u8>>,
     kitty: Kitty,
     titles: Titles,
     events: UnboundedSender<PtyEvent>,
@@ -39,6 +44,7 @@ impl<P> Tapped<P> {
             scanner: Osc::default(),
             modes: Modes::default(),
             prompts: Prompts::default(),
+            drawings: Vec::new(),
             kitty: Kitty::default(),
             titles: Titles::default(),
             events,
@@ -61,9 +67,9 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
         let count = self.inner.reader().read(&mut buf[..take])?;
         let read = &buf[..count];
         let (events, pid, last) = (&self.events, self.pid, &mut self.last);
-        let (kitty, titles) = (&mut self.kitty, &mut self.titles);
+        let (kitty, titles, drawings) = (&mut self.kitty, &mut self.titles, &mut self.drawings);
         self.scanner.feed(read, &mut |found| {
-            report(found, events, pid, last, kitty, titles)
+            report(found, events, pid, last, kitty, titles, drawings)
         });
         if let Some(mode) = self.modes.feed(read) {
             log::info!("pty {pid}: mouse {mode:?}");
@@ -73,6 +79,12 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
         }
         let out = self.prompts.pass(&buf[..count]);
         buf[..out.len()].copy_from_slice(out);
+        // Now the grid will read these bytes, so the cursor will have reached the cell named before them.
+        for body in std::mem::take(&mut self.drawings) {
+            if events.unbounded_send(PtyEvent::Graphics(body)).is_err() {
+                log::debug!("pty {pid}: a graphics action after its session closed");
+            }
+        }
         Ok(out.len())
     }
 }
@@ -85,8 +97,16 @@ fn report(
     last: &mut Option<PathBuf>,
     kitty: &mut Kitty,
     titles: &mut Titles,
+    drawings: &mut Vec<Vec<u8>>,
 ) {
     let event = match found {
+        // Held back: the cursor itself comes from what the grid read, which this read carries.
+        Found::Graphics(body) => {
+            drawings.push(body.to_vec());
+            return;
+        }
+        Found::CellSize => PtyEvent::CellSize,
+        Found::Version => PtyEvent::Version,
         Found::Reset => {
             log::debug!("pty {pid}: a full reset");
             titles.reset();
@@ -196,14 +216,22 @@ enum State {
     Escape,
     Osc,
     Csi,
+    /// `ESC _`: a kitty graphics APC, `ESC \` ends it.
+    Apc,
 }
 
-/// What the scanner finds: an OSC's body with the sequence's length from OSC through ST, a full reset, or the title stack's push and pop.
+/// What the scanner finds: an OSC's body with the sequence's length from OSC through ST, a full reset, the title stack's push and pop, or a kitty graphics action.
 pub(crate) enum Found<'a> {
     Osc(&'a [u8], usize),
     Reset,
     Push,
     Pop,
+    /// A kitty graphics action, its APC body as written with the controls the scanner skips.
+    Graphics(&'a [u8]),
+    /// CSI 16 t asks the cell's size in pixels; yazi waits for the answer before it draws images.
+    CellSize,
+    /// CSI > q asks the terminal's name and version.
+    Version,
 }
 
 /// Finds each OSC body across reads, ended as vte ends it: at BEL, ESC, CAN or SUB, each full reset, and CSI 22 t and 23 t.
@@ -217,6 +245,10 @@ pub(crate) struct Osc {
     /// A CSI's first parameter while it reads as a plain number, and its fields so far.
     first: Option<u32>,
     fields: usize,
+    /// The CSI's private marker, `<`, `=`, `>` or `?`.
+    private: Option<u8>,
+    /// The CSI carried an intermediate byte, as DECSCUSR's space, so it is another sequence.
+    intermediate: bool,
 }
 
 impl Osc {
@@ -242,6 +274,13 @@ impl Osc {
                     self.overflow = false;
                     State::Osc
                 }
+                // `ESC _` opens a kitty graphics APC.
+                (State::Escape, b'_') => {
+                    self.body.clear();
+                    self.length = 2;
+                    self.overflow = false;
+                    State::Apc
+                }
                 (State::Escape, b'c') => {
                     found(Found::Reset);
                     State::Ground
@@ -249,6 +288,8 @@ impl Osc {
                 (State::Escape, b'[') => {
                     self.first = Some(0);
                     self.fields = 1;
+                    self.private = None;
+                    self.intermediate = false;
                     State::Csi
                 }
                 // vte runs controls in an escape, passes DEL and high bytes by, and stays there.
@@ -276,6 +317,29 @@ impl Osc {
                     }
                     State::Osc
                 }
+                // A kitty graphics APC ends at BEL, CAN or SUB, like an OSC.
+                (State::Apc, 0x07 | 0x18 | 0x1a) => {
+                    self.finish_graphics(1, found);
+                    State::Ground
+                }
+                // ESC ends the APC, then reads as an escape: `\` makes ST.
+                (State::Apc, 0x1b) => {
+                    self.finish_graphics(2, found);
+                    State::Escape
+                }
+                (State::Apc, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f) => {
+                    self.length += 1;
+                    State::Apc
+                }
+                (State::Apc, byte) => {
+                    self.length += 1;
+                    if self.body.len() < GRAPHIC {
+                        self.body.push(byte);
+                    } else {
+                        self.overflow = true;
+                    }
+                    State::Apc
+                }
                 // In a CSI, as in vte: CAN and SUB cancel, ESC restarts, controls run, DEL and high bytes pass by.
                 (State::Csi, 0x18 | 0x1a) => State::Ground,
                 (State::Csi, 0x1b) => State::Escape,
@@ -298,14 +362,29 @@ impl Osc {
                     match self.first.filter(|_| self.fields <= PARAMS) {
                         Some(22) => found(Found::Push),
                         Some(23) => found(Found::Pop),
+                        // 16 t asks the cell's size in pixels.
+                        Some(16) if self.private.is_none() && !self.intermediate => {
+                            found(Found::CellSize)
+                        }
                         _ => {}
                     }
                     State::Ground
                 }
+                // `CSI > q` asks the terminal's name and version; DECSCUSR's `CSI 6 SP q` is not it.
+                (State::Csi, b'q') if self.private == Some(b'>') => {
+                    found(Found::Version);
+                    State::Ground
+                }
                 (State::Csi, 0x40..=0x7e) => State::Ground,
                 // A private marker or an intermediate makes another sequence.
-                (State::Csi, _) => {
+                (State::Csi, b'<' | b'=' | b'>' | b'?') => {
                     self.first = None;
+                    self.private = Some(byte);
+                    State::Csi
+                }
+                (State::Csi, 0x20..=0x2f) => {
+                    self.first = None;
+                    self.intermediate = true;
                     State::Csi
                 }
                 (State::Ground, _) => unreachable!("ground scans by position"),
@@ -329,6 +408,16 @@ impl Osc {
             log::warn!("pty: an OSC over {} bytes dropped", self.most());
         } else {
             found(Found::Osc(&self.body, self.length + end));
+        }
+        self.body.clear();
+    }
+
+    /// Ends a kitty graphics APC, dropping one over `GRAPHIC` bytes whole and logging it.
+    fn finish_graphics(&mut self, _end: usize, found: &mut impl FnMut(Found)) {
+        if self.overflow {
+            log::warn!("pty: a kitty graphics APC over {} bytes dropped", GRAPHIC);
+        } else {
+            found(Found::Graphics(&self.body));
         }
         self.body.clear();
     }

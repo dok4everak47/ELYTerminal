@@ -44,6 +44,15 @@ impl Shell {
     }
 }
 
+/// Where the cursor stands on the screen, its row counted from the top of what shows.
+pub fn caret<T>(term: &Term<T>) -> Point {
+    let grid = term.grid();
+    Point::new(
+        Line(grid.cursor.point.line.0 + grid.display_offset() as i32),
+        grid.cursor.point.column,
+    )
+}
+
 /// Arrows from the cursor to `click`, right positive; none when `click` lies off the input after the cursor's prompt, soft wraps joined.
 pub fn arrows<T>(term: &Term<T>, click: Point) -> Option<i32> {
     if term.mode().contains(TermMode::ALT_SCREEN) {

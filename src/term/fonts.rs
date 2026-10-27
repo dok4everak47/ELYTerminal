@@ -1,14 +1,34 @@
 //! The terminal's font, cell and metrics.
 
 use gpui::{
-    Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, Pixels, TextSystem, Window,
-    px, size,
+    Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, Hsla, Pixels, Size,
+    TextSystem, Window, px, size,
 };
 
-use super::{ink::Ink, paint::Look};
+use super::ink::Ink;
 
 /// The bundled Nerd Font that draws icons any font lacks; gpui loads no font without an `m`.
 pub const ICONS: &str = "JetBrainsMono Nerd Font Mono";
+
+/// How the grid paints: font, cell, metrics and the cursor's colors.
+#[derive(Clone)]
+pub struct Look {
+    pub font: Font,
+    pub font_id: FontId,
+    /// Draws icons the font lacks.
+    pub icons: Font,
+    pub size: Pixels,
+    pub cell: Size<Pixels>,
+    /// From a cell's top to the text's baseline.
+    pub baseline: Pixels,
+    pub descent: Pixels,
+    pub rule: Pixels,
+    pub cursor: Hsla,
+    pub cursor_text: Hsla,
+    /// The terminal's own text and ground, for text an input method composes.
+    pub fg: Hsla,
+    pub bg: Hsla,
+}
 
 /// The bundled code font, the default.
 pub const MONO: &str = "JetBrains Mono";

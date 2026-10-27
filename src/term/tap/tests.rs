@@ -12,6 +12,9 @@ fn scan(chunks: &[&[u8]]) -> Vec<String> {
                 Found::Reset => "RESET".into(),
                 Found::Push => "PUSH".into(),
                 Found::Pop => "POP".into(),
+                Found::Graphics(_) => "GRAPHICS".into(),
+                Found::CellSize => "CELLSIZE".into(),
+                Found::Version => "VERSION".into(),
             })
         });
     }
@@ -249,6 +252,108 @@ fn the_tap_reads_mouse_modes_as_vte_does_byte_by_byte() {
             assert_eq!(modes.mode, parsed(&case[..end]), "{case:?} to byte {end}");
         }
     }
+}
+
+#[test]
+fn a_kitty_graphics_apc_scans_as_graphics() {
+    // yazi's capability query, the body the terminal sees after the `ESC _ G` and before `ESC \`.
+    let query = b"\x1b_Gi=278941603,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+    assert_eq!(scan(&[query]), ["GRAPHICS"]);
+    // An overlong APC body is dropped, like an OSC body, and the next sequence still scans.
+    let mut long = b"\x1b_Gi=1;a=t;".to_vec();
+    long.extend(std::iter::repeat_n(b'a', super::GRAPHIC + 1));
+    long.extend_from_slice(b"\x1b\\");
+    assert_eq!(
+        scan(&[&long, b"\x1b]0;t\x1b\\"]),
+        ["0;t"],
+        "the APC dropped, the OSC stayed"
+    );
+    // At the boundary: a body of just under GRAPHIC bytes stays, GRAPHIC drops it.
+    let prefix = b"\x1b_G";
+    let suffix = b"\x1b\\";
+    let at = [
+        prefix.as_slice(),
+        &vec![b'a'; super::GRAPHIC - 1],
+        suffix.as_slice(),
+    ]
+    .concat();
+    assert_eq!(scan(&[&at]), ["GRAPHICS"]);
+    let over = [
+        prefix.as_slice(),
+        &vec![b'a'; super::GRAPHIC],
+        suffix.as_slice(),
+    ]
+    .concat();
+    assert!(scan(&[&over]).is_empty(), "GRAPHIC bytes drops the APC");
+    // BEL and CAN end an APC as they do an OSC.
+    assert_eq!(scan(&[b"\x1b_Ga=d\x07"]), ["GRAPHICS"]);
+    assert_eq!(scan(&[b"\x1b_Ga=d\x18\x1b]0;t\x1b\\"]), ["GRAPHICS", "0;t"]);
+}
+
+/// yazi sends exactly this: `a=T` with `z=-1` and `C=1`, no `i=`, and no placeholder cells at all.
+#[test]
+fn yazi_transmits_and_the_terminal_anchors_it() {
+    let body = b"\x1b_Gq=2,a=T,z=-1,C=1,f=24,s=2,v=2,m=0;".to_vec();
+    // Four pixels of RGB, enough for `f=24` with `s=2,v=2`.
+    let pixels = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [7u8; 12]);
+    let bytes = [body, pixels.into_bytes(), b"\x1b\\".to_vec()].concat();
+    let mut scanner = Osc::default();
+    let mut bodies = Vec::new();
+    scanner.feed(&bytes, &mut |thing| match thing {
+        Found::Graphics(body) => bodies.push(body.to_vec()),
+        // The tap claims no other sequence from a transmit.
+        Found::Osc(..)
+        | Found::Reset
+        | Found::Push
+        | Found::Pop
+        | Found::CellSize
+        | Found::Version => {
+            panic!("the tap claimed what the grid needs")
+        }
+    });
+    use crate::term::graphics::{self, Graphics};
+    let mut graphics = Graphics::default();
+    let reply = graphics.apply(graphics::read(&bodies.remove(0)), 0, (9, 4));
+    assert!(reply.is_none(), "a transmit asks no reply");
+    let held: Vec<_> = graphics.shown().collect();
+    assert_eq!(held.len(), 1, "the image is stored whole");
+    let size = held[0].image.size(0);
+    assert_eq!((size.width.0, size.height.0), (2, 2), "its `s`/`v` size");
+    assert_eq!(
+        held[0].cell,
+        (9, 4),
+        "`a=T` anchors it at the cursor's cell"
+    );
+}
+
+#[test]
+fn a_program_asking_the_cell_size_or_the_version_gets_a_reply() {
+    // yazi asks both before it draws images, and waits for the answers.
+    assert_eq!(scan(&[b"\x1b[16t"]), ["CELLSIZE"]);
+    assert_eq!(scan(&[b"\x1b[>q"]), ["VERSION"]);
+    // 22 t and 23 t still name the title stack, not a cell size.
+    assert_eq!(scan(&[b"\x1b[22t\x1b[23t"]), ["PUSH", "POP"]);
+    // A plain `q` and a private 16 t are neither.
+    assert!(scan(&[b"\x1b[q"]).is_empty());
+    assert!(scan(&[b"\x1b[>16t"]).is_empty());
+}
+
+/// DECSCUSR is `CSI n SP q`: the space is an intermediate, so it is no version query.
+/// The tap's first answer to it was `DCS >|ELYTerminal ST`, which the shell read as typing —
+/// "nalnal" — and each redraw asked again.
+#[test]
+fn decscusr_is_no_version_query() {
+    assert!(scan(&[b"\x1b[6 q"]).is_empty(), "DECSCUSR 6");
+    assert!(scan(&[b"\x1b[2 q"]).is_empty(), "DECSCUSR 2");
+    // Any other intermediate makes another sequence too.
+    assert!(scan(&[b"\x1b[?22 q"]).is_empty());
+    assert!(scan(&[b"\x1b[0!q"]).is_empty());
+    // The version query itself still reads.
+    assert_eq!(scan(&[b"\x1b[>q"]), ["VERSION"]);
+    // A private marker or an intermediate clears the first parameter: no Push from a marked 22.
+    assert!(scan(&[b"\x1b[?22t"]).is_empty());
+    assert!(scan(&[b"\x1b[22 t"]).is_empty());
+    assert_eq!(scan(&[b"\x1b[22t"]), ["PUSH"]);
 }
 
 #[test]

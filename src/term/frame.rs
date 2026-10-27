@@ -3,13 +3,14 @@ use alacritty_terminal::{
     grid::Dimensions,
     index::Point,
     term::{Term, cell::Cell, cell::Flags, color::Colors, search::Match},
-    vte::ansi::CursorShape,
+    vte::ansi::{Color, CursorShape},
 };
 use gpui::Hsla;
 
 use super::{
     boxes,
     ink::{DIM, Ink},
+    place,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct Row {
     pub runs: Vec<(usize, Style)>,
     /// Cells painted on their own at their column: combining clusters and drawn characters.
     pub alone: Vec<(usize, String, Style)>,
+    /// A kitty graphics placeholder cell: its column, its place over the image, and the image id.
+    pub placeholders: Vec<(usize, (u16, u16), u32)>,
 }
 
 /// The cursor where it shows: its cell, shape, and what the cell holds.
@@ -116,6 +119,7 @@ pub fn frame_into<T: EventListener>(
         row.text.clear();
         row.runs.clear();
         row.alone.clear();
+        row.placeholders.clear();
     }
     let at = content.cursor.point;
     let mut cursor = None;
@@ -141,11 +145,37 @@ pub fn frame_into<T: EventListener>(
         {
             look.bg = Some(*wash);
         }
+        // A kitty graphics placeholder stands in the cell itself, its row and column in the
+        // zero-width diacritics over it; the cell draws as blank, the image carries the pixels.
+        let marks = cell.zerowidth().filter(|marks| !marks.is_empty());
+        if let Some((id, at_cell)) = (cell.c == place::CELL)
+            .then(|| {
+                marks
+                    .as_ref()
+                    .and_then(|marks| place::read(marks, id_from(cell.fg)))
+            })
+            .flatten()
+        {
+            out.rows[row]
+                .placeholders
+                .push((point.column.0, at_cell, id));
+            push(&mut out.rows[row], ' ', look);
+            if point == at && content.cursor.shape != CursorShape::Hidden {
+                cursor = Some(Cursor {
+                    row,
+                    column: point.column.0,
+                    shape: content.cursor.shape,
+                    wide: cell.flags.contains(Flags::WIDE_CHAR),
+                    text: " ".to_string(),
+                    style: look,
+                });
+            }
+            continue;
+        }
         let spacer = cell
             .flags
             .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
         let hidden = cell.flags.contains(Flags::HIDDEN);
-        let marks = cell.zerowidth().filter(|marks| !marks.is_empty());
         let alone = (!hidden && (marks.is_some() || boxes::drawn(cell.c))).then(|| {
             std::iter::once(cell.c)
                 .chain(marks.into_iter().flatten().copied())
@@ -176,6 +206,16 @@ pub fn frame_into<T: EventListener>(
     out.caret = (0..out.rows.len() as i32)
         .contains(&row)
         .then_some((row as usize, at.column.0));
+}
+
+/// The image id a cell's foreground names, as a terminal reads the color a program sent:
+/// true color by its bytes, an 8-bit color by its index.
+fn id_from(color: Color) -> u32 {
+    match color {
+        Color::Spec(rgb) => (u32::from(rgb.r) << 16) | (u32::from(rgb.g) << 8) | u32::from(rgb.b),
+        Color::Indexed(index) => u32::from(index),
+        Color::Named(_) => 0,
+    }
 }
 
 fn push(row: &mut Row, shown: char, style: Style) {
@@ -434,5 +474,24 @@ mod tests {
         assert_eq!((style.underline, style.strike), (Underline::None, false));
         assert!(style.bg.is_some(), "the ground stays");
         assert_eq!(frame.cursor.expect("a cursor").text, " ");
+    }
+
+    /// yazi's own stream: an image APC, then the placeholders with their diacritics over it.
+    #[test]
+    fn yazi_placeholders_name_their_cells_and_draw_blank() {
+        // One cell: U+10EEEE over it U+0305 (row 0) U+030D (column 1), fg 0;84;214 = id 21718.
+        let mut bytes: Vec<u8> = b"\x1b[38;2;0;84;214m".to_vec();
+        bytes.extend('\u{10EEEE}'.encode_utf8(&mut [0; 4]).as_bytes());
+        bytes.extend('\u{0305}'.encode_utf8(&mut [0; 4]).as_bytes());
+        bytes.extend('\u{030D}'.encode_utf8(&mut [0; 4]).as_bytes());
+        bytes.extend_from_slice(b"\x1b[39m");
+        let (frame, _) = shown(&bytes);
+        assert_eq!(
+            frame.rows[0].placeholders,
+            vec![(0, (0, 1), 21718)],
+            "the cell reads as the image id and its place"
+        );
+        // The cell itself is blank: no question mark from a missing glyph.
+        assert_eq!(frame.rows[0].text.chars().next(), Some(' '));
     }
 }

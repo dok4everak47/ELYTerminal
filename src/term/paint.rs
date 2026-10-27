@@ -2,36 +2,19 @@ use std::{collections::hash_map::DefaultHasher, hash::Hasher, rc::Rc};
 
 use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::{
-    Bounds, ContentMask, ElementInputHandler, Entity, Font, FontId, FontStyle, FontWeight, Hsla,
-    IntoElement, PathBuilder, Pixels, Point, Size, StrikethroughStyle, Styled, TextRun,
-    UnderlineStyle, Window, canvas, fill, outline, point, px, size,
+    Bounds, ContentMask, ElementInputHandler, Entity, Font, FontStyle, FontWeight, Hsla,
+    IntoElement, PathBuilder, Pixels, Point, StrikethroughStyle, Styled, TextRun, UnderlineStyle,
+    Window, canvas, fill, outline, point, px, size,
 };
 
 use super::{
     boxes::{self, Shape},
+    fonts::Look,
     frame::{Cursor, Frame, Style, Underline},
+    graphics::Graphics,
+    images,
     view::TerminalView,
 };
-
-/// How the grid paints: font, cell, metrics and the cursor's colors.
-#[derive(Clone)]
-pub struct Look {
-    pub font: Font,
-    pub font_id: FontId,
-    /// Draws icons the font lacks.
-    pub icons: Font,
-    pub size: Pixels,
-    pub cell: Size<Pixels>,
-    /// From a cell's top to the text's baseline.
-    pub baseline: Pixels,
-    pub descent: Pixels,
-    pub rule: Pixels,
-    pub cursor: Hsla,
-    pub cursor_text: Hsla,
-    /// The terminal's own text and ground, for text an input method composes.
-    pub fg: Hsla,
-    pub bg: Hsla,
-}
 
 /// The grid fitted to its box: it sizes the pty, then paints each row, the cursor and composed text.
 pub fn grid(
@@ -40,6 +23,7 @@ pub fn grid(
     cursor: Option<(Cursor, CursorShape)>,
     preedit: Option<String>,
     look: Look,
+    graphics: Graphics,
 ) -> impl IntoElement {
     let cell = look.cell;
     let (fit, input) = (view.clone(), view);
@@ -71,6 +55,8 @@ pub fn grid(
             let focus = input.read(cx).focus.clone();
             window.handle_input(&focus, ElementInputHandler::new(bounds, input.clone()), cx);
             let origin = snapped(bounds.origin, window);
+            // Before the rows: `z=-1` puts a program's image behind the text over it.
+            images::paint(origin, cell, &frame.rows, &graphics, window);
             for (index, row) in frame.rows.iter().enumerate() {
                 let top = origin + point(px(0.), cell.height * index as f32);
                 paint_row(row, top, &look, window);
@@ -483,6 +469,7 @@ mod tests {
             text: "中 ab".into(),
             runs: vec![(4, style), (2, bold)],
             alone: Vec::new(),
+            placeholders: Vec::new(),
         };
         let spans: Vec<_> = spans(&row).into_iter().map(|(at, n, _)| (at, n)).collect();
         assert_eq!(spans, [(0, 2), (2, 2)]);

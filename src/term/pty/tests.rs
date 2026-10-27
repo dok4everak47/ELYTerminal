@@ -67,7 +67,11 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 }
                 PtyEvent::Term(Event::ChildExit(status)) => success = status.success(),
                 PtyEvent::Term(Event::Exit) => break,
-                PtyEvent::Term(_) | PtyEvent::Mouse(_) => {}
+                PtyEvent::Term(_)
+                | PtyEvent::Mouse(_)
+                | PtyEvent::Graphics(_)
+                | PtyEvent::CellSize
+                | PtyEvent::Version => {}
             }
         }
         (folders, marks, statuses, asks, said, success)
@@ -92,6 +96,49 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
         pid: pty.pid,
         columns: term.columns(),
     }
+}
+
+/// Runs yazi's own bytes through a tap: a cursor move, then a transmit closed with `m=0`.
+fn drawn() -> (Vec<&'static str>, (i32, usize)) {
+    let pixels = "BwcHBwcHBwcH";
+    let script =
+        format!("printf '\\033[3;58H\\033_Gq=2,a=T,z=-1,C=1,f=24,s=2,v=2,m=0;{pixels}\\033\\\\'");
+    let launch = Launch {
+        program: Some(("/bin/sh".into(), vec!["-c".into(), script])),
+        cwd: std::env::temp_dir(),
+        env: vec![("ELY".into(), "ok".into())],
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let (pty, mut events) =
+        spawn(&launch, (80, 12), (8, 16), config(&Settings::default())).expect("sh starts");
+    let mut said = Vec::new();
+    let mut anchored = (0, 0);
+    futures::executor::block_on(async {
+        while let Some(event) = events.next().await {
+            match event {
+                PtyEvent::Graphics(_) => {
+                    let at = crate::term::click::caret(&pty.term.lock());
+                    anchored = (at.line.0, at.column.0);
+                    said.push("graphics");
+                }
+                PtyEvent::Term(Event::Exit) => break,
+                _ => {}
+            }
+        }
+    });
+    (said, anchored)
+}
+
+#[test]
+fn a_transmit_anchors_where_the_move_before_it_put_the_cursor() {
+    let (said, at) = drawn();
+    assert_eq!(said, ["graphics"], "one image, sent whole");
+    assert_eq!(
+        at,
+        (2, 57),
+        "`a=T` anchors it where `\x1b[3;58H` put the cursor"
+    );
 }
 
 #[test]
