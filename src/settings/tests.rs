@@ -281,6 +281,14 @@ fn start_in_closed_parses() {
 }
 
 #[test]
+fn the_pet_parses_and_a_file_without_it_keeps_ely() {
+    let settings: Settings = serde_json::from_str(r#"{"pet":"nai"}"#).expect("parses");
+    assert_eq!(settings.pet, Pet::Nai);
+    let settings: Settings = serde_json::from_str(r#"{"ely":true}"#).expect("parses");
+    assert_eq!(settings.pet, Pet::Ely, "a file that names no pet");
+}
+
+#[test]
 fn an_unknown_theme_fails() {
     let settings = Settings {
         dark_theme: Some(String::new()),
