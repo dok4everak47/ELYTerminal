@@ -128,7 +128,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
 - Terminal
   - Shell: a path; empty runs the login shell.
   - Editor: a path; empty hides the rows' editor button.
-  - Start in: Home, or the active session's folder.
+  - Start in: Home, the active session's folder, the folder of the session last closed, or the folder the app last quit in.
   - Scrollback lines.
   - Option as Alt: off, left, right, both (macOS only).
   - Copy on select.

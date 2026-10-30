@@ -214,3 +214,11 @@ Progress truth. Top to bottom, one at a time. A task is ticked only after its co
 - Plan-meter (Claude/ChatGPT cost over 5h/week): needs per-agent token-cost data no source here produces (same gap as the task text), so it has no channel.
 - localhost / port-listener cards: a separate dashboard panel, not a session-row feature, out of the sidebar's scope.
 - PR checks (↑↓ + checks): ahead/behind is T76; the checks themselves need a remote-API token and a backend this app has no reason to grow, so only the git side is taken.
+
+## 44. Where a session starts
+
+- [x] T79 A new session opens in the folder the app last quit in, which the owner asked for: `last_folder` in the settings keeps the shown session's folder, written through `SettingsStore::update` 0.5 s after it rests, as the window's size is, so a folder taken in the half second before the app quits is lost; `StartIn::Last`, a fourth Start in beside Home, Session's folder and Last closed, reads it back, and `Settings::kept_folder` stands home in for a kept folder that is gone or that names none; the first session of a start takes it too, where before it always took home. A folder that is not text is logged and keeps none.
+
+### How it was checked
+
+- A start with no kept folder opened in home and kept `/Users/dok4ever`; with `last_folder` set to `/tmp`, the next start's log read `session 31801 opens in /tmp`, then kept `/private/tmp` as the shell reported it.
