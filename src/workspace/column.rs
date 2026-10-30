@@ -4,9 +4,9 @@ use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton},
     lists::List,
     primitives::IconName,
-    theme::ControlSize,
+    theme::{ActiveTheme, ControlSize, TextSize},
 };
-use gpui::{App, Entity, ParentElement, SharedString};
+use gpui::{App, Entity, FontWeight, IntoElement, ParentElement, SharedString, div, prelude::*};
 
 use super::Workspace;
 use crate::{
@@ -98,24 +98,48 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
             cx,
         )
     };
-    let rows = groups::rows(&roots)
-        .into_iter()
-        .enumerate()
-        .flat_map(|(at, row)| {
-            let mut lines = Vec::new();
-            match row {
-                Row::Session(index) => lines.push(line(index, false)),
-                Row::Group(group) => {
-                    let folded = folded.has(&group.root);
-                    lines.push(groups::header(workspace, &group, at, folded, sessions, cx));
-                    if !folded {
-                        lines.extend(group.sessions.iter().map(|&index| line(index, true)));
+    let rows = [label(count, cx)].into_iter().chain(
+        groups::rows(&roots)
+            .into_iter()
+            .enumerate()
+            .flat_map(|(at, row)| {
+                let mut lines = Vec::new();
+                match row {
+                    Row::Session(index) => lines.push(line(index, false)),
+                    Row::Group(group) => {
+                        let folded = folded.has(&group.root);
+                        lines.push(groups::header(workspace, &group, at, folded, sessions, cx));
+                        if !folded {
+                            lines.extend(group.sessions.iter().map(|&index| line(index, true)));
+                        }
                     }
                 }
-            }
-            lines
-        });
+                lines
+            }),
+    );
     List::new().children(rows)
+}
+
+/// The column's section label: what the rows beneath are, and how many, as Tellurion's sidebar names its own.
+fn label(count: usize, cx: &App) -> gpui::AnyElement {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .items_baseline()
+        .gap_1p5()
+        .px_2()
+        .pt_1()
+        .pb_0p5()
+        .text_size(theme.text_size(TextSize::Xs))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.colors.fg_subtle)
+        .child(SharedString::from("SESSIONS"))
+        .child(
+            div()
+                .text_color(theme.colors.fg_muted)
+                .child(count.to_string()),
+        )
+        .into_any_element()
 }
 
 /// Shows Git or Files in the right column, as the settings keep it.

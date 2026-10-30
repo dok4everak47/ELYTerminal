@@ -12,9 +12,9 @@ use ely_gpui_component::{
     typography::Caption,
 };
 use gpui::{
-    Action, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    Action, App, AppContext, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement,
     KeyBinding, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, StyleRefinement,
-    Styled, Subscription, Task, Window, actions, div, prelude::FluentBuilder,
+    Styled, Subscription, Task, Window, actions, black, div, prelude::FluentBuilder,
 };
 
 use crate::{
@@ -349,6 +349,8 @@ impl Render for Workspace {
                             .size_full()
                             .overflow_y_scroll()
                             .p_2()
+                            // A shade deeper than the terminal behind it, as Tellurion's sidebar sits.
+                            .bg(deep_ground(cx))
                             .child(list),
                     ),
             );
@@ -463,4 +465,10 @@ impl Render for Workspace {
                     ),
             )
     }
+}
+
+/// The sessions column's ground, a shade deeper than the terminal's, as Tellurion's sidebar wears.
+fn deep_ground(cx: &App) -> Hsla {
+    let shade = if cx.theme().is_dark() { 0.18 } else { 0.05 };
+    black().opacity(shade)
 }

@@ -10,21 +10,21 @@ use std::{
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton},
     forms::TextInput,
-    lists::ListItem,
     primitives::{Icon, IconName},
     theme::{ActiveTheme, ControlSize, IconSize, Radius, TextSize},
 };
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Styled, Subscription, div, prelude::*, px, relative,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, div, prelude::*, px, relative,
 };
 
 use super::{Look, Session, plain, shown, status, title};
-use crate::{git, term::Agent, workspace::Workspace};
+use crate::workspace::Workspace;
 
 /// How long the working bar's light takes to cross its row.
 const CROSSING: f32 = 1.6;
 
+mod lines;
 mod menu;
 
 pub use menu::menu;
@@ -79,37 +79,34 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         .map(|(look, since)| (look, now.saturating_duration_since(since)));
     let record = terminal.records().shown().map(|(_, record)| record);
     let action = record.and_then(|record| record.msg.as_deref()).map(plain);
-    let clock = look
-        .filter(|(look, _)| matches!(look, Look::Working(_) | Look::Waiting | Look::Error))
-        .map(|(_, elapsed)| title::elapsed(elapsed));
+    let clock = look.map(|(_, elapsed)| title::elapsed(elapsed));
     let path = shown(&session.folder, home);
-    let has_path = !path.is_empty();
-    let main = if has_path {
-        path.clone()
-    } else {
-        session.display_title(cx).to_string()
+    let theme = cx.theme();
+    let (ahead, behind) = match (grouped, session.summary.as_ref()) {
+        (false, Some(summary)) => (summary.ahead, summary.behind),
+        _ => (0, 0),
     };
-    let mut item = ListItem::new(("session", pid), main)
-        .selected(active)
-        .strong(session.bell || session.waiting)
-        .on_click({
-            let workspace = workspace.clone();
-            move |_, window, cx| workspace.update(cx, |this, cx| this.select(index, window, cx))
-        });
-    if !condensed && has_path {
-        item = item.description(session.display_title(cx).to_string());
-    }
-    if let Some(facts) = facts(
-        status::agent(session, cx),
-        session.summary.as_ref(),
-        clock,
-        action.as_deref(),
-        grouped,
-    ) {
-        item = item.detail(facts);
-    }
+    let facts = lines::Facts {
+        path: &path,
+        title: session.display_title(cx),
+        branch: session
+            .summary
+            .as_ref()
+            .map(|summary| summary.branch.as_str()),
+        ahead,
+        behind,
+        added: session.summary.as_ref().map_or(0, |summary| summary.added),
+        removed: session
+            .summary
+            .as_ref()
+            .map_or(0, |summary| summary.removed),
+        clock: clock.as_deref(),
+        action: action.as_deref(),
+        agent: status::agent(session, cx).map(|agent| agent.name()),
+        strong: session.bell || session.waiting,
+    };
     let group = SharedString::from(format!("session-row-{pid}"));
-    let lead = match session.critter(now, cx) {
+    let mut lead = match session.critter(now, cx) {
         Some((agent, mood, elapsed)) => Some(status::tipped(
             session,
             super::sprite::avatar(agent, mood, elapsed, cx),
@@ -132,8 +129,9 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
             .color(cx.theme().colors.warning)
     });
     if lead.is_some() || pin.is_some() || bell.is_some() || unseen.is_some() || clash.is_some() {
-        item = item.leading(
+        lead = Some(
             div()
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap_1()
@@ -141,11 +139,51 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
                 .children(pin)
                 .children(clash)
                 .children(bell)
-                .children(unseen),
+                .children(unseen)
+                .into_any_element(),
         );
     }
-    item = item.trailing(trailing(index, count, &group, cx));
-    let mut body = div().flex_1().min_w_0().flex_col().child(item);
+    let card = div()
+        .id(("session-card", pid))
+        .relative()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .min_w_0()
+        .flex_1()
+        .px_2()
+        .py_1p5()
+        .rounded(theme.radius(Radius::Md))
+        .when(active, |card| {
+            card.bg(theme.colors.hover)
+                .border_1()
+                .border_color(theme.colors.accent.opacity(0.35))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_2()
+                        .bottom_2()
+                        .w(px(3.))
+                        .rounded_full()
+                        .bg(theme.colors.accent),
+                )
+        })
+        .when(!active && session.hovered, |card| {
+            card.bg(theme.colors.hover.opacity(0.6))
+        })
+        .on_click({
+            let workspace = workspace.clone();
+            move |_, window, cx| workspace.update(cx, |this, cx| this.select(index, window, cx))
+        })
+        .children(lead)
+        .child(if condensed {
+            lines::condensed(facts, cx)
+        } else {
+            lines::body(facts, cx)
+        })
+        .child(trailing(index, count, &group, cx));
+    let mut body = div().flex_1().min_w_0().flex_col().child(card);
     if !condensed && let Some(bar) = activity(look, reduced(cx), cx) {
         body = body.child(bar);
     }
@@ -212,34 +250,6 @@ fn unseen(lit: bool, cx: &App) -> AnyElement {
         .bg(cx.theme().colors.success)
         .when(!lit, |dot| dot.opacity(0.))
         .into_any_element()
-}
-
-/// What the row's detail line says: how long its state has lasted, the last tool, the agent, the branch and its counts.
-/// `grouped` rows leave the ahead/behind count to the group header that carries it.
-pub fn facts(
-    agent: Option<Agent>,
-    summary: Option<&git::Summary>,
-    clock: Option<String>,
-    action: Option<&str>,
-    grouped: bool,
-) -> Option<String> {
-    let git = summary.map(|summary| match (summary.added, summary.removed) {
-        (0, 0) => summary.branch.clone(),
-        (added, removed) => format!("{} · +{added} -{removed}", summary.branch),
-    });
-    let ahead = summary
-        .filter(|summary| !grouped && (summary.ahead > 0 || summary.behind > 0))
-        .map(|summary| format!("↑{}/↓{}", summary.ahead, summary.behind));
-    let named = agent.map(|agent| agent.name().to_string());
-    let action = action.map(str::to_string);
-    let facts: Vec<String> = clock
-        .into_iter()
-        .chain(action)
-        .chain(named)
-        .chain(git)
-        .chain(ahead)
-        .collect();
-    (!facts.is_empty()).then(|| facts.join(" · "))
 }
 
 /// The row's trailing: the shortcut badge, hidden under the pointer so the chip may cover it.
@@ -410,58 +420,6 @@ fn open_editor(program: &str, folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_detail_line_leads_with_what_is_happening_now() {
-        let summary = |added, removed, ahead, behind| git::Summary {
-            root: std::path::PathBuf::from("/repo"),
-            branch: "main".into(),
-            added,
-            removed,
-            ahead,
-            behind,
-        };
-        assert_eq!(facts(None, None, None, None, false), None);
-        assert_eq!(
-            facts(Some(Agent::Claude), None, None, None, false).as_deref(),
-            Some("Claude")
-        );
-        assert_eq!(
-            facts(None, Some(&summary(2, 1, 0, 0)), None, None, false).as_deref(),
-            Some("main · +2 -1")
-        );
-        assert_eq!(
-            facts(
-                Some(Agent::Claude),
-                Some(&summary(0, 0, 0, 0)),
-                Some("2m".into()),
-                Some("Edit: cart.py"),
-                false
-            )
-            .as_deref(),
-            Some("2m · Edit: cart.py · Claude · main")
-        );
-        assert_eq!(
-            facts(
-                None,
-                Some(&summary(0, 3, 0, 0)),
-                None,
-                Some("Run: make"),
-                false
-            )
-            .as_deref(),
-            Some("Run: make · main · +0 -3")
-        );
-        assert_eq!(
-            facts(None, Some(&summary(0, 0, 3, 1)), None, None, false).as_deref(),
-            Some("main · ↑3/↓1")
-        );
-        // A grouped row leaves the ahead/behind count to its header.
-        assert_eq!(
-            facts(None, Some(&summary(0, 0, 3, 1)), None, None, true).as_deref(),
-            Some("main")
-        );
-    }
 
     #[test]
     fn the_shortcut_badge_names_the_keys_that_reach_the_session() {
