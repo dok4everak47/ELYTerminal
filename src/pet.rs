@@ -98,15 +98,19 @@ pub fn follow(main: WindowHandle<Workspace>, cx: &mut App) {
                 let settings = SettingsStore::get(cx);
                 (settings.ely, settings.pet)
             };
-            let open = *shown.borrow();
-            // A window keeps the character it opened for; a change of pet reopens her.
-            if let Some(pet) = open
-                && pet.read(cx).is_ok_and(|pet| pet.character != pet_now)
-            {
+            let mut open = *shown.borrow();
+            // A window keeps the character it opened for, and one whose handle has gone is no window.
+            let keeps =
+                open.is_some_and(|pet| pet.read(cx).is_ok_and(|pet| pet.character == pet_now));
+            if let Some(pet) = open.filter(|_| !keeps) {
                 *shown.borrow_mut() = None;
-                close(pet, "as the settings chose another pet", cx);
+                open = None;
+                close(
+                    pet,
+                    "as the settings chose another pet, or her window had gone",
+                    cx,
+                );
             }
-            let open = *shown.borrow();
             match (ely, open) {
                 (true, None) => *shown.borrow_mut() = open_pet(main, cx),
                 (false, Some(pet)) => {
@@ -141,7 +145,7 @@ fn open_pet(main: WindowHandle<Workspace>, cx: &mut App) -> Option<WindowHandle<
 }
 
 fn close(pet: WindowHandle<Pet>, why: &str, cx: &mut App) {
-    log::info!("pet: Ely goes, {why}");
+    log::info!("pet: she goes, {why}");
     if pet
         .update(cx, |_, window, _| window.remove_window())
         .is_err()

@@ -37,7 +37,7 @@ impl Glue {
             pet,
             main,
             workarea,
-            box_height: f32::from(window.viewport_size().height),
+            box_height: f32::from(window.bounds().size.height),
         };
         let (root, _) = glue.frame()?;
         let monitors = glue.monitors(root)?.len();

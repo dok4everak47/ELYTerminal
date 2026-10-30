@@ -65,6 +65,7 @@ impl Rig {
     /// Ely, rigged as the films rig her.
     pub fn new() -> Self {
         Self::table(
+            "ely",
             "Ely",
             super::rig_ely::PARTS,
             super::rig_ely::VIEW,
@@ -78,6 +79,7 @@ impl Rig {
     pub fn nai() -> Self {
         // Its body ends 50 of the look's units below the edge, where the look lifts 52.
         Self::table(
+            "nai",
             "the nai",
             super::rig_nai::PARTS,
             super::rig_nai::VIEW,
@@ -88,6 +90,7 @@ impl Rig {
     }
 
     fn table(
+        slug: &'static str,
         name: &'static str,
         parts: Parts,
         view: [f32; 4],
@@ -97,7 +100,7 @@ impl Rig {
     ) -> Self {
         let layers = (parts.iter())
             .map(|part| {
-                let key = format!("pet-{}/{}.svg", name, part.name).into();
+                let key = format!("pet-{slug}/{}.svg", part.name).into();
                 (part, key, svg(part).into_bytes())
             })
             .collect();
@@ -114,21 +117,18 @@ impl Rig {
 
     /// Draws her in `pose`, the head's box from `origin`.
     pub fn paint(&self, origin: Point<Pixels>, pose: &Pose, window: &mut Window, cx: &App) {
-        // A single-expression drawing wears its face whatever the mood asks.
-        let owned;
-        let pose = match self.face {
-            Some((eyes, mouth)) => {
-                // Her two arcs move together, a wink's one-eye opening among them.
-                let open = [pose.open[0].min(pose.open[1]); 2];
-                owned = Pose {
-                    eyes,
-                    mouth,
-                    open,
-                    ..pose.clone()
-                };
-                &owned
-            }
-            None => pose,
+        // A single-expression drawing wears its face whatever the mood asks, both arcs opening together.
+        let face = match self.face {
+            Some((eyes, mouth)) => Face {
+                eyes,
+                mouth,
+                open: [pose.open[0].min(pose.open[1]); 2],
+            },
+            None => Face {
+                eyes: pose.eyes,
+                mouth: pose.mouth,
+                open: pose.open,
+            },
         };
         let scale = window.scale_factor();
         let unit = super::WIDTH / self.view[2];
@@ -153,7 +153,7 @@ impl Rig {
         let head = turn(breath, at(self.head_pivot), pose.tilt);
         // Each layer's SVG rasterizes once per (path, size × scale × 2) into the window's atlas and is never evicted; the key is constant on one display, so a move across scale factors leaves at most one stale tile per layer.
         for (part, key, svg) in &self.layers {
-            let Some((matrix, alpha)) = moved(part, pose, [whole, head], &at, &by) else {
+            let Some((matrix, alpha)) = moved(part, pose, face, [whole, head], &at, &by) else {
                 continue;
             };
             let [x, y, w, h] = part.frame;
@@ -175,28 +175,38 @@ impl Rig {
     }
 }
 
+/// The eyes and mouth a rig shows, its own drawing's whatever the pose asks.
+#[derive(Clone, Copy)]
+struct Face {
+    eyes: Eyes,
+    mouth: Mouth,
+    /// Each eye's height, left then right.
+    open: [f32; 2],
+}
+
 /// Where `part` stands in `pose`, and its opacity; none while the pose hides it.
 fn moved(
     part: &Part,
     pose: &Pose,
+    face: Face,
     [whole, head]: [TransformationMatrix; 2],
     at: &impl Fn((f32, f32)) -> Device,
     by: &impl Fn((f32, f32)) -> Device,
 ) -> Option<(TransformationMatrix, f32)> {
     let pivot = at(part.pivot);
-    let open = |side: usize| pose.eyes == Eyes::Open || (pose.eyes == Eyes::Wink && side == 1);
-    let shut = |side: usize| pose.eyes == Eyes::Arcs || (pose.eyes == Eyes::Wink && side == 0);
-    let squash = |side: usize, wide: f32| grow(head, pivot, (wide, wide * pose.open[side]));
+    let open = |side: usize| face.eyes == Eyes::Open || (face.eyes == Eyes::Wink && side == 1);
+    let shut = |side: usize| face.eyes == Eyes::Arcs || (face.eyes == Eyes::Wink && side == 0);
+    let squash = |side: usize, wide: f32| grow(head, pivot, (wide, wide * face.open[side]));
     Some(match part.bone {
         Bone::Body => (whole, 1.0),
         Bone::Head => (head, 1.0),
         Bone::Lid(side) if open(side) => (squash(side, pose.wide), 1.0),
         Bone::Iris(side) if open(side) => (shift(squash(side, pose.wide), by(pose.look)), 1.0),
         Bone::Arc(side) if shut(side) => (squash(side, 1.0), 1.0),
-        Bone::Lines if pose.eyes == Eyes::Lines => (head, 1.0),
+        Bone::Lines if face.eyes == Eyes::Lines => (head, 1.0),
         Bone::Brows if pose.brows > 0.0 => (head, pose.brows),
         Bone::Blush => (head, 1.0 + 0.6 * pose.flush),
-        Bone::Mouth(mouth) if mouth == pose.mouth => (grow(head, pivot, (pose.pop, pose.pop)), 1.0),
+        Bone::Mouth(mouth) if mouth == face.mouth => (grow(head, pivot, (pose.pop, pose.pop)), 1.0),
         Bone::Lock(side) => {
             let sway = if side == 0 { pose.sway } else { -pose.sway };
             (turn(head, pivot, sway), 1.0)
@@ -324,6 +334,28 @@ mod tests {
             bottom > edge,
             "the nai's body ends at {bottom}, above the edge at {edge}"
         );
+    }
+
+    #[test]
+    fn the_room_above_each_drawing_holds_her_highest_hop() {
+        let highest = highest_hop();
+        let rigs = [
+            ("Ely", ELY, ELY_VIEW, 1.0, 1.0),
+            ("the nai", NAI, NAI_VIEW, 2.5, 0.9),
+        ];
+        for (name, parts, view, motion, hop) in rigs {
+            let top = (parts.iter())
+                .map(|part| part.frame[1])
+                .fold(f32::MAX, f32::min);
+            // The window's room above her box, and the drawing's own space above its top part, in the icon's units.
+            let unit = super::super::WIDTH / view[2];
+            let room = (top - view[1]) + super::super::ROOM / unit;
+            let lift = highest * hop * motion;
+            assert!(
+                room >= lift,
+                "{name} has {room} units above her top part, and hops {lift} of them"
+            );
+        }
     }
 
     #[test]
