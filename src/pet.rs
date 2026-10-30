@@ -302,8 +302,12 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
         ("a window kept there", edge)
     };
     let edge = format!("{edge:?}").to_lowercase();
+    let name = match character {
+        SettingsPet::Ely => "Ely",
+        SettingsPet::Nai => "the nai",
+    };
     log::info!(
-        "pet: Ely peeks over the main window, {way}, on the pane's {edge} edge, feeling {start:?}"
+        "pet: {name} peeks over the main window, {way}, on the pane's {edge} edge, feeling {start:?}"
     );
     Ok(pet)
 }
