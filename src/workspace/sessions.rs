@@ -70,6 +70,7 @@ impl Workspace {
                 .get(self.active)
                 .map_or(home, |session| session.folder.clone()),
             StartIn::Closed => self.last_closed.clone().unwrap_or(home),
+            StartIn::Last => settings.kept_folder(&home),
         };
         let started = launch(&settings.shell, folder, &cx.global::<ShellIntegration>().0)
             .and_then(|launch| Ok((spawn(&launch, (80, 24), (8, 16), config(settings))?, launch)));
@@ -109,6 +110,7 @@ impl Workspace {
         self.git.update(cx, |git, cx| git.show(&folder, cx));
         self.active = index;
         self.menu = None;
+        self.keep_folder(cx);
         log::debug!("app: session {} shown", index + 1);
         self.retitle(window, cx);
         cx.notify();

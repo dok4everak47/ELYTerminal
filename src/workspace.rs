@@ -102,6 +102,8 @@ pub struct Workspace {
     active: usize,
     /// The folder a closed session ran in, so a new one may start there.
     last_closed: Option<PathBuf>,
+    /// The task that keeps the shown folder once it rests.
+    keeping: Option<Task<()>>,
     files: Entity<Files>,
     git: Entity<GitPanel>,
     /// What the window shows of the desktop, and the blur behind it.
@@ -143,6 +145,7 @@ impl Workspace {
             sessions: Vec::new(),
             active: 0,
             last_closed: None,
+            keeping: None,
             files: cx.new(|_| Files::new(launch.cwd.clone())),
             git,
             background: Blur::new(window, SettingsStore::get(cx)),

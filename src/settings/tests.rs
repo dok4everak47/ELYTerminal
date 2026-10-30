@@ -281,6 +281,34 @@ fn start_in_closed_parses() {
 }
 
 #[test]
+fn the_kept_folder_starts_while_it_is_still_a_folder() {
+    let mut settings: Settings =
+        serde_json::from_str(r#"{"start_in":"last","last_folder":"/"}"#).expect("parses");
+    let home = PathBuf::from("/Users/ely");
+    assert_eq!(settings.kept_folder(&home), Path::new("/"));
+    settings.last_folder = "/elyterminal-no-such-folder".into();
+    assert_eq!(
+        settings.kept_folder(&home),
+        home,
+        "a kept folder that is gone"
+    );
+    settings.start_in = StartIn::Home;
+    settings.last_folder = "/".into();
+    assert_eq!(settings.kept_folder(&home), home, "Start in asks for home");
+}
+
+#[test]
+fn a_file_without_a_folder_keeps_none() {
+    let settings: Settings = serde_json::from_str(r#"{"start_in":"last"}"#).expect("parses");
+    assert_eq!(settings.start_in, StartIn::Last);
+    assert!(settings.last_folder.is_empty(), "no folder kept yet");
+    assert_eq!(
+        settings.kept_folder(Path::new("/Users/ely")),
+        Path::new("/Users/ely")
+    );
+}
+
+#[test]
 fn the_pet_parses_and_a_file_without_it_keeps_ely() {
     let settings: Settings = serde_json::from_str(r#"{"pet":"nai"}"#).expect("parses");
     assert_eq!(settings.pet, Pet::Nai);

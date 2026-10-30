@@ -3,7 +3,12 @@ mod store;
 mod tests;
 pub mod window;
 
-use std::{env, ffi::OsStr, ops::RangeInclusive, path::Path};
+use std::{
+    env,
+    ffi::OsStr,
+    ops::RangeInclusive,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
@@ -20,6 +25,8 @@ pub enum StartIn {
     Home,
     Session,
     Closed,
+    /// The folder the app last quit in, which the settings keep.
+    Last,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +83,8 @@ pub struct Settings {
     /// A program that opens a session's folder; empty hides the row's editor button.
     pub editor: String,
     pub start_in: StartIn,
+    /// The folder the shown session stood in when the app last quit; empty names none.
+    pub last_folder: String,
     pub theme: String,
     /// The theme while the system is dark; none keeps `theme`.
     pub dark_theme: Option<String>,
@@ -123,6 +132,7 @@ impl Default for Settings {
             shell: String::new(),
             editor: String::new(),
             start_in: StartIn::Home,
+            last_folder: String::new(),
             theme: themes::default_id().into(),
             dark_theme: None,
             font_family: "JetBrains Mono".into(),
@@ -177,6 +187,22 @@ pub enum Pet {
 }
 
 impl Settings {
+    /// The folder a session starts in while Start in asks for the kept one: it, while it is still a folder, else `home`.
+    pub fn kept_folder(&self, home: &Path) -> PathBuf {
+        if self.start_in != StartIn::Last || self.last_folder.is_empty() {
+            return home.to_path_buf();
+        }
+        let kept = Path::new(&self.last_folder);
+        if kept.is_dir() {
+            return kept.to_path_buf();
+        }
+        log::warn!(
+            "settings: the kept folder {} is no folder, so home stands in",
+            self.last_folder
+        );
+        home.to_path_buf()
+    }
+
     /// Every value inside its range, every theme built in; the error names the field.
     pub fn validate(&self) -> anyhow::Result<()> {
         within("font_size", self.font_size, &FONT_SIZE)?;
