@@ -118,9 +118,12 @@ impl Rig {
         let owned;
         let pose = match self.face {
             Some((eyes, mouth)) => {
+                // Her two arcs move together, a wink's one-eye opening among them.
+                let open = [pose.open[0].min(pose.open[1]); 2];
                 owned = Pose {
                     eyes,
                     mouth,
+                    open,
                     ..pose.clone()
                 };
                 &owned
