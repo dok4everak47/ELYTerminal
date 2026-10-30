@@ -57,6 +57,8 @@ pub struct Rig {
     motion: f32,
     /// How much of the look's hop this rig takes, for a body that ends short of the edge it must cover.
     hop: f32,
+    /// The face a drawing with a single expression wears whatever the pose asks.
+    face: Option<(Eyes, Mouth)>,
 }
 
 impl Rig {
@@ -68,6 +70,7 @@ impl Rig {
             super::rig_ely::VIEW,
             super::rig_ely::HEAD_PIVOT,
             1.0,
+            None,
         )
     }
 
@@ -80,6 +83,7 @@ impl Rig {
             super::rig_nai::VIEW,
             super::rig_nai::HEAD_PIVOT,
             0.9,
+            Some((Eyes::Arcs, Mouth::Grin)),
         )
     }
 
@@ -89,6 +93,7 @@ impl Rig {
         view: [f32; 4],
         head_pivot: (f32, f32),
         hop: f32,
+        face: Option<(Eyes, Mouth)>,
     ) -> Self {
         let layers = (parts.iter())
             .map(|part| {
@@ -101,6 +106,7 @@ impl Rig {
             layers,
             motion: view[2] / super::rig_ely::VIEW[2],
             hop,
+            face,
             view,
             head_pivot,
         }
@@ -108,6 +114,19 @@ impl Rig {
 
     /// Draws her in `pose`, the head's box from `origin`.
     pub fn paint(&self, origin: Point<Pixels>, pose: &Pose, window: &mut Window, cx: &App) {
+        // A single-expression drawing wears its face whatever the mood asks.
+        let owned;
+        let pose = match self.face {
+            Some((eyes, mouth)) => {
+                owned = Pose {
+                    eyes,
+                    mouth,
+                    ..pose.clone()
+                };
+                &owned
+            }
+            None => pose,
+        };
         let scale = window.scale_factor();
         let unit = super::WIDTH / self.view[2];
         let (left, top) = (f32::from(origin.x), f32::from(origin.y));
