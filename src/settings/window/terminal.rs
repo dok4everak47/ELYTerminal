@@ -15,7 +15,7 @@ use super::{OpenSettings, SettingsWindow, choice, set, switch};
 use crate::{
     agents,
     menus::{Bigger, Minimize, Quit, ResetSize, Smaller},
-    settings::{OptionAsAlt, SCROLLBACK, SettingsStore, StartIn},
+    settings::{OptionAsAlt, Pet, SCROLLBACK, SettingsStore, StartIn},
     term::input::{self, Find, NextPrompt, PreviousPrompt},
     workspace::{
         self, CloseSession, LastSession, NewSession, NextSession, PreviousSession, SelectSession,
@@ -30,6 +30,9 @@ const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
     (OptionAsAlt::Right, "right", "Right"),
     (OptionAsAlt::Both, "both", "Both"),
 ];
+
+/// The pets the Pet choice offers, its key and its name.
+const PETS: [(Pet, &str, &str); 2] = [(Pet::Ely, "ely", "Ely"), (Pet::Nai, "nai", "Nai")];
 
 /// The names of the sessions a digit shows.
 const PLACES: [&str; 8] = [
@@ -118,6 +121,9 @@ impl SettingsWindow {
             |settings, on| settings.copy_on_select = on,
         );
         let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
+        let pet = choice(&this, "pet", &PETS, settings.pet, |settings, pet| {
+            settings.pet = pet
+        });
         let compact = switch(
             &this,
             "sessions_condensed",
@@ -135,6 +141,11 @@ impl SettingsWindow {
                 SettingsRow::new("Ely")
                     .description("Peeks over the window, her face as your sessions are")
                     .control(ely),
+            )
+            .row(
+                SettingsRow::new("Pet")
+                    .description("Who peeks while Ely is on")
+                    .control(pet),
             )
             .row(hooks_row(
                 &this,

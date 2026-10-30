@@ -11,7 +11,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{Edge, HEAD, ROOM, edge, left, pane};
+use super::{Edge, HEAD, ROOM, edge_above, left, pane};
 
 /// Her X window, the main one, a connection of her own to their server, and the atom of the work area its window manager names.
 pub struct Glue {
@@ -19,6 +19,8 @@ pub struct Glue {
     pet: u32,
     main: u32,
     workarea: Atom,
+    /// The pet window's own height, in the main window's points: how much room above the pane she needs.
+    box_height: f32,
 }
 
 impl Glue {
@@ -35,6 +37,7 @@ impl Glue {
             pet,
             main,
             workarea,
+            box_height: f32::from(window.viewport_size().height),
         };
         let (root, _) = glue.frame()?;
         let monitors = glue.monitors(root)?.len();
@@ -71,14 +74,17 @@ impl Glue {
             down(pane.bottom()) - top,
         ];
         let usable = usable(&self.monitors(root)?, self.work_top(root)?, rect);
-        let edge = edge(usable.map_or(0.0, |usable| (top - usable) as f32 / scale));
+        let edge = edge_above(
+            usable.map_or(0.0, |usable| (top - usable) as f32 / scale),
+            self.box_height,
+        );
         let bottom = down(match edge {
             Edge::Top => pane.origin.y,
             Edge::Bottom => pane.bottom(),
         });
         let aux = ConfigureWindowAux::new()
             .x(across(pane.origin.x + px(left(pane.size.width))))
-            .y(bottom - ((HEAD + ROOM) * scale).round() as i32)
+            .y(bottom - (self.box_height * scale).round() as i32)
             .sibling(frame)
             .stack_mode(StackMode::ABOVE);
         (self.connection)
@@ -267,6 +273,7 @@ mod tests {
             pet,
             main,
             workarea,
+            box_height: HEAD + ROOM,
         };
         let pane = Bounds::new(point(px(10.), px(10.)), size(px(380.), px(280.)));
         let roomy = glue.put(2.0, pane).expect("she is placed");

@@ -9,7 +9,7 @@ use objc::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::{Edge, edge, left};
+use super::{Edge, edge_above, left};
 
 /// AppKit's `NSWindowAbove`.
 const ABOVE: isize = 1;
@@ -72,7 +72,11 @@ impl Glue {
             anyhow::ensure!(!screen.is_null(), "pet: the main window is on no screen");
             let visible: Rect = msg_send![screen, visibleFrame];
             let top = frame.origin.y + frame.height;
-            let edge = edge((visible.origin.y + visible.height - top) as f32);
+            let pet: Rect = msg_send![self.pet, frame];
+            let edge = edge_above(
+                (visible.origin.y + visible.height - top) as f32,
+                pet.height as f32,
+            );
             let at = Point {
                 x: frame.origin.x + f64::from(left(gpui::px(frame.width as f32))),
                 y: match edge {

@@ -15,6 +15,7 @@ fn ely(mood: Mood, since: Instant) -> Pet {
         eased: None,
         edge: Edge::Top,
         anchor: None,
+        character: SettingsPet::Ely,
         glue: None,
         _watch: Vec::new(),
     }
@@ -90,11 +91,27 @@ fn a_press_on_her_while_she_dozes_wakes_her() {
 
 #[test]
 fn she_stands_on_the_top_edge_while_her_box_fits_above_it() {
-    assert_eq!(edge(HEAD + ROOM), Edge::Top, "just room for her");
-    assert_eq!(edge(400.0), Edge::Top);
-    assert_eq!(edge(HEAD + ROOM - 0.5), Edge::Bottom, "half a point short");
-    assert_eq!(edge(0.0), Edge::Bottom, "a window at the work area's top");
-    assert_eq!(edge(-30.0), Edge::Bottom, "a window above it");
+    assert_eq!(
+        edge_above(HEAD + ROOM, HEAD + ROOM),
+        Edge::Top,
+        "just room for her"
+    );
+    assert_eq!(edge_above(400.0, HEAD + ROOM), Edge::Top);
+    assert_eq!(
+        edge_above(HEAD + ROOM - 0.5, HEAD + ROOM),
+        Edge::Bottom,
+        "half a point short"
+    );
+    assert_eq!(
+        edge_above(0.0, HEAD + ROOM),
+        Edge::Bottom,
+        "a window at the work area's top"
+    );
+    assert_eq!(
+        edge_above(-30.0, HEAD + ROOM),
+        Edge::Bottom,
+        "a window above it"
+    );
 }
 
 #[test]

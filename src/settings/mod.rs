@@ -102,6 +102,8 @@ pub struct Settings {
     pub copy_on_select: bool,
     /// Ely peeks over the main window's top edge.
     pub ely: bool,
+    /// Who peeks while `ely` is on.
+    pub pet: Pet,
     pub show_sessions: bool,
     pub show_panel: bool,
     /// The sessions column draws one line a session.
@@ -141,6 +143,7 @@ impl Default for Settings {
             option_as_alt: OptionAsAlt::Off,
             copy_on_select: false,
             ely: true,
+            pet: Pet::Ely,
             show_sessions: true,
             show_panel: true,
             sessions_condensed: false,
@@ -161,6 +164,17 @@ pub const PADDING: RangeInclusive<f32> = 0.0..=64.0;
 pub const SCROLLBACK: RangeInclusive<u32> = 0..=100_000;
 pub const COLUMN: RangeInclusive<f32> = 160.0..=960.0;
 pub const WINDOW: RangeInclusive<f32> = 100.0..=16384.0;
+
+/// Who peeks over the main window's edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pet {
+    /// Ely, the icon's girl.
+    #[default]
+    Ely,
+    /// The nai, the round yellow critter.
+    Nai,
+}
 
 impl Settings {
     /// Every value inside its range, every theme built in; the error names the field.

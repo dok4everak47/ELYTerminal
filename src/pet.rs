@@ -4,6 +4,8 @@ mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 mod rig;
+mod rig_ely;
+mod rig_nai;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "linux")]
@@ -30,12 +32,25 @@ use self::{
     look::{Act, EASE, Mood, Pose, blend, mood, pose},
     rig::Rig,
 };
-use crate::{settings::SettingsStore, workspace::Workspace};
+use crate::{
+    settings::{Pet as SettingsPet, SettingsStore},
+    workspace::Workspace,
+};
 
 /// Her head's box, in points, and the room above it her hops take.
 const WIDTH: f32 = 112.0;
 const HEAD: f32 = 107.4;
 const ROOM: f32 = 16.0;
+/// The nai's head's box, its drawing being wider than Ely's.
+const NAI_HEAD: f32 = 72.2;
+
+/// The head's box of a character, in points.
+fn head(character: SettingsPet) -> f32 {
+    match character {
+        SettingsPet::Ely => HEAD,
+        SettingsPet::Nai => NAI_HEAD,
+    }
+}
 /// How far in from the pane's left edge she holds its top edge.
 const LEFT: f32 = 140.0;
 /// How often she checks her Wayland anchor against the main window.
@@ -66,6 +81,8 @@ pub struct Pet {
     /// The edge she stands on, and on Wayland the anchor her popup opened at, from the pane's top left, which never moves.
     edge: Edge,
     anchor: Option<Point<Pixels>>,
+    /// Which character this window was opened for.
+    character: SettingsPet,
     /// What keeps her window on the main window's edge, where the platform does not.
     glue: Option<platform::Glue>,
     _watch: Vec<Subscription>,
@@ -77,8 +94,20 @@ pub fn follow(main: WindowHandle<Workspace>, cx: &mut App) {
     let sync = {
         let shown = shown.clone();
         move |cx: &mut App| {
+            let (ely, pet_now) = {
+                let settings = SettingsStore::get(cx);
+                (settings.ely, settings.pet)
+            };
             let open = *shown.borrow();
-            match (SettingsStore::get(cx).ely, open) {
+            // A window keeps the character it opened for; a change of pet reopens her.
+            if let Some(pet) = open
+                && pet.read(cx).is_ok_and(|pet| pet.character != pet_now)
+            {
+                *shown.borrow_mut() = None;
+                close(pet, "as the settings chose another pet", cx);
+            }
+            let open = *shown.borrow();
+            match (ely, open) {
                 (true, None) => *shown.borrow_mut() = open_pet(main, cx),
                 (false, Some(pet)) => {
                     *shown.borrow_mut() = None;
@@ -127,8 +156,9 @@ fn left(width: Pixels) -> f32 {
 }
 
 /// The edge she stands on with `room` points free above the pane, up to the top of the work area of the main window's display.
-fn edge(room: f32) -> Edge {
-    if room >= HEAD + ROOM {
+/// The edge she stands on with `room` points free above the pane, needing `need` points.
+fn edge_above(room: f32, need: f32) -> Edge {
+    if room >= need {
         Edge::Top
     } else {
         Edge::Bottom
@@ -179,6 +209,7 @@ fn reanchor(main: WindowHandle<Workspace>, shown: &Shown, cx: &mut App) -> anyho
 
 /// Opens her window on `main`'s pane: a popup Wayland's compositor places, else a window kept there.
 fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHandle<Pet>> {
+    let character = SettingsStore::get(cx).pet;
     let (bounds, pane, wayland, (edge, spot)) = main.update(cx, |_, window, _| {
         (
             window.bounds(),
@@ -188,7 +219,7 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
         )
     })?;
     let at = left(pane.size.width);
-    let room = size(px(WIDTH), px(HEAD + ROOM));
+    let room = size(px(WIDTH), px(head(character) + ROOM));
     let (edge, kind) = if wayland {
         let anchor = match edge {
             Edge::Top => popup::PopupAnchor::TopLeft,
@@ -240,7 +271,11 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
                 }
             });
             Pet {
-                rig: Rc::new(Rig::new()),
+                rig: Rc::new(match character {
+                    SettingsPet::Ely => Rig::new(),
+                    SettingsPet::Nai => Rig::nai(),
+                }),
+                character,
                 mood: start,
                 since: Instant::now(),
                 shown: Instant::now(),
