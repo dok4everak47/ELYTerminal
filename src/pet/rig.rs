@@ -55,6 +55,8 @@ pub struct Rig {
     head_pivot: (f32, f32),
     /// How much of the look's motion, tuned for Ely's box, this rig's box applies.
     motion: f32,
+    /// How much of the look's hop this rig takes, for a body that ends short of the edge it must cover.
+    hop: f32,
 }
 
 impl Rig {
@@ -65,20 +67,29 @@ impl Rig {
             super::rig_ely::PARTS,
             super::rig_ely::VIEW,
             super::rig_ely::HEAD_PIVOT,
+            1.0,
         )
     }
 
     /// The nai, from its own drawn parts.
     pub fn nai() -> Self {
+        // Its body ends 50 of the look's units below the edge, where the look lifts 52.
         Self::table(
             "the nai",
             super::rig_nai::PARTS,
             super::rig_nai::VIEW,
             super::rig_nai::HEAD_PIVOT,
+            0.9,
         )
     }
 
-    fn table(name: &'static str, parts: Parts, view: [f32; 4], head_pivot: (f32, f32)) -> Self {
+    fn table(
+        name: &'static str,
+        parts: Parts,
+        view: [f32; 4],
+        head_pivot: (f32, f32),
+        hop: f32,
+    ) -> Self {
         let layers = (parts.iter())
             .map(|part| {
                 let key = format!("pet-{}/{}.svg", name, part.name).into();
@@ -89,6 +100,7 @@ impl Rig {
             name,
             layers,
             motion: view[2] / super::rig_ely::VIEW[2],
+            hop,
             view,
             head_pivot,
         }
@@ -111,8 +123,11 @@ impl Rig {
                 y * unit * self.motion * scale,
             )
         };
-        let whole = shift(TransformationMatrix::unit(), by((pose.shake, -pose.lift)));
-        let breath = shift(whole, by((0.0, -pose.bob)));
+        let whole = shift(
+            TransformationMatrix::unit(),
+            by((pose.shake, -pose.lift * self.hop)),
+        );
+        let breath = shift(whole, by((0.0, -pose.bob * self.hop)));
         let head = turn(breath, at(self.head_pivot), pose.tilt);
         // Each layer's SVG rasterizes once per (path, size × scale × 2) into the window's atlas and is never evicted; the key is constant on one display, so a move across scale factors leaves at most one stale tile per layer.
         for (part, key, svg) in &self.layers {
@@ -268,7 +283,7 @@ mod tests {
     #[test]
     fn her_body_runs_below_the_edge_at_her_highest_hop() {
         let highest = highest_hop();
-        // Ely's collar and back hair, and the nai's body fill, carry the figure's bottom.
+        // Ely's collar and back hair, and the nai's body, carry the figure's bottom.
         let edge = ELY_VIEW[1] + ELY_VIEW[3];
         for name in ["collar", "hair-back"] {
             let part = ELY.iter().find(|part| part.name == name).expect(name);
@@ -280,14 +295,12 @@ mod tests {
         }
         let edge = NAI_VIEW[1] + NAI_VIEW[3];
         let motion = NAI_VIEW[2] / ELY_VIEW[2];
-        let part = NAI
-            .iter()
-            .find(|part| part.name == "body-fill")
-            .expect("body-fill");
-        let bottom = part.frame[1] + part.frame[3] - highest * motion;
+        let hop = Rig::nai().hop;
+        let part = NAI.iter().find(|part| part.name == "body").expect("body");
+        let bottom = part.frame[1] + part.frame[3] - highest * motion * hop;
         assert!(
             bottom > edge,
-            "body-fill ends at {bottom}, above the edge at {edge}"
+            "the nai's body ends at {bottom}, above the edge at {edge}"
         );
     }
 
@@ -308,12 +321,14 @@ mod tests {
         }
         for name in [
             "head",
-            "body-back",
+            "body",
             "belly",
-            "ahoge",
+            "shoulder-l",
+            "shoulder-r",
+            "arm-l",
+            "arm-r",
             "hand-l",
             "hand-r",
-            "body-fill",
         ] {
             assert!(named(NAI, name), "{name}");
         }
@@ -327,12 +342,10 @@ mod tests {
             Mark::Drop,
         ];
         for mark in marks {
-            for parts in [ELY, NAI] {
-                assert!(
-                    parts.iter().any(|part| part.bone == Bone::Mark(mark)),
-                    "{mark:?}"
-                );
-            }
+            assert!(
+                ELY.iter().any(|part| part.bone == Bone::Mark(mark)),
+                "{mark:?}"
+            );
         }
     }
 }

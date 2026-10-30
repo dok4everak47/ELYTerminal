@@ -42,7 +42,7 @@ const WIDTH: f32 = 112.0;
 const HEAD: f32 = 107.4;
 const ROOM: f32 = 16.0;
 /// The nai's head's box, its drawing being wider than Ely's.
-const NAI_HEAD: f32 = 72.2;
+const NAI_HEAD: f32 = 71.3;
 
 /// The head's box of a character, in points.
 fn head(character: SettingsPet) -> f32 {
