@@ -129,7 +129,7 @@ impl TerminalView {
             let term = pty.term.lock();
             (term.columns(), term.screen_lines())
         };
-        let focus = cx.focus_handle().tab_stop(true);
+        let focus = cx.focus_handle().tab_stop(false);
         let refocus =
             |view: &mut Self, window: &mut Window, cx: &mut Context<Self>| view.refocus(window, cx);
         Self {
