@@ -379,17 +379,6 @@ impl Render for TerminalView {
         let settings = SettingsStore::get(cx);
         let theme = themes::active(settings, window.appearance(), cx);
         let padding = (settings.padding_x, settings.padding_y);
-        let ground = (
-            settings.background_image.clone(),
-            settings.background_image_opacity,
-            settings.background_opacity,
-        );
-        let font = (
-            settings.font_family.clone(),
-            settings.font_fallbacks.clone(),
-            settings.ligatures,
-            settings.line_height,
-        );
         let term = self.pty.term.lock();
         let ink = Ink::new(&theme, term.colors());
         let lit = self.finder.as_ref().map_or_else(Vec::new, |finder| {
@@ -447,9 +436,18 @@ impl Render for TerminalView {
             .py(px(padding.1))
             // The glass grounds the theme's background; a ground the program set paints whole over a drawn image.
             .when(ink.ground, |root| {
-                root.bg(ink.bg.alpha(wallpaper::ground_alpha(
-                    window, cx, &ground.0, ground.1, ground.2,
-                )))
+                // Only a program's own ground asks for the image's path; an ordinary paint clones nothing.
+                let (image, image_opacity, background_opacity) = {
+                    let settings = SettingsStore::get(cx);
+                    (
+                        settings.background_image.clone(),
+                        settings.background_image_opacity,
+                        settings.background_opacity,
+                    )
+                };
+                let alpha =
+                    wallpaper::ground_alpha(window, cx, &image, image_opacity, background_opacity);
+                root.bg(ink.bg.alpha(alpha))
             });
         let root = [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
             .into_iter()
@@ -457,15 +455,20 @@ impl Render for TerminalView {
                 root.on_mouse_up(button, cx.listener(Self::mouse_up))
                     .on_mouse_up_out(button, cx.listener(Self::mouse_up))
             });
-        let root = match look(
-            &font.0,
-            &font.1,
-            font.2,
-            font.3,
-            zoom::size(cx),
-            &ink,
-            window,
-        ) {
+        // The font borrows the store's strings for the call alone; the paint clones none.
+        let looked = {
+            let settings = SettingsStore::get(cx);
+            look(
+                &settings.font_family,
+                &settings.font_fallbacks,
+                settings.ligatures,
+                settings.line_height,
+                zoom::size(cx),
+                &ink,
+                window,
+            )
+        };
+        let root = match looked {
             Ok(look) => {
                 self.cell = (
                     f32::from(look.cell.width).round() as u16,
