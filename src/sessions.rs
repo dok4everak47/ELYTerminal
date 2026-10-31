@@ -161,8 +161,9 @@ impl Session {
                 _ => None,
             }
         };
-        // An error's mark settles, but its clock still ages to its next reading.
-        let clock = (row && matches!(look, Look::Error)).then(|| title::clock_wake(elapsed));
+        // A settled mark's animation ends, but its clock still ages to its next reading.
+        let clock = (row && matches!(look, Look::Error | Look::Done | Look::Idle))
+            .then(|| title::clock_wake(elapsed));
         let step = match (step, clock) {
             (Some(step), Some(clock)) => Some(step.min(clock)),
             (step, clock) => step.or(clock),
