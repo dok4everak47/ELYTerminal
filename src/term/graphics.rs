@@ -1,6 +1,6 @@
 //! The kitty graphics protocol: `ESC _ G <payload> ST` carries images a program draws into the grid, and a query it answers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use base64::engine::{Engine, general_purpose::STANDARD};
@@ -139,10 +139,15 @@ pub(crate) struct Shown {
     pub image: Arc<RenderImage>,
 }
 
+/// How many kitty graphics images a session keeps before it drops its oldest; a program that keeps sending would else grow the cache without bound.
+const IMAGE_LIMIT: usize = 256;
+
 /// The images a session holds, by the id a program names, and the chunks still arriving.
 #[derive(Clone, Default)]
 pub(crate) struct Graphics {
     images: HashMap<u32, Shown>,
+    /// The ids in the order they joined, so the oldest leaves when the cache is full.
+    seen: VecDeque<u32>,
     /// Chunks of an image in flight, per id.
     chunks: HashMap<u32, Vec<u8>>,
     /// The size a chunk's header named, kept until the image is built.
@@ -246,6 +251,7 @@ impl Graphics {
                                 image: Arc::new(image),
                             },
                         );
+                        self.push(id);
                         log::debug!(
                             "terminal: kitty graphics image {id} holds {}, shown at row {} col {}, span {}x{}",
                             pixels.len(),
@@ -278,10 +284,12 @@ impl Graphics {
                 if all {
                     self.images.clear();
                     self.chunks.clear();
+                    self.seen.clear();
                     log::debug!("terminal: kitty graphics cleared every image");
                 } else if let Some(id) = id {
                     self.images.remove(&id);
                     self.chunks.remove(&id);
+                    self.seen.retain(|seen| *seen != id);
                     log::debug!("terminal: kitty graphics dropped image {id}");
                 }
                 None
@@ -290,6 +298,24 @@ impl Graphics {
                 let id = id.unwrap_or(0);
                 Some(format!("\x1b_Gi={id};OK\x1b\\").into_bytes())
             }
+        }
+    }
+
+    /// Notes `id` as the newest image and drops the oldest past the limit.
+    fn push(&mut self, id: u32) {
+        self.seen.retain(|seen| *seen != id);
+        self.seen.push_back(id);
+        while self.images.len() > IMAGE_LIMIT {
+            let Some(old) = self.seen.pop_front() else {
+                break;
+            };
+            if old == id {
+                self.seen.push_back(old);
+                break;
+            }
+            self.images.remove(&old);
+            self.chunks.remove(&old);
+            log::debug!("terminal: kitty graphics dropped oldest image {old} at the limit");
         }
     }
 
@@ -308,6 +334,7 @@ impl Graphics {
         self.images.clear();
         self.chunks.clear();
         self.sizes.clear();
+        self.seen.clear();
         self.last = None;
     }
 }
