@@ -87,6 +87,10 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
             let count = self.inner.reader().read(&mut buf[..take])?;
             self.carry.extend_from_slice(&buf[..count]);
         }
+        // A soft reset alacritty does not know is spelled out as one it does, in the order the program wrote it.
+        if let Some(expanded) = soft::expand(&self.carry) {
+            self.carry = expanded;
+        }
         // Only the bytes up to the first graphics sequence go out now: the parser must stand where the program put it before the image is placed.
         let cut = drawing(&self.carry)
             .unwrap_or(self.carry.len())
@@ -524,6 +528,7 @@ fn decode(bytes: &[u8]) -> Option<String> {
 }
 
 mod modes;
+mod soft;
 #[cfg(test)]
 mod tests;
 
