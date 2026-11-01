@@ -26,7 +26,7 @@ pub(super) const GRAPHIC: usize = 0x1_0000;
 pub(crate) struct Tapped<P> {
     pub inner: P,
     scanner: Osc,
-    modes: Modes,
+    modes: modes::Scanner,
     prompts: Prompts,
     /// Graphics actions held until the parser has read the bytes that came before them, so the cursor stands where the program put it.
     drawings: Vec<Vec<u8>>,
@@ -42,7 +42,7 @@ impl<P> Tapped<P> {
         Self {
             inner,
             scanner: Osc::default(),
-            modes: Modes::default(),
+            modes: modes::Scanner::default(),
             prompts: Prompts::default(),
             drawings: Vec::new(),
             kitty: Kitty::default(),
@@ -71,12 +71,7 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
         self.scanner.feed(read, &mut |found| {
             report(found, events, pid, last, kitty, titles, drawings)
         });
-        if let Some(mode) = self.modes.feed(read) {
-            log::info!("pty {pid}: mouse {mode:?}");
-            if events.unbounded_send(PtyEvent::Mouse(mode)).is_err() {
-                log::debug!("pty {pid}: a mouse mode after its session closed");
-            }
-        }
+        self.modes.feed(read).send(events, pid);
         let out = self.prompts.pass(&buf[..count]);
         buf[..out.len()].copy_from_slice(out);
         // Now the grid will read these bytes, so the cursor will have reached the cell named before them.
@@ -493,4 +488,6 @@ mod modes;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use modes::Modes;
+#[cfg(test)]
+pub(crate) use modes::Scanner;
+pub(crate) use modes::{Flags, visibility};

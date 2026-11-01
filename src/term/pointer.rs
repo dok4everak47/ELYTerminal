@@ -70,7 +70,7 @@ impl TerminalView {
         if modifiers.shift {
             Tracking::Off
         } else {
-            self.mouse.tracking
+            self.modes.mouse.tracking
         }
     }
 
@@ -93,7 +93,7 @@ impl TerminalView {
             alt: modifiers.alt,
             ctrl: modifiers.control || link,
         };
-        let format = self.mouse.format;
+        let format = self.modes.mouse.format;
         let Some(bytes) = mouse::encode(&report, MouseMode { tracking, format }) else {
             return false;
         };
@@ -264,7 +264,7 @@ impl TerminalView {
     fn release(&mut self, released: Button, cell: (usize, usize), modifiers: &Modifiers) {
         if self.pointer.pressed.contains(&released) {
             self.pointer.pressed.retain(|held| *held != released);
-            let tracking = self.mouse.tracking;
+            let tracking = self.modes.mouse.tracking;
             self.report(Some(released), Gesture::Release, cell, modifiers, tracking);
         }
     }
@@ -378,10 +378,10 @@ impl TerminalView {
             log::debug!("terminal {}: no text to paste", self.pty.pid);
             return;
         };
-        self.paste_text(&text, cx);
+        self.ask_paste(&text, cx);
     }
 
-    /// `text` to the program as a paste, bracketed when it asked.
+    /// `text` to the program as a paste, bracketed when it asked; the question's confirm sends it here.
     pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
         let bracketed = self
             .pty

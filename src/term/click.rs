@@ -173,7 +173,7 @@ impl TerminalView {
             log::debug!("terminal {pid}: a click at {click:?}, no line read");
             return;
         };
-        if self.mouse.tracking != Tracking::Off {
+        if self.modes.mouse.tracking != Tracking::Off {
             log::debug!("terminal {pid}: a click at {click:?}, the program tracks the mouse");
             return;
         }

@@ -38,17 +38,26 @@ pub struct Kitty {
     pub text: bool,
 }
 
+/// What the legacy encoding takes from the terminal's modes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    /// DECCKM, mode 1: the cursor keys and Home and End send their application forms.
+    pub app_cursor: bool,
+    /// DECBKM, mode 67: Backspace sends BS, `0x08`, rather than DEL, `0x7f`.
+    pub backarrow: bool,
+}
+
 /// The bytes a key sends; none when it sends nothing or its text is the input method's to type.
-pub fn encode(key: &Key, app_cursor: bool, kitty: Kitty) -> Option<Vec<u8>> {
+pub fn encode(key: &Key, modes: Modes, kitty: Kitty) -> Option<Vec<u8>> {
     let on = kitty.disambiguate || kitty.events || kitty.alternates || kitty.all || kitty.text;
     if !on {
-        return legacy(key, app_cursor);
+        return legacy(key, modes);
     }
     if key.action == Action::Release && !kitty.events {
         return None;
     }
     match functional(key.name) {
-        Some((number, end)) => named(key, number, end, app_cursor, kitty),
+        Some((number, end)) => named(key, number, end, modes, kitty),
         None => typed(key, printable(key.name)?, kitty),
     }
 }
@@ -135,9 +144,9 @@ fn event(key: &Key, kitty: Kitty) -> Option<u32> {
 }
 
 /// A functional key: legacy bytes until a flag that reshapes it is on.
-fn named(key: &Key, number: u32, end: char, app_cursor: bool, kitty: Kitty) -> Option<Vec<u8>> {
+fn named(key: &Key, number: u32, end: char, modes: Modes, kitty: Kitty) -> Option<Vec<u8>> {
     if !kitty.events && !kitty.disambiguate && !kitty.all {
-        return legacy(key, app_cursor);
+        return legacy(key, modes);
     }
     let lone = matches!(key.name, "enter" | "tab" | "backspace");
     if key.action == Action::Release && lone && !kitty.all {

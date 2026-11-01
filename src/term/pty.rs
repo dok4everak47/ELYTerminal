@@ -9,7 +9,13 @@ use alacritty_terminal::{
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
-use super::{drop::Quote, marks::Mark, mouse::MouseMode, notify::Ask, status::Status, tap::Tapped};
+use super::{
+    drop::Quote,
+    marks::Mark,
+    notify::Ask,
+    status::Status,
+    tap::{Flags, Tapped},
+};
 use crate::settings::{CursorStyle, Settings};
 
 /// What a session hears from its pty.
@@ -17,7 +23,8 @@ use crate::settings::{CursorStyle, Settings};
 pub enum PtyEvent {
     Term(Event),
     Folder(PathBuf),
-    Mouse(MouseMode),
+    /// The private modes a program set, as the tap follows them.
+    Modes(Flags),
     Mark(Mark),
     /// A program's status, OSC 7501.
     Status(Status),
@@ -33,6 +40,8 @@ pub enum PtyEvent {
     CellSize,
     /// CSI > q: a program asks the terminal's name and version.
     Version,
+    /// CSI ? 998 n: a program asks whether the view stands visible.
+    Visible,
 }
 
 /// Hands the grid's events to the session; `pid` names the program in logs.

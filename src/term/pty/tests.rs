@@ -68,9 +68,10 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 PtyEvent::Term(Event::ChildExit(status)) => success = status.success(),
                 PtyEvent::Term(Event::Exit) => break,
                 PtyEvent::Term(_)
-                | PtyEvent::Mouse(_)
+                | PtyEvent::Modes(_)
                 | PtyEvent::Graphics(_)
                 | PtyEvent::CellSize
+                | PtyEvent::Visible
                 | PtyEvent::Version => {}
             }
         }

@@ -90,27 +90,80 @@ fn an_osc_99_body_holds_its_metadata_and_a_full_payload() {
 #[test]
 fn mouse_modes_follow_private_modes_in_order_across_reads() {
     use crate::term::mouse::{Format, Tracking};
-    let mut modes = Modes::default();
-    assert_eq!(modes.feed(b"a\x1b[?"), None);
-    assert!(modes.feed(b"1006;9h").is_some());
-    assert_eq!(modes.mode.format, Format::Sgr);
-    assert_eq!(modes.mode.tracking, Tracking::X10);
-    assert_eq!(modes.feed(b"\x1b[9m\x1b[?25l\x1b[?9"), None);
-    assert!(modes.feed(b"l").is_some());
-    assert_eq!(modes.mode.tracking, Tracking::Off);
+    let mut modes = Scanner::default();
+    assert_eq!(modes.feed(b"a\x1b[?").modes, None);
+    assert!(modes.feed(b"1006;9h").modes.is_some());
+    assert_eq!(modes.flags.mouse.format, Format::Sgr);
+    assert_eq!(modes.flags.mouse.tracking, Tracking::X10);
+    assert_eq!(modes.feed(b"\x1b[9m\x1b[?25l\x1b[?9").modes, None);
+    assert!(modes.feed(b"l").modes.is_some());
+    assert_eq!(modes.flags.mouse.tracking, Tracking::Off);
     modes.feed(b"\x1b[?1000h\x1b[?9h\x1b[?9l");
-    assert_eq!(modes.mode.tracking, Tracking::Off, "9 replaced 1000");
+    assert_eq!(modes.flags.mouse.tracking, Tracking::Off, "9 replaced 1000");
     modes.feed(b"\x1b[?1002h");
     let reset = modes.feed(b"\x1bc");
-    assert_eq!(reset, Some(MouseMode::default()), "a reset ends it");
+    assert_eq!(reset.modes, Some(Flags::default()), "a reset ends it");
     modes.feed(b"\x1b[?09;\x1b[?1003h");
-    assert_eq!(modes.mode.tracking, Tracking::Any);
+    assert_eq!(modes.flags.mouse.tracking, Tracking::Any);
+}
+
+#[test]
+fn backspace_and_visibility_follow_their_modes() {
+    let mut modes = Scanner::default();
+    assert!(
+        modes
+            .feed(b"\x1b[?67h")
+            .modes
+            .is_some_and(|flags| flags.backarrow),
+        "DECBKM set"
+    );
+    assert!(
+        modes
+            .feed(b"\x1b[?67l")
+            .modes
+            .is_some_and(|flags| !flags.backarrow),
+        "DECBKM reset"
+    );
+    assert!(
+        modes
+            .feed(b"\x1b[?2033h")
+            .modes
+            .is_some_and(|flags| flags.visibility),
+        "mode 2033 asks for the reports"
+    );
+    assert_eq!(
+        modes.feed(b"\x1bc").modes,
+        Some(Flags::default()),
+        "a reset clears both, as it clears the mouse's"
+    );
+    assert!(
+        modes.feed(b"\x1b[?2033l").modes.is_none(),
+        "a mode already clear changes nothing"
+    );
+}
+
+#[test]
+fn a_visibility_query_is_read_across_reads() {
+    let mut modes = Scanner::default();
+    let news = modes.feed(b"\x1b[?998n");
+    assert!(news.asked, "CSI ? 998 n asks now");
+    assert_eq!(news.modes, None, "a query sets no mode");
+    assert!(!modes.feed(b"\x1b[?999n").asked, "999 is the report");
+    assert!(modes.feed(b"\x1b[?998h").modes.is_none(), "998 is no mode");
+    assert!(!modes.feed(b"\x1b[?99").asked, "half a query asks nothing");
+    assert!(modes.feed(b"8n").asked, "the rest of it asks");
+}
+
+#[test]
+fn a_visibility_report_names_what_the_view_stands_in() {
+    assert_eq!(visibility(true), b"\x1b[?999;1n");
+    assert_eq!(visibility(false), b"\x1b[?999;2n");
 }
 
 #[test]
 fn mouse_modes_read_through_controls_as_the_parser_does() {
     use crate::term::mouse::{Format, Tracking};
-    let mut modes = Modes::default();
+    let mut modes = Scanner::default();
     modes.feed(b"\x1b[?1000\x00h\x1b[?1006");
     modes.feed(b"\x00h");
     let on = MouseMode {
@@ -118,35 +171,43 @@ fn mouse_modes_read_through_controls_as_the_parser_does() {
         format: Format::Sgr,
     };
     assert_eq!(
-        modes.mode, on,
+        modes.flags.mouse, on,
         "NUL runs inside a sequence, across reads too"
     );
     modes.feed(b"\x1b[?1000\x00l\x1b[?1006\x7f\xc3\xa9l");
     assert_eq!(
-        modes.mode,
+        modes.flags.mouse,
         MouseMode::default(),
         "DEL and high bytes are skipped"
     );
     modes.feed(b"\x1b\x07[?1002;12:9");
     modes.feed(b"9:1;9h");
     assert_eq!(
-        modes.mode.tracking,
+        modes.flags.mouse.tracking,
         Tracking::X10,
         "subparameters are skipped"
     );
     modes.feed(b"\x1b[?1003\x18h\x1b[?1003\x1ah");
-    assert_eq!(modes.mode.tracking, Tracking::X10, "CAN and SUB cancel");
+    assert_eq!(
+        modes.flags.mouse.tracking,
+        Tracking::X10,
+        "CAN and SUB cancel"
+    );
     let normal = |subparameters: usize| {
         [b"\x1b[?1000".as_slice(), &b":0".repeat(subparameters), b"h"].concat()
     };
     modes.feed(&normal(32));
     assert_eq!(
-        modes.mode.tracking,
+        modes.flags.mouse.tracking,
         Tracking::X10,
         "33 values: vte drops it"
     );
     modes.feed(&normal(31));
-    assert_eq!(modes.mode.tracking, Tracking::Normal, "32 values hold");
+    assert_eq!(
+        modes.flags.mouse.tracking,
+        Tracking::Normal,
+        "32 values hold"
+    );
 }
 
 #[test]
@@ -195,32 +256,38 @@ fn other_hosts_and_bad_uris_give_none() {
 }
 
 /// vte's own reading of `bytes`, under the same mode rules.
-fn parsed(bytes: &[u8]) -> MouseMode {
+fn parsed(bytes: &[u8]) -> Flags {
     use alacritty_terminal::vte::{Params, Parser, Perform};
-    struct Modes(MouseMode);
+    struct Modes(Flags);
     impl Perform for Modes {
         fn csi_dispatch(&mut self, params: &Params, between: &[u8], ignore: bool, action: char) {
             if !ignore && between == b"?" && matches!(action, 'h' | 'l') {
                 for param in params.iter() {
-                    self.0.apply(u32::from(param[0]), action == 'h');
+                    let mode = u32::from(param[0]);
+                    match mode {
+                        67 => self.0.backarrow = action == 'h',
+                        2033 => self.0.visibility = action == 'h',
+                        mode => self.0.mouse.apply(mode, action == 'h'),
+                    }
                 }
             }
         }
 
         fn esc_dispatch(&mut self, between: &[u8], _: bool, byte: u8) {
             if between.is_empty() && byte == b'c' {
-                self.0 = MouseMode::default();
+                self.0 = Flags::default();
             }
         }
     }
-    let mut modes = Modes(MouseMode::default());
+    let mut modes = Modes(Flags::default());
     Parser::new().advance(&mut modes, bytes);
     modes.0
 }
 
 #[test]
 fn the_tap_reads_mouse_modes_as_vte_does_byte_by_byte() {
-    let cases: [&[u8]; 10] = [
+    let cases: [&[u8]; 11] = [
+        b"\x1b[?67h\x1b[?2033h\x1b[?67;2033l\x1b[?2033h\x1b[?67h",
         b"\x1b[?1000;1006h\x1b[?1000\x00l",
         b"\x1b[?1000\x00h\x1b[?1006h\x1b[?1005\x0bh",
         b"\x1b\x00\x7f[?\x07100\xc3\xa90h\x1b[?1006\x08l",
@@ -246,10 +313,10 @@ fn the_tap_reads_mouse_modes_as_vte_does_byte_by_byte() {
         .chain([values(31), values(32)])
     {
         let case = case.as_slice();
-        let mut modes = Modes::default();
+        let mut modes = Scanner::default();
         for end in 1..=case.len() {
             modes.feed(&case[end - 1..end]);
-            assert_eq!(modes.mode, parsed(&case[..end]), "{case:?} to byte {end}");
+            assert_eq!(modes.flags, parsed(&case[..end]), "{case:?} to byte {end}");
         }
     }
 }

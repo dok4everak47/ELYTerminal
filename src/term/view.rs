@@ -1,10 +1,7 @@
 use std::{collections::HashSet, path::PathBuf, process::ExitStatus, rc::Rc, time::Duration};
 
 use alacritty_terminal::{
-    event::Event,
-    grid::Dimensions,
-    term::{ClipboardType, TermMode},
-    vte::ansi::CursorShape,
+    event::Event, grid::Dimensions, term::ClipboardType, vte::ansi::CursorShape,
 };
 use ely_gpui_component::{
     forms::{Copy, Paste, SelectAll},
@@ -26,16 +23,18 @@ use super::{
     ink::Ink,
     input::{self, Find, Held, NextPrompt, PreviousPrompt},
     marks::Mark,
-    mouse::MouseMode,
     paint,
     pointer::Pointer,
     pty::{Events, Pty, PtyEvent, config, fit},
     reports::Notices,
     scrollbar::{self, Span},
     status::{Records, State},
+    tap::{self, Flags},
     zoom,
 };
 mod consent;
+mod paste;
+mod presence;
 
 use crate::{settings::SettingsStore, themes, wallpaper};
 
@@ -64,8 +63,8 @@ pub struct TerminalView {
     /// The cursor's cell in the window, from the last layout.
     pub(super) caret: Bounds<Pixels>,
     pub(super) pointer: Pointer,
-    /// The mouse mode, as the tap follows it.
-    pub(super) mouse: MouseMode,
+    /// The private modes a program set, as the tap follows it: its mouse, Backspace and whether it hears when the view hides.
+    pub(super) modes: Flags,
     /// herdr's client leads the session, so herdr opens its panes' links.
     pub(crate) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
@@ -92,12 +91,16 @@ pub struct TerminalView {
     pub(super) shell: click::Shell,
     /// The system notifications it posted.
     pub(super) notices: Notices,
+    /// A paste waiting on its question, while one is asked.
+    pub(super) paste: Option<paste::Asked>,
     /// The program's title; empty while it names none.
     pub(super) title: String,
     /// It is the session shown.
     pub(super) front: bool,
     /// Its window is active.
     pub(super) active: bool,
+    /// What the last visibility report said; a program hears a change, not a state it did not know.
+    reported: bool,
     cell: (u16, u16),
     /// The last frame's buffer, reused when its paint is done to skip a fresh heap allocation.
     last_frame: Option<Rc<Frame>>,
@@ -143,7 +146,7 @@ impl TerminalView {
             marked: None,
             caret: Bounds::default(),
             pointer: Pointer::default(),
-            mouse: MouseMode::default(),
+            modes: Flags::default(),
             herdr: false,
             agent: None,
             report_group: None,
@@ -158,9 +161,11 @@ impl TerminalView {
             ran: false,
             shell: click::Shell::Busy,
             notices: Notices::default(),
+            paste: None,
             title: String::new(),
             front: true,
             active: false,
+            reported: false,
             cell: (8, 16),
             last_frame: None,
             focused: false,
@@ -199,6 +204,7 @@ impl TerminalView {
     /// Whether it is the session shown: one shown in an active window posts no notification.
     pub fn set_front(&mut self, front: bool) {
         self.front = front;
+        self.announce();
     }
 
     fn pump(mut events: Events, cx: &mut Context<Self>) -> Task<()> {
@@ -246,30 +252,6 @@ impl TerminalView {
         true
     }
 
-    /// Tells a program that asked, by mode 1004, when the terminal gains or loses focus.
-    fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.active = window.is_window_active();
-        let focused = self.focus.is_focused(window) && window.is_window_active();
-        if focused != self.focused {
-            self.focused = focused;
-            let asked = self.pty.term.lock().mode().contains(TermMode::FOCUS_IN_OUT);
-            log::debug!(
-                "terminal {}: focus {}{}",
-                self.pty.pid,
-                if focused { "in" } else { "out" },
-                if asked { ", reported" } else { "" }
-            );
-            if asked {
-                self.pty.write(if focused {
-                    &b"\x1b[I"[..]
-                } else {
-                    &b"\x1b[O"[..]
-                });
-            }
-        }
-        cx.notify();
-    }
-
     fn handle(&mut self, events: Vec<PtyEvent>, cx: &mut Context<Self>) {
         let drawn = events
             .iter()
@@ -281,7 +263,7 @@ impl TerminalView {
                     cx.emit(TerminalEvent::Folder(folder));
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
-                PtyEvent::Mouse(mode) => self.mouse = mode,
+                PtyEvent::Modes(flags) => self.modes_changed(flags, cx),
                 // D ends the command: the shell reads no line, though a shell sending no C never said it ran one.
                 PtyEvent::Mark(Mark::Done(status)) => {
                     self.shell = self.shell.done();
@@ -315,6 +297,7 @@ impl TerminalView {
                 }
                 PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
                 PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
+                PtyEvent::Visible => self.pty.write(tap::visibility(self.visible())),
                 PtyEvent::Reset => {
                     self.records.reset();
                     self.graphics.reset();
@@ -494,6 +477,7 @@ impl Render for TerminalView {
             .size_full()
             .child(root)
             .children(scrollbar::bar(span, window, cx))
+            .children(self.paste_dialog(cx))
             .children(
                 self.find_box(cx)
                     .map(|found| div().absolute().top_2().right_4().child(found)),

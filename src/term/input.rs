@@ -166,7 +166,11 @@ impl TerminalView {
             all: mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC),
             text: mode.contains(TermMode::REPORT_ASSOCIATED_TEXT),
         };
-        let bytes = keys::encode(&key, mode.contains(TermMode::APP_CURSOR), kitty)?;
+        let modes = keys::Modes {
+            app_cursor: mode.contains(TermMode::APP_CURSOR),
+            backarrow: self.modes.backarrow,
+        };
+        let bytes = keys::encode(&key, modes, kitty)?;
         log::trace!("terminal {}: {key:?} sends {bytes:?}", self.pty.pid);
         self.input(bytes, cx);
         Some(())

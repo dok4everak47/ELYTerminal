@@ -17,12 +17,24 @@ fn key(spec: &'static str, text: &'static str) -> Key<'static> {
 }
 
 fn legacy(key: Key, app_cursor: bool) -> Option<String> {
-    encode(&key, app_cursor, Kitty::default()).map(|bytes| String::from_utf8(bytes).expect("utf-8"))
+    let modes = Modes {
+        app_cursor,
+        backarrow: false,
+    };
+    encode(&key, modes, Kitty::default()).map(|bytes| String::from_utf8(bytes).expect("utf-8"))
 }
 
 fn kitty(key: Key, flags: Kitty) -> Option<String> {
-    encode(&key, false, flags).map(|bytes| String::from_utf8(bytes).expect("utf-8"))
+    encode(&key, Modes::default(), flags).map(|bytes| String::from_utf8(bytes).expect("utf-8"))
 }
+
+const ALL: Kitty = Kitty {
+    disambiguate: false,
+    events: false,
+    alternates: false,
+    all: true,
+    text: false,
+};
 
 const DISAMBIGUATE: Kitty = Kitty {
     disambiguate: true,
@@ -109,7 +121,7 @@ fn enter_tab_escape_and_backspace_carry_their_modifiers() {
     ];
     for (spec, text, want) in cases {
         assert_eq!(
-            encode(&key(spec, text), false, Kitty::default()).as_deref(),
+            encode(&key(spec, text), Modes::default(), Kitty::default()).as_deref(),
             Some(want),
             "{spec}"
         );
@@ -117,8 +129,41 @@ fn enter_tab_escape_and_backspace_carry_their_modifiers() {
 }
 
 #[test]
+fn backspace_sends_bs_under_decbkm_and_del_otherwise() {
+    let send = |spec, backarrow| {
+        let modes = Modes {
+            app_cursor: false,
+            backarrow,
+        };
+        encode(&key(spec, ""), modes, Kitty::default())
+    };
+    assert_eq!(send("backspace", false), Some(vec![0x7F]));
+    assert_eq!(send("backspace", true), Some(vec![0x08]));
+    assert_eq!(
+        send("ctrl+backspace", false),
+        Some(vec![0x08]),
+        "Ctrl sends BS with the mode clear, as Ghostty sends it"
+    );
+    assert_eq!(send("backspace", true).map(|bytes| bytes.len()), Some(1));
+    let plain = Modes {
+        app_cursor: false,
+        backarrow: true,
+    };
+    assert_eq!(
+        encode(&key("backspace", ""), plain, DISAMBIGUATE),
+        Some(vec![0x7F]),
+        "disambiguate alone leaves Backspace its byte"
+    );
+    assert_eq!(
+        encode(&key("backspace", ""), plain, ALL),
+        Some(b"\x1b[127u".to_vec()),
+        "reporting every key names it, and DECBKM chooses no byte"
+    );
+}
+
+#[test]
 fn ctrl_makes_c0_bytes_or_fixterms_csi_u() {
-    let bytes = |spec| encode(&key(spec, ""), false, Kitty::default());
+    let bytes = |spec| encode(&key(spec, ""), Modes::default(), Kitty::default());
     assert_eq!(bytes("ctrl+c"), Some(vec![0x03]));
     assert_eq!(bytes("ctrl+alt+c"), Some(vec![0x1B, 0x03]));
     assert_eq!(bytes("ctrl+space"), Some(vec![0x00]));
@@ -267,7 +312,13 @@ fn flags_that_only_add_fields_keep_legacy_keys() {
         alternates: true,
         ..Kitty::default()
     };
-    let bytes = |spec, flags, app_cursor| encode(&key(spec, ""), app_cursor, flags);
+    let bytes = |spec, flags, app_cursor| {
+        let modes = Modes {
+            app_cursor,
+            backarrow: false,
+        };
+        encode(&key(spec, ""), modes, flags)
+    };
     assert_eq!(bytes("ctrl+c", alternates, false), Some(vec![0x03]));
     assert_eq!(bytes("escape", alternates, false), Some(b"\x1b".to_vec()));
     assert_eq!(bytes("up", alternates, true), Some(b"\x1bOA".to_vec()));
@@ -286,13 +337,13 @@ fn flags_that_only_add_fields_keep_legacy_keys() {
     };
     assert_eq!(bytes("ctrl+c", events, false), Some(vec![0x03]));
     assert_eq!(
-        encode(&released("ctrl+c"), false, events),
+        encode(&released("ctrl+c"), Modes::default(), events),
         Some(b"\x1b[99;5:3u".to_vec())
     );
     assert_eq!(bytes("f1", events, false), Some(b"\x1b[P".to_vec()));
     assert_eq!(bytes("escape", events, false), Some(b"\x1b".to_vec()));
     assert_eq!(
-        encode(&released("escape"), false, events),
+        encode(&released("escape"), Modes::default(), events),
         Some(b"\x1b[27;1:3u".to_vec())
     );
 }

@@ -1,11 +1,11 @@
-use super::{Action, Key, code, printable};
+use super::{Action, Key, Modes, code, printable};
 
 /// xterm's encoding, as Ghostty sends it with no kitty flags set.
-pub(super) fn legacy(key: &Key, app_cursor: bool) -> Option<Vec<u8>> {
+pub(super) fn legacy(key: &Key, modes: Modes) -> Option<Vec<u8>> {
     if key.action == Action::Release {
         return None;
     }
-    if let Some(sequence) = function(key, app_cursor) {
+    if let Some(sequence) = function(key, modes) {
         return Some(sequence);
     }
     printable_key(key, printable(key.name)?)
@@ -44,10 +44,10 @@ pub(super) fn printable_key(key: &Key, ch: char) -> Option<Vec<u8>> {
 }
 
 /// xterm's bytes for a function, cursor or editing key.
-pub(super) fn function(key: &Key, app_cursor: bool) -> Option<Vec<u8>> {
+pub(super) fn function(key: &Key, modes: Modes) -> Option<Vec<u8>> {
     let mods = code(key);
     let modified = mods > 1;
-    let cursor = |end: char| match (modified, app_cursor) {
+    let cursor = |end: char| match (modified, modes.app_cursor) {
         (true, _) => format!("\x1b[1;{mods}{end}"),
         (false, true) => format!("\x1bO{end}"),
         (false, false) => format!("\x1b[{end}"),
@@ -94,7 +94,12 @@ pub(super) fn function(key: &Key, app_cursor: bool) -> Option<Vec<u8>> {
         "escape" if alt_only => "\x1b\x1b".into(),
         "escape" => format!("\x1b[27;{mods};27~"),
         "backspace" => {
-            let byte = if key.ctrl { 0x08 } else { 0x7F };
+            // DECBKM sends BS; Ctrl does either way, as Ghostty sends it.
+            let byte = if key.ctrl || modes.backarrow {
+                0x08
+            } else {
+                0x7F
+            };
             return Some(if key.alt {
                 vec![0x1B, byte]
             } else {
