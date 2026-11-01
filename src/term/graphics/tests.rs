@@ -362,3 +362,68 @@ fn a_chunked_transmission_is_answered_once_at_its_end() {
         "under the id its first chunk named"
     );
 }
+
+#[test]
+fn a_continuation_chunk_keeps_the_quiet_its_transmission_asked_for() {
+    // yazi sends `q=2` on its first chunk and nothing but `m=` on the rest; answering the last
+    // one put an OK in its keys, which yazi read as the letters that run its shell command.
+    let mut graphics = Graphics::default();
+    let pixels = rgba();
+    let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
+    assert!(
+        graphics
+            .apply(
+                read(format!("i=4,a=t,f=32,s=2,v=2,m=1,q=2;{first}").as_bytes()),
+                0,
+                (0, 0)
+            )
+            .is_none()
+    );
+    assert!(
+        graphics
+            .apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0))
+            .is_none(),
+        "a chunk that names no q keeps the transmission's"
+    );
+    assert_eq!(images(&graphics).len(), 1, "and the image still arrives");
+}
+
+#[test]
+fn a_chunk_that_names_its_own_quiet_wins() {
+    let mut graphics = Graphics::default();
+    let pixels = rgba();
+    let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
+    graphics.apply(
+        read(format!("i=5,a=t,f=32,s=2,v=2,m=1,q=2;{first}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    let said = graphics
+        .apply(read(format!("m=0,q=0;{last}").as_bytes()), 0, (0, 0))
+        .expect("the chunk that ends it asked for the OK after all");
+    assert_eq!(
+        String::from_utf8(said).expect("utf-8"),
+        "\x1b_Gi=5;OK\x1b\\"
+    );
+}
+
+#[test]
+fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
+    let mut graphics = Graphics::default();
+    let png = STANDARD.encode(PNG);
+    // A chunked transmission that asked for silence...
+    graphics.apply(
+        read(format!("i=6,a=t,f=100,m=1,q=2;{png}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    graphics.apply(read(b"m=0;"), 0, (0, 0));
+    // ...then a fresh one with no q, which is answered as any command that names no q is.
+    let said = graphics
+        .apply(read(format!("a=t,i=7,f=100;{png}").as_bytes()), 0, (0, 0))
+        .expect("a new transmission is no continuation");
+    assert_eq!(
+        String::from_utf8(said).expect("utf-8"),
+        "\x1b_Gi=7;OK\x1b\\"
+    );
+}

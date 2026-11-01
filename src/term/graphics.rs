@@ -54,12 +54,13 @@ pub(crate) enum Quiet {
 }
 
 impl Quiet {
-    fn of(value: Option<u32>) -> Self {
-        match value {
-            None | Some(0) => Quiet::No,
-            Some(1) => Quiet::Ok,
-            Some(_) => Quiet::All,
-        }
+    /// What `q=` asked for; none when the command named no `q`, so a continuation chunk keeps its transmission's.
+    fn of(value: Option<u32>) -> Option<Self> {
+        Some(match value? {
+            0 => Quiet::No,
+            1 => Quiet::Ok,
+            _ => Quiet::All,
+        })
     }
 }
 
@@ -67,12 +68,13 @@ impl Quiet {
 pub(crate) enum Command {
     Take {
         action: Action,
-        quiet: Quiet,
+        /// The `q=` this command named; none when it named none.
+        quiet: Option<Quiet>,
     },
     /// A sequence it does not do, or one whose data it cannot read; `why` names the code the spec gives, then the reason.
     Refuse {
         id: Option<u32>,
-        quiet: Quiet,
+        quiet: Option<Quiet>,
         why: String,
     },
 }
@@ -165,6 +167,7 @@ fn answer(id: Option<u32>, quiet: Quiet, said: &str) -> Option<Vec<u8>> {
     if quiet == Quiet::All || (quiet == Quiet::Ok && said == "OK") {
         return None;
     }
+    log::debug!("terminal: kitty graphics answers image {id}: {said}");
     Some(format!("\x1b_Gi={id};{said}\x1b\\").into_bytes())
 }
 
@@ -180,6 +183,8 @@ struct Header {
     span: Option<(u16, u16)>,
     /// `a=T` or `a=t`, which anchors the image where the cursor stands.
     anchor: bool,
+    /// What the transmission asked for quiet; a continuation chunk names none and keeps this one, as kitty reads it.
+    quiet: Quiet,
 }
 
 /// A kitty graphics image, after its data has been decoded and drawn once over the grid's placeholders that reference it.
@@ -222,22 +227,24 @@ impl Graphics {
         match command? {
             Command::Refuse { id, quiet, why } => {
                 log::warn!("terminal: kitty graphics cannot take one: {why}");
-                answer(id, quiet, &why)
+                answer(id, quiet.unwrap_or_default(), &why)
             }
             Command::Take { action, quiet } => {
-                let (id, said) = self.take(action, foreground, caret)?;
+                let (id, quiet, said) = self.take(action, quiet, foreground, caret)?;
                 answer(id, quiet, said)
             }
         }
     }
 
-    /// Takes one action: the id to answer under, when it is answered at all, and what the answer says of it.
+    /// Takes one action: the id to answer under, when it is answered at all, the quiet that answer obeys, and what it says.
     fn take(
         &mut self,
         action: Action,
+        asked: Option<Quiet>,
         foreground: i32,
         caret: (usize, usize),
-    ) -> Option<(Option<u32>, &'static str)> {
+    ) -> Option<(Option<u32>, Quiet, &'static str)> {
+        let quiet = asked.unwrap_or_default();
         Some(match action {
             Action::Transmit {
                 id,
@@ -253,6 +260,11 @@ impl Graphics {
                 let assigned = (foreground as u32) % 0x1000000;
                 // Only a chunk with no action letter inherits the last header; `a=T` with no `i=` is a new image of its own.
                 let (span, anchored) = (spanned, anchor);
+                // A continuation chunk names no q, so it keeps its transmission's; a command that starts one keeps its own.
+                let quiet = asked.unwrap_or_else(|| match continued {
+                    true => self.last.map_or(Quiet::No, |last| last.quiet),
+                    false => Quiet::No,
+                });
                 let header = match id {
                     Some(id) => Header {
                         id,
@@ -261,11 +273,13 @@ impl Graphics {
                         size,
                         span,
                         anchor: anchored,
+                        quiet,
                     },
-                    // A continuation inherits the last header whole: a bare `m=` block carries no action letter.
-                    None if continued && self.last.is_some() => {
-                        self.last.expect("a header to inherit")
-                    }
+                    // A continuation inherits the last header whole, but for the quiet it just read: a bare `m=` block carries no action letter.
+                    None if continued && self.last.is_some() => Header {
+                        quiet,
+                        ..self.last.expect("a header to inherit")
+                    },
                     None => Header {
                         id: assigned,
                         named: None,
@@ -273,6 +287,7 @@ impl Graphics {
                         size,
                         span,
                         anchor: anchored,
+                        quiet,
                     },
                 };
                 self.last = Some(header);
@@ -283,6 +298,7 @@ impl Graphics {
                     size,
                     span,
                     anchor,
+                    quiet,
                 } = header;
                 if let Some(size) = size {
                     self.sizes.insert(id, size);
@@ -295,11 +311,11 @@ impl Graphics {
                 let pixels = self.chunks.remove(&id).unwrap_or_default();
                 let size = self.sizes.remove(&id);
                 if pixels.is_empty() {
-                    return Some((named, "EINVAL: image data incomplete"));
+                    return Some((named, quiet, "EINVAL: image data incomplete"));
                 }
                 let Some(image) = image(&pixels, format, size) else {
                     log::warn!("terminal: kitty graphics image {id} is no {format} pixels");
-                    return Some((named, "EINVAL: the data is no image"));
+                    return Some((named, quiet, "EINVAL: the data is no image"));
                 };
                 // A virtual placement (`U=1`, yazi's `a=T,C=1,U=1` among it) waits for the grid's placeholders, so its cell stays (0, 0).
                 let (cell, span) = match (span, anchor) {
@@ -325,14 +341,14 @@ impl Graphics {
                     span.0,
                     span.1
                 );
-                (named, "OK")
+                (named, quiet, "OK")
             }
             Action::Place { id, .. } => match id {
                 Some(id) if !self.images.contains_key(&id) => {
                     log::debug!("terminal: kitty graphics places image {id} it never got");
-                    (Some(id), "ENOENT: image not found")
+                    (Some(id), quiet, "ENOENT: image not found")
                 }
-                _ => (id, "OK"),
+                _ => (id, quiet, "OK"),
             },
             Action::Delete { id, all } => {
                 log::debug!(
@@ -350,9 +366,9 @@ impl Graphics {
                     self.seen.retain(|seen| *seen != id);
                     log::debug!("terminal: kitty graphics dropped image {id}");
                 }
-                (id, "OK")
+                (id, quiet, "OK")
             }
-            Action::Query { id } => (id, "OK"),
+            Action::Query { id } => (id, quiet, "OK"),
         })
     }
 
