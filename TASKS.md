@@ -251,12 +251,16 @@ The owner asked what of Ghostty 1.4.0 (2026-10-27) this app can use. Its large p
 - [ ] T87 A program can ask the window to resize, through `CSI 8 ; rows ; cols t`, taken from Ghostty 1.4.0 and off by default as its `vt-window-resize-allowed` is: a settings switch, read by the view, lets the sequence set the window's cell grid, and the request is ignored while the window is full screen, maximized or tiled — which gpui reports — since the window manager owns its size then.
   - Acceptance: `cargo test -- settings` reads the switch; `shot` with a program that sends the sequence at 80 by 24 shows the window's grid at the size it asked for, and a second run with the switch off shows it unchanged.
 
-- [ ] T88 The kitty graphics this terminal does take follow the spec, taken from Ghostty 1.4.0's list: transmitting an id it already holds replaces that image and its placements, a delete names what it removes as the spec does (`d=a` the visible screen, `d=p` and `d=c` the cell's placements, empty ranges accepted), deleting a placement it never had frees no image, and an image id the terminal invents collides with no id a program chose. Animation frames and relative placements stay out: the first is a model of frames through time, the second a model of placements that outlives one image, and neither is a fix.
-  - Acceptance: `cargo test -- graphics` shows each rule.
+- [ ] T88 The kitty graphics this terminal does take follow the spec, taken from Ghostty 1.4.0's list: a delete is read by its `d=` letter as kitty reads it — `a` and `A` every image, `i` and `I` the one `i=` names, a lowercase letter taking the placements alone and an uppercase one the image with them — so `d=A`, which yazi sends whenever it leaves a file, clears what the terminal holds instead of being ignored for want of the `d=` as an image id the old reading wanted; a letter this terminal cannot do (`c`, `p`, `x`, `y`, `z`, `f`, which name placements and frames it keeps no record of) is refused `ENOTSUP` rather than passed by, and a delete that names no `d=` is `EINVAL`. A transmission that names an id the terminal already holds replaces that image, as the spec asks.
+  - Acceptance: `cargo test -- graphics` reads each letter, shows `d=A` clearing every image and `d=i` leaving it, refuses `d=c` and a delete with no `d=`, and shows a re-transmission replacing the image of its id; `shot` with yazi clears every image at `d=A` in the log when it leaves a file.
+
 
 - [ ] T89 Programs read and write any clipboard type, through kitty's clipboard protocol (OSC 5522 and its mode 5522), taken from Ghostty 1.4.0: the read asks first, in a dialog that shows what would leave, and a write over `clipboard_write_limit` bytes fails whole and leaves the clipboard as it was. Not started: it is the largest piece of 1.4 and no program this app's owner runs asks for it yet.
 
 - [ ] T90 A session's `TERM` is this terminal's own, with its terminfo installed on remote hosts the way `ghostty +ssh` does, taken from Ghostty 1.4.0: today `TERM=xterm-256color`, which every program this app runs still reads for the keys, the links and the prompt marks, so the terminfo buys tmux the overline and the cursor style it cannot ask xterm-256color for. Not started: it is a CLI of its own and an install cache, and its gain is inside tmux alone.
+
+- [ ] T91 The placements the kitty graphics protocol keeps are the terminal's own, taken from Ghostty 1.4.0: a placement has a number of its own (`p=`), and a delete names one by cell (`d=c`, `d=p`, `d=x|y|z`), which this terminal cannot do while an image is drawn only where the program wrote its own placeholder cells, and what T88 refuses meanwhile. Not started, and not a fix but a model.
+  - Acceptance: `cargo test -- graphics` shows each delete letter taking its placements, and an image drawn where the program placed it rather than only where it wrote placeholders.
 
 ### How the first four were checked
 
@@ -267,7 +271,7 @@ The owner asked what of Ghostty 1.4.0 (2026-10-27) this app can use. Its large p
 ### Not portable from Ghostty 1.4.0
 
 - Splits, their drag handle and moving a tab to a window: this app has sessions in one column, not tabs and splits.
-- The Kitty graphics animation and relative placements: a second image model, not a fix; T88 takes the fixes alone.
+- The Kitty graphics animation and relative placements: a second image model, not a fix; T88 takes the fixes alone, and T91 the placements.
 - Scrollback compression, the pty read on its own thread, hidden tabs' GPU memory: all three live inside `alacritty_terminal`'s event loop, grid history and renderer, so porting them means forking what this app pins.
 - The native process-exit bar, "Review Windows…" before quitting, AppleScript and Shortcuts entities, the search bar's find pasteboard, VoiceOver selection notices: window and platform chores this app does its own way, or cannot from gpui.
 - `ghostty +ssh-cache`, `+explain-config`, `+show-config`, the pager: commands of a CLI this app does not have.

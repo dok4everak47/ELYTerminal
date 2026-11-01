@@ -36,10 +36,19 @@ pub(crate) enum Action {
     },
     /// Place an image already sent into cells, by its id; the cells are the program's to write.
     Place { id: Option<u32> },
-    /// Delete images: `all` is every one, else the id named.
-    Delete { id: Option<u32>, all: bool },
+    /// Delete images, as its `d=` names them.
+    Delete { what: Take },
     /// Ask whether the protocol is supported; answered with `OK`.
     Query { id: Option<u32> },
+}
+
+/// What a delete takes away: `d=` names it, and an uppercase letter takes the image's data with it, as kitty's does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Take {
+    /// `a` every image on the screen, `A` every image the terminal holds.
+    All { data: bool },
+    /// `i` the image `i=`, `I` its data too.
+    Image { id: u32, data: bool },
 }
 
 /// How much of an answer a program asked for, as kitty's `q` reads: the reply to a command that worked, errors alone, or none.
@@ -143,11 +152,31 @@ pub(crate) fn read(body: &[u8]) -> Option<Command> {
             Some(id) => take(Action::Place { id: Some(id) }),
             None => refuse(None, "EINVAL: image ID required"),
         },
-        Some("d") => take(Action::Delete {
-            // `d` names the image to drop; without it the terminal drops every image.
-            id: field("d="),
-            all: field("d=").is_none(),
-        }),
+        Some("d") => {
+            // `d=` says what goes: `a` all placements, `A` every image, `i` one image's, `I` that image too.
+            let letter = meta
+                .split(',')
+                .find_map(|field| field.strip_prefix("d="))
+                .and_then(|value| value.chars().next());
+            let named = |data: bool| match id {
+                Some(id) => take(Action::Delete {
+                    what: Take::Image { id, data },
+                }),
+                None => refuse(None, "EINVAL: image ID required"),
+            };
+            match letter {
+                Some('a') => take(Action::Delete {
+                    what: Take::All { data: false },
+                }),
+                Some('A') => take(Action::Delete {
+                    what: Take::All { data: true },
+                }),
+                Some('i') => named(false),
+                Some('I') => named(true),
+                Some(other) => refuse(id, &format!("ENOTSUP: no delete {other}")),
+                None => refuse(id, "EINVAL: no d= says what to delete"),
+            }
+        }
         Some("q") => match id {
             Some(id) => take(Action::Query { id: Some(id) }),
             None => refuse(None, "EINVAL: image ID required"),
@@ -350,26 +379,38 @@ impl Graphics {
                 }
                 _ => (id, quiet, "OK"),
             },
-            Action::Delete { id, all } => {
+            Action::Delete { what } => {
                 log::debug!(
                     "terminal: it holds {} images before this drop",
                     self.count()
                 );
-                if all {
-                    self.images.clear();
-                    self.chunks.clear();
-                    self.seen.clear();
-                    log::debug!("terminal: kitty graphics cleared every image");
-                } else if let Some(id) = id {
-                    self.images.remove(&id);
-                    self.chunks.remove(&id);
-                    self.seen.retain(|seen| *seen != id);
-                    log::debug!("terminal: kitty graphics dropped image {id}");
-                }
+                let id = match what {
+                    // An uppercase letter takes the image's data too; a lowercase one its placements alone, which are the program's own cells.
+                    Take::All { data: true } => {
+                        self.reset();
+                        log::debug!("terminal: kitty graphics cleared every image");
+                        None
+                    }
+                    Take::All { data: false } => None,
+                    Take::Image { id, data: true } => {
+                        self.drop_image(id);
+                        log::debug!("terminal: kitty graphics dropped image {id}");
+                        Some(id)
+                    }
+                    Take::Image { id, data: false } => Some(id),
+                };
                 (id, quiet, "OK")
             }
             Action::Query { id } => (id, quiet, "OK"),
         })
+    }
+
+    /// Drops one image and everything the terminal kept for it.
+    fn drop_image(&mut self, id: u32) {
+        self.images.remove(&id);
+        self.chunks.remove(&id);
+        self.sizes.remove(&id);
+        self.seen.retain(|seen| *seen != id);
     }
 
     /// Notes `id` as the newest image and drops the oldest past the limit.

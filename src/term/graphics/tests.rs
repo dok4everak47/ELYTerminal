@@ -38,25 +38,27 @@ fn reads_each_action_the_terminal_takes() {
         })
     ));
     assert!(matches!(
-        read(b"a=d,d=3"),
+        read(b"a=d,d=I,i=3"),
         Some(Command::Take {
             action: Action::Delete {
-                id: Some(3),
-                all: false
+                what: Take::Image { id: 3, data: true }
             },
             ..
         })
     ));
     assert!(matches!(
-        read(b"a=d"),
+        read(b"a=d,d=A"),
         Some(Command::Take {
             action: Action::Delete {
-                id: None,
-                all: true
+                what: Take::All { data: true }
             },
             ..
         })
     ));
+    assert!(
+        matches!(read(b"a=d"), Some(Command::Refuse { .. })),
+        "a delete that names no d= says nothing it could take"
+    );
     assert!(matches!(
         read(b"i=9,a=q"),
         Some(Command::Take {
@@ -125,7 +127,7 @@ fn chunks_build_an_image_as_they_arrive() {
         "`a=T` with `C=1` anchors it where the cursor stood"
     );
     // A delete drops it.
-    graphics.apply(read(b"a=d,d=1"), 0, (0, 0));
+    graphics.apply(read(b"a=d,d=I,i=1"), 0, (0, 0));
     assert!(images(&graphics).is_empty());
 }
 
@@ -425,5 +427,75 @@ fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
     assert_eq!(
         String::from_utf8(said).expect("utf-8"),
         "\x1b_Gi=7;OK\x1b\\"
+    );
+}
+
+/// Sends one sequence to `graphics`, as a program would.
+fn send(graphics: &mut Graphics, body: &str) -> Option<Vec<u8>> {
+    graphics.apply(read(body.as_bytes()), 0, (0, 0))
+}
+
+#[test]
+fn a_delete_takes_what_its_letter_names() {
+    let mut graphics = Graphics::default();
+    let png = STANDARD.encode(PNG);
+    send(&mut graphics, &format!("i=1,a=t,f=100;{png}"));
+    send(&mut graphics, &format!("i=2,a=t,f=100;{png}"));
+    assert_eq!(images(&graphics).len(), 2);
+    // A lowercase letter takes placements alone, which are the program's own cells to erase.
+    send(&mut graphics, "a=d,d=i,i=1");
+    assert_eq!(images(&graphics).len(), 2, "d=i keeps the image itself");
+    send(&mut graphics, "a=d,d=a");
+    assert_eq!(images(&graphics).len(), 2, "d=a keeps every image");
+    // An uppercase one takes the image with them.
+    send(&mut graphics, "a=d,d=I,i=1");
+    assert_eq!(images(&graphics).len(), 1);
+    // `d=A` is what yazi sends when it leaves a file: every image goes.
+    send(&mut graphics, "a=d,d=A");
+    assert!(images(&graphics).is_empty(), "d=A clears every image");
+    assert_eq!(graphics.count(), 0);
+}
+
+#[test]
+fn a_delete_it_does_not_do_is_refused_rather_than_ignored() {
+    assert!(
+        matches!(read(b"a=d,d=c"), Some(Command::Refuse { .. })),
+        "a placement delete this terminal cannot make names no answer it could give"
+    );
+    assert!(matches!(read(b"a=d,d=I"), Some(Command::Refuse { .. })));
+}
+
+#[test]
+fn a_transmission_replaces_the_image_its_id_already_names() {
+    let mut graphics = Graphics::default();
+    let small = STANDARD.encode(vec![0u8; 2 * 2 * 4]);
+    graphics.apply(
+        read(format!("i=9,a=t,f=32,s=2,v=2;{small}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    let png = STANDARD.encode(PNG);
+    graphics.apply(read(format!("i=9,a=t,f=100;{png}").as_bytes()), 0, (0, 0));
+    let held = images(&graphics);
+    assert_eq!(held.len(), 1, "one image holds id 9, as kitty says");
+    let size = held[0].image.size(0);
+    assert_eq!(
+        (size.width.0, size.height.0),
+        (2, 2),
+        "the new transmission is the one it holds"
+    );
+}
+
+#[test]
+fn an_image_lost_to_the_delete_carries_no_pixels_into_the_next() {
+    let mut graphics = Graphics::default();
+    let png = STANDARD.encode(PNG);
+    graphics.apply(read(format!("i=3,a=t,f=100;{png}").as_bytes()), 0, (0, 0));
+    graphics.apply(read(b"a=d,d=I,i=3"), 0, (0, 0));
+    assert!(images(&graphics).is_empty());
+    assert_eq!(
+        graphics.count(),
+        0,
+        "and nothing of it stays for the log to count"
     );
 }
