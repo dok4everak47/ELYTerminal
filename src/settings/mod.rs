@@ -13,7 +13,7 @@ use std::{
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use crate::themes;
+use crate::{sessions::Accent, themes};
 
 pub use store::{SettingsStore, load, save};
 
@@ -145,6 +145,19 @@ pub struct BackgroundImage {
     pub veil: f32,
 }
 
+/// A session the app was left with: its folder, the name and colour its user gave it, and whether it was pinned.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct KeptSession {
+    /// The folder it stood in; empty names none.
+    pub folder: String,
+    /// The name the user gave it, when they gave one.
+    pub title: Option<String>,
+    /// The colour its row wore.
+    pub accent: Option<Accent>,
+    pub pinned: bool,
+}
+
 /// Everything the settings window edits. A field the file leaves out takes its default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -156,6 +169,10 @@ pub struct Settings {
     pub start_in: StartIn,
     /// The folder the shown session stood in when the app last quit; empty names none.
     pub last_folder: String,
+    /// The sessions open when the app last ran, in their order, which the next start opens again.
+    pub sessions: Vec<KeptSession>,
+    /// The place of the session shown when the app last ran, from 0.
+    pub active_session: usize,
     pub theme: String,
     /// The theme while the system is dark; none keeps `theme`.
     pub dark_theme: Option<String>,
@@ -207,6 +224,8 @@ impl Default for Settings {
             editor: String::new(),
             start_in: StartIn::Home,
             last_folder: String::new(),
+            sessions: Vec::new(),
+            active_session: 0,
             theme: themes::default_id().into(),
             dark_theme: None,
             font_family: "JetBrains Mono".into(),
@@ -301,6 +320,19 @@ impl Settings {
         within("panel_width", self.panel_width, &COLUMN)?;
         within("window_width", self.window_width, &WINDOW)?;
         within("window_height", self.window_height, &WINDOW)?;
+        anyhow::ensure!(
+            !self
+                .sessions
+                .iter()
+                .any(|session| session.folder.is_empty()),
+            "sessions holds a session with no folder"
+        );
+        anyhow::ensure!(
+            self.active_session < self.sessions.len().max(1),
+            "active_session is {}, but {} sessions are kept",
+            self.active_session,
+            self.sessions.len()
+        );
         for (field, id) in [
             ("theme", Some(&self.theme)),
             ("dark_theme", self.dark_theme.as_ref()),

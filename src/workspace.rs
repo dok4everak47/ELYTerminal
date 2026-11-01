@@ -28,12 +28,12 @@ use crate::{
         row::{self, Renaming},
     },
     settings::{PanelTab, Settings, SettingsStore, window::OpenSettings},
-    term::{Events, Launch, Pty},
     wallpaper::{self, Wallpaper},
 };
 
 mod column;
 mod events;
+pub(crate) mod kept;
 mod quit;
 mod sessions;
 pub(crate) mod sigil;
@@ -129,15 +129,15 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The window's content with its first session, `pty` started from `launch`.
+    /// The window's content with the sessions `started` names, the one at `active` shown.
     pub fn new(
-        pty: Pty,
-        events: Events,
-        launch: Launch,
+        started: Vec<kept::Started>,
+        active: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let git = cx.new(|cx| GitPanel::new(launch.cwd.clone(), window, cx));
+        let root = kept::root(&started);
+        let git = cx.new(|cx| GitPanel::new(root.clone(), window, cx));
         // A change the Git panel made shows in Files' marks too.
         let acted = cx.subscribe(&git, |this, _, _: &Acted, cx| {
             let folder = this.sessions[this.active].folder.clone();
@@ -149,7 +149,7 @@ impl Workspace {
             active: 0,
             last_closed: None,
             keeping: None,
-            files: cx.new(|_| Files::new(launch.cwd.clone())),
+            files: cx.new(|_| Files::new(root)),
             git,
             background: Blur::new(window, SettingsStore::get(cx)),
             wallpaper: Wallpaper::new(SettingsStore::get(cx)),
@@ -168,8 +168,9 @@ impl Workspace {
             }),
             _acted: acted,
         };
-        workspace.add(pty, events, launch, window, cx);
-        workspace.select(0, window, cx);
+        workspace.open(started, window, cx);
+        let active = active.min(workspace.sessions.len() - 1);
+        workspace.select(active, window, cx);
         workspace
     }
 

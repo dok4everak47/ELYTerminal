@@ -78,6 +78,7 @@ impl Workspace {
             Ok(((pty, events), launch)) => {
                 self.add(pty, events, launch, window, cx);
                 self.select(self.sessions.len() - 1, window, cx);
+                self.save_sessions(cx);
             }
             Err(error) => log::error!("app: no new session: {error:#}"),
         }
@@ -110,7 +111,7 @@ impl Workspace {
         self.git.update(cx, |git, cx| git.show(&folder, cx));
         self.active = index;
         self.menu = None;
-        self.keep_folder(cx);
+        self.keep_sessions(cx);
         log::debug!("app: session {} shown", index + 1);
         self.retitle(window, cx);
         cx.notify();
@@ -130,11 +131,13 @@ impl Workspace {
         self.menu = None;
         if self.sessions.is_empty() {
             log::info!("app: no session left; the window closes");
+            self.save_sessions(cx);
             window.remove_window();
             return;
         }
         let shown = index == self.active;
         self.active = after_close(self.active, index, self.sessions.len());
+        self.save_sessions(cx);
         if shown {
             self.select(self.active, window, cx);
         } else {
@@ -206,6 +209,7 @@ impl Workspace {
         }
         self.menu = None;
         log::info!("app: session {pid} swaps with session {other}");
+        self.save_sessions(cx);
         cx.notify();
     }
 
@@ -232,6 +236,7 @@ impl Workspace {
         self.menu = None;
         log::info!("app: {} sessions close; session {pid} stays", closed.len());
         self.select(0, window, cx);
+        self.save_sessions(cx);
     }
 
     /// Closes session `pid`, as its menu asks.
@@ -324,6 +329,7 @@ impl Workspace {
                     Some(title) => log::info!("app: session {pid} is {title:?}"),
                     None => log::info!("app: session {pid} keeps its program's title"),
                 }
+                self.save_sessions(cx);
             } else {
                 log::info!("app: session {pid} keeps its title");
             }
@@ -376,6 +382,7 @@ impl Workspace {
         self.active = self.index_of(active_pid, cx).unwrap_or(self.active);
         self.menu = None;
         log::info!("app: session {pid} {}", if pin { "pins" } else { "unpins" });
+        self.save_sessions(cx);
         cx.notify();
     }
 
@@ -412,6 +419,7 @@ impl Workspace {
             Some(accent) => log::info!("app: session {pid} wears {}", accent.name()),
             None => log::info!("app: session {pid} wears no colour"),
         }
+        self.save_sessions(cx);
         cx.notify();
     }
 }

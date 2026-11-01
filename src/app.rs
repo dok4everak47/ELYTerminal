@@ -1,4 +1,10 @@
-use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 use anyhow::Context as _;
 use ely_gpui_component::theme::ActiveTheme;
@@ -11,10 +17,14 @@ use gpui::{
 use crate::term::mac;
 use crate::{
     blur, menus,
-    settings::{self, SettingsStore},
-    term::{ICONS, Launch, MONO, config, input, shell::ShellIntegration, spawn},
+    settings::{self, KeptSession, Settings, SettingsStore},
+    term::{
+        ICONS, Launch, MONO, config, input,
+        shell::{ShellIntegration, launch},
+        spawn,
+    },
     themes, updates,
-    workspace::{self, TITLE, Workspace},
+    workspace::{self, TITLE, Workspace, kept::Started},
 };
 
 /// How long the window's size holds before it is kept, so a drag saves once.
@@ -107,12 +117,52 @@ pub fn start(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Opens the main window running `launch`.
-pub fn open(launch: Launch, cx: &mut App) -> anyhow::Result<WindowHandle<Workspace>> {
-    let kept = opening_size(cx);
+/// Opens the main window with the sessions the settings kept, or one where Start in names.
+pub fn open(cx: &mut App) -> anyhow::Result<WindowHandle<Workspace>> {
+    let home = dirs::home_dir().context("app: no home folder")?;
+    let settings = SettingsStore::get(cx);
+    let (opened, active) = opening(settings, &home);
+    let integration = &cx.global::<ShellIntegration>().0;
+    let mut sessions = Vec::with_capacity(opened.len());
+    for (folder, kept) in opened {
+        let launch = launch(&settings.shell, folder, integration)?;
+        sessions.push(start_session(launch, kept, settings)?);
+    }
+    main_window(sessions, active, cx)
+}
+
+/// Opens the main window running `launch` alone, as an example does.
+pub fn open_launch(launch: Launch, cx: &mut App) -> anyhow::Result<WindowHandle<Workspace>> {
+    let session = start_session(launch, None, SettingsStore::get(cx))?;
+    main_window(vec![session], 0, cx)
+}
+
+/// `launch` on a pty of the settings' shape, with `kept` naming what the settings held of it.
+fn start_session(
+    launch: Launch,
+    kept: Option<KeptSession>,
+    settings: &Settings,
+) -> anyhow::Result<Started> {
+    let (pty, events) = spawn(&launch, (80, 24), (8, 16), config(settings))
+        .with_context(|| format!("app: {} did not start", launch.cwd.display()))?;
+    Ok(Started {
+        pty,
+        events,
+        launch,
+        kept,
+    })
+}
+
+/// The main window with `sessions`, the one at `active` shown.
+fn main_window(
+    sessions: Vec<Started>,
+    active: usize,
+    cx: &mut App,
+) -> anyhow::Result<WindowHandle<Workspace>> {
+    let bounds_size = opening_size(cx);
     // macOS grows a window by a point on a side whose edge falls on a half point.
-    let centered = Bounds::centered(None, kept, cx);
-    let bounds = Bounds::new(centered.origin.map(|at| at.round()), kept);
+    let centered = Bounds::centered(None, bounds_size, cx);
+    let bounds = Bounds::new(centered.origin.map(|at| at.round()), bounds_size);
     let background = blur::appearance(SettingsStore::get(cx));
     let least = px(*settings::WINDOW.start());
     let options = WindowOptions {
@@ -129,7 +179,6 @@ pub fn open(launch: Launch, cx: &mut App) -> anyhow::Result<WindowHandle<Workspa
         window_background: background,
         ..Default::default()
     };
-    let (pty, events) = spawn(&launch, (80, 24), (8, 16), config(SettingsStore::get(cx)))?;
     let window = cx.open_window(options, |window, cx| {
         window.set_app_id(APP_ID);
         window
@@ -137,18 +186,42 @@ pub fn open(launch: Launch, cx: &mut App) -> anyhow::Result<WindowHandle<Workspa
             .detach();
         cx.new(|cx| {
             keep_size(window, cx);
-            Workspace::new(pty, events, launch, window, cx)
+            Workspace::new(sessions, active, window, cx)
         })
     })?;
     crate::pet::follow(window, cx);
     crate::badge::follow(cx);
     log::info!(
         "app: main window open at {} by {}, blur: {background:?} on {}",
-        f32::from(kept.width),
-        f32::from(kept.height),
+        f32::from(bounds_size.width),
+        f32::from(bounds_size.height),
         std::env::consts::OS
     );
     Ok(window)
+}
+
+/// Each folder a start opens, with what the settings kept of its session, and the place shown.
+fn opening(settings: &Settings, home: &Path) -> (Vec<(PathBuf, Option<KeptSession>)>, usize) {
+    let mut opened = Vec::new();
+    let mut active = None;
+    for (index, kept) in settings.sessions.iter().enumerate() {
+        let folder = PathBuf::from(&kept.folder);
+        if !folder.is_dir() {
+            log::warn!(
+                "app: {} is gone, so its session is not restored",
+                folder.display()
+            );
+            continue;
+        }
+        if index == settings.active_session {
+            active = Some(opened.len());
+        }
+        opened.push((folder, Some(kept.clone())));
+    }
+    if opened.is_empty() {
+        opened.push((settings.kept_folder(home), None));
+    }
+    (opened, active.unwrap_or(0))
 }
 
 /// The kept size, within the primary display's visible area where that is known.
@@ -217,4 +290,55 @@ fn keep_size(window: &mut Window, cx: &mut Context<Workspace>) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::Accent;
+
+    #[test]
+    fn a_gone_folder_is_skipped_and_the_shown_session_moves_up() {
+        let home = std::env::temp_dir();
+        let here = home.join(format!("elyterminal-opening-{}", std::process::id()));
+        std::fs::create_dir_all(&here).expect("a folder to open in");
+        let text = here.to_str().expect("the folder is text");
+        let gone = format!("elyterminal-gone-{}", std::process::id());
+        let settings = Settings {
+            sessions: vec![
+                KeptSession {
+                    folder: home.join(gone).display().to_string(),
+                    ..Default::default()
+                },
+                KeptSession {
+                    folder: text.to_string(),
+                    title: Some("build".into()),
+                    accent: Some(Accent::Amber),
+                    pinned: true,
+                },
+            ],
+            active_session: 1,
+            ..Settings::default()
+        };
+        let (opened, active) = opening(&settings, &home);
+        assert_eq!(opened.len(), 1, "the gone folder opens nothing");
+        assert_eq!(opened[0].0, here);
+        assert_eq!(active, 0, "the shown session moves up");
+        let kept = opened[0].1.as_ref().expect("the session the settings kept");
+        assert_eq!(kept.title.as_deref(), Some("build"));
+        assert_eq!(kept.accent, Some(Accent::Amber));
+        assert!(kept.pinned);
+        std::fs::remove_dir_all(&here).expect("the folder taken away");
+    }
+
+    #[test]
+    fn no_kept_session_opens_one_in_the_kept_folder() {
+        let home = std::env::temp_dir();
+        let settings = Settings::default();
+        let (opened, active) = opening(&settings, &home);
+        assert_eq!(opened.len(), 1);
+        assert_eq!(opened[0].0, settings.kept_folder(&home));
+        assert_eq!(active, 0);
+        assert!(opened[0].1.is_none(), "a fresh session keeps nothing");
+    }
 }

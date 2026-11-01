@@ -2,9 +2,11 @@
 
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{App, Hsla};
+use serde::{Deserialize, Serialize};
 
 /// A row's accent, each from Ely's palette so it follows the theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Accent {
     Blue,
     Green,

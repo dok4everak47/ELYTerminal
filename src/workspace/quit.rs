@@ -43,6 +43,7 @@ impl Workspace {
             return;
         }
         cx.stop_propagation();
+        self.save_sessions(cx);
         quit(cx);
     }
 
@@ -59,6 +60,7 @@ impl Workspace {
         let mut ring_radius = theme.radius(Radius::Md);
         ring_radius += rems(0.25);
         let closing = cx.entity();
+        let quitting = cx.entity();
         let dialog = Dialog::new("quit-confirm", "Quit ELYTerminal?", move |_, cx| {
             closing.update(cx, |this, cx| this.cancel_quit(cx));
         })
@@ -88,6 +90,7 @@ impl Workspace {
                         .variant(ButtonVariant::Danger)
                         .on_click(move |_, window, cx| {
                             close(window, cx);
+                            quitting.update(cx, |this, cx| this.save_sessions(cx));
                             quit(cx);
                         }),
                 )

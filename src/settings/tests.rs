@@ -1,6 +1,7 @@
 //! The settings' checks, apart from the model they check.
 
 use super::*;
+use crate::sessions::Accent;
 
 #[test]
 fn defaults_are_valid() {
@@ -395,4 +396,53 @@ fn the_middle_button_does_what_its_choice_says() {
         parsed(r#"{"middle_click":"paste"}"#).is_err(),
         "a choice no one offers is refused"
     );
+}
+
+#[test]
+fn kept_sessions_round_trip_and_check_their_places() {
+    let sessions = vec![
+        KeptSession {
+            folder: "/tmp".into(),
+            title: Some("build".into()),
+            accent: Some(Accent::Amber),
+            pinned: true,
+        },
+        KeptSession {
+            folder: "/".into(),
+            ..Default::default()
+        },
+    ];
+    let settings = Settings {
+        sessions: sessions.clone(),
+        active_session: 1,
+        ..Settings::default()
+    };
+    settings.validate().expect("two sessions, the second shown");
+    let text = serde_json::to_string(&settings).expect("the settings write");
+    let read: Settings = serde_json::from_str(&text).expect("the settings read");
+    assert_eq!(read.sessions, sessions);
+    assert_eq!(read.active_session, 1);
+    let past = Settings {
+        active_session: 2,
+        ..settings.clone()
+    };
+    let error = past.validate().expect_err("there is no third session");
+    assert_eq!(
+        error.to_string(),
+        "active_session is 2, but 2 sessions are kept"
+    );
+    let nameless = Settings {
+        sessions: vec![KeptSession::default()],
+        active_session: 0,
+        ..Settings::default()
+    };
+    let error = nameless.validate().expect_err("no folder names no session");
+    assert_eq!(error.to_string(), "sessions holds a session with no folder");
+}
+
+#[test]
+fn a_file_without_sessions_keeps_none() {
+    let read: Settings = serde_json::from_str(r#"{"shell":""}"#).expect("an old file reads");
+    assert!(read.sessions.is_empty());
+    assert_eq!(read.active_session, 0);
 }

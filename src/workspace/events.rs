@@ -1,7 +1,6 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 use gpui::{AppContext, Context, EntityId, Window};
@@ -10,12 +9,8 @@ use super::Workspace;
 use crate::{
     git,
     sessions::title,
-    settings::SettingsStore,
     term::{State, TerminalEvent},
 };
-
-/// How long a folder rests before the settings keep it.
-const SETTLE: Duration = Duration::from_millis(500);
 
 impl Workspace {
     /// What session `id`'s terminal reported.
@@ -42,7 +37,7 @@ impl Workspace {
                 if index == self.active {
                     self.files.update(cx, |files, cx| files.show(folder, cx));
                     self.git.update(cx, |git, cx| git.show(folder, cx));
-                    self.keep_folder(cx);
+                    self.keep_sessions(cx);
                 }
             }
             TerminalEvent::Bell if index != self.active => {
@@ -177,37 +172,5 @@ impl Workspace {
             self.select(index, window, cx);
         }
         true
-    }
-
-    /// Keeps the shown session's folder in the settings once it rests, so the next start may open there.
-    pub(super) fn keep_folder(&mut self, cx: &mut Context<Self>) {
-        self.keeping = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLE).await;
-            if let Err(error) = this.update(cx, |this, cx| this.save_folder(cx)) {
-                log::error!("app: the shown folder was not kept: {error:#}");
-            }
-        }));
-    }
-
-    /// Saves the shown session's folder; one that is no text keeps none.
-    fn save_folder(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.sessions.get(self.active) else {
-            return;
-        };
-        let Some(folder) = session.folder.to_str() else {
-            log::warn!(
-                "app: the shown folder {} is not text, so none is kept",
-                session.folder.display()
-            );
-            return;
-        };
-        let folder = folder.to_string();
-        match SettingsStore::update(cx, |settings| settings.last_folder = folder) {
-            Ok(()) => {
-                let kept = &SettingsStore::get(cx).last_folder;
-                log::debug!("app: the shown folder is kept as {kept}");
-            }
-            Err(error) => log::error!("app: the shown folder is not kept: {error:#}"),
-        }
     }
 }
