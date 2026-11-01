@@ -1,5 +1,13 @@
-use ely_gpui_component::overlays::ConfirmDialog;
-use gpui::{App, Context, KeyDownEvent, Window};
+use ely_gpui_component::{
+    buttons::{Button, ButtonVariant},
+    i18n,
+    overlays::Dialog,
+    theme::{ActiveTheme, Radius, TextSize},
+};
+use gpui::{
+    AnyElement, App, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
+    StatefulInteractiveElement, Styled, Window, div, px, rems,
+};
 
 use crate::workspace::Workspace;
 
@@ -38,21 +46,52 @@ impl Workspace {
         quit(cx);
     }
 
-    /// The confirmation before quitting, shown while one is asked.
-    pub(super) fn quit_dialog(&self, cx: &Context<Self>) -> Option<ConfirmDialog> {
+    /// The confirmation before quitting, its Quit button ringed as the button Enter presses.
+    pub(super) fn quit_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         if !self.quit_requested {
             return None;
         }
-        let workspace = cx.entity();
-        let dialog = ConfirmDialog::new(
-            "quit-confirm",
-            "Quit ELYTerminal?",
-            "Any open session will close.",
-            move |_, cx| {
-                workspace.update(cx, |this, cx| this.cancel_quit(cx));
-            },
-        );
-        let confirmed = move |_: &mut Window, cx: &mut App| quit(cx);
-        Some(dialog.confirm("Quit").destructive().on_confirm(confirmed))
+        let theme = cx.theme();
+        let message = "Any open session will close.";
+        let cancel = i18n::text(cx, "dialog.cancel", &[]);
+        // The ring stands 2px off the button and is 2px thick, so its radius grows by both.
+        let ring = theme.colors.focus;
+        let mut ring_radius = theme.radius(Radius::Md);
+        ring_radius += rems(0.25);
+        let closing = cx.entity();
+        let dialog = Dialog::new("quit-confirm", "Quit ELYTerminal?", move |_, cx| {
+            closing.update(cx, |this, cx| this.cancel_quit(cx));
+        })
+        .child(
+            div()
+                .id("quit-said")
+                .role(Role::Label)
+                .aria_label(message)
+                .pt_1p5()
+                .text_size(theme.text_size(TextSize::Sm))
+                .text_color(theme.colors.fg_muted)
+                .child(message),
+        )
+        .action(move |close| {
+            Button::new("quit-cancel", cancel)
+                .variant(ButtonVariant::Ghost)
+                .on_click(move |_, window, cx| close(window, cx))
+        })
+        .action(move |close| {
+            div()
+                .p(px(2.0))
+                .rounded(ring_radius)
+                .border_2()
+                .border_color(ring)
+                .child(
+                    Button::new("quit-accept", "Quit")
+                        .variant(ButtonVariant::Danger)
+                        .on_click(move |_, window, cx| {
+                            close(window, cx);
+                            quit(cx);
+                        }),
+                )
+        });
+        Some(dialog.into_any_element())
     }
 }
