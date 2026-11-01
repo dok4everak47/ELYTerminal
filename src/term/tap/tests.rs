@@ -380,16 +380,19 @@ fn yazi_transmits_and_the_terminal_anchors_it() {
     });
     use crate::term::graphics::{self, Graphics};
     let mut graphics = Graphics::default();
-    let reply = graphics.apply(graphics::read(&bodies.remove(0)), 0, (9, 4));
+    let reply = graphics.apply(graphics::read(&bodies.remove(0)), 0, (9, 4), (5, 10));
     assert!(reply.is_none(), "a transmit asks no reply");
     let held: Vec<_> = graphics.shown().collect();
     assert_eq!(held.len(), 1, "the image is stored whole");
     let size = held[0].image.size(0);
     assert_eq!((size.width.0, size.height.0), (2, 2), "its `s`/`v` size");
+    let placed: Vec<_> = graphics.placed().map(|(at, _)| *at).collect();
+    assert_eq!(placed.len(), 1, "`a=T` places it");
+    assert_eq!((placed[0].line, placed[0].column), (9, 4), "at the cursor");
     assert_eq!(
-        held[0].cell,
-        (9, 4),
-        "`a=T` anchors it at the cursor's cell"
+        placed[0].cells,
+        (1, 1),
+        "two pixels take one 5 by 10 pixel cell"
     );
 }
 

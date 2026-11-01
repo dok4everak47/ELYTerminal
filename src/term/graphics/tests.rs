@@ -33,7 +33,7 @@ fn reads_each_action_the_terminal_takes() {
     assert!(matches!(
         read(b"i=2,a=p"),
         Some(Command::Take {
-            action: Action::Place { id: Some(2) },
+            action: Action::Place { id: Some(2), .. },
             ..
         })
     ));
@@ -41,7 +41,8 @@ fn reads_each_action_the_terminal_takes() {
         read(b"a=d,d=I,i=3"),
         Some(Command::Take {
             action: Action::Delete {
-                what: Take::Image { id: 3, data: true }
+                at: Where::Image(3),
+                data: true
             },
             ..
         })
@@ -50,7 +51,8 @@ fn reads_each_action_the_terminal_takes() {
         read(b"a=d,d=A"),
         Some(Command::Take {
             action: Action::Delete {
-                what: Take::All { data: true }
+                at: Where::All,
+                data: true
             },
             ..
         })
@@ -72,6 +74,16 @@ fn reads_each_action_the_terminal_takes() {
     );
 }
 
+/// Applies a command as a program's would, the cell 8 by 16 pixels, so each test names only where its cursor stands.
+fn apply(
+    graphics: &mut Graphics,
+    command: Option<Command>,
+    foreground: i32,
+    caret: (i32, usize),
+) -> Option<Vec<u8>> {
+    graphics.apply(command, foreground, caret, (8, 16))
+}
+
 /// The body the scanner hands `read`, after `ESC _ G` opens the APC; `G` is still in it.
 fn graphics_reply(body: &str) -> String {
     reply_to(body).expect("it answers")
@@ -79,13 +91,30 @@ fn graphics_reply(body: &str) -> String {
 
 /// What the terminal answers `body` with; none when it says nothing.
 fn reply_to(body: &str) -> Option<String> {
-    let said = Graphics::default().apply(read(body.as_bytes()), 0, (0, 0))?;
+    let said = apply(&mut Graphics::default(), read(body.as_bytes()), 0, (0, 0))?;
     Some(String::from_utf8(said).expect("utf-8"))
 }
 
 /// Every image it holds; the tests read the one they built.
 fn images(graphics: &Graphics) -> Vec<&Shown> {
     graphics.shown().collect()
+}
+
+/// Where it placed images itself, as image, number, line, column, rows and columns.
+fn placed(graphics: &Graphics) -> Vec<(u32, Option<u32>, i32, usize, u16, u16)> {
+    graphics
+        .placed()
+        .map(|(placement, _)| {
+            (
+                placement.image,
+                placement.number,
+                placement.line,
+                placement.column,
+                placement.cells.0,
+                placement.cells.1,
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -106,28 +135,33 @@ fn chunks_build_an_image_as_they_arrive() {
     let last = STANDARD.encode(&rgba()[8..]);
     // The first chunk names the id, format and size; the rest are bare `m=` chunks.
     assert!(
-        graphics
-            .apply(
-                read(format!("i=1,a=T,f=32,s=2,v=2,m=1;{first}").as_bytes()),
-                0,
-                (4, 7)
-            )
-            .is_none()
+        apply(
+            &mut graphics,
+            read(format!("i=1,a=T,f=32,s=2,v=2,m=1;{first}").as_bytes()),
+            0,
+            (4, 7)
+        )
+        .is_none()
     );
     assert!(images(&graphics).is_empty(), "a chunk is not yet an image");
     // A continuation chunk: no `a=`, `i=`, `f=`, `s=` or `v=`; it inherits the last header.
-    graphics.apply(read(format!("m=0;{last}").as_bytes()), 0, (4, 7));
+    apply(
+        &mut graphics,
+        read(format!("m=0;{last}").as_bytes()),
+        0,
+        (4, 7),
+    );
     let image = &images(&graphics)[0];
     assert_eq!(image.image.frame_count(), 1);
     let pixels = image.image.size(0);
     assert_eq!((pixels.width.0, pixels.height.0), (2, 2));
     assert_eq!(
-        image.cell,
-        (4, 7),
-        "`a=T` with `C=1` anchors it where the cursor stood"
+        placed(&graphics),
+        vec![(1, None, 4, 7, 1, 1)],
+        "`a=T` stands where the cursor stood, one cell of this terminal's 8 by 16 pixels"
     );
     // A delete drops it.
-    graphics.apply(read(b"a=d,d=I,i=1"), 0, (0, 0));
+    apply(&mut graphics, read(b"a=d,d=I,i=1"), 0, (0, 0));
     assert!(images(&graphics).is_empty());
 }
 
@@ -136,10 +170,16 @@ fn a_transmit_with_no_id_takes_no_header_from_the_image_before_it() {
     let mut graphics = Graphics::default();
     // First a PNG with an id, as `f=100` carries its own size.
     let png = STANDARD.encode(PNG);
-    graphics.apply(read(format!("i=7,a=T,f=100;{png}").as_bytes()), 7, (1, 1));
+    apply(
+        &mut graphics,
+        read(format!("i=7,a=T,f=100;{png}").as_bytes()),
+        7,
+        (1, 1),
+    );
     // Then exactly what yazi sends: `a=T`, no `i=`, raw RGB with `s`/`v`.
     let rgb = STANDARD.encode([9u8; 2 * 3 * 3]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("a=T,C=1,f=24,s=3,v=2;{rgb}").as_bytes()),
         9,
         (6, 4),
@@ -150,11 +190,17 @@ fn a_transmit_with_no_id_takes_no_header_from_the_image_before_it() {
         2,
         "the second stands on its own, not folded into image 7"
     );
-    let second = held
+    let second = &placed(&graphics)
+        .into_iter()
+        .find(|at| at.2 == 6 && at.3 == 4)
+        .expect("the second stands where its own cursor stood");
+    assert_eq!(second.4, 1, "two pixels are one 16-pixel row");
+    let size = held
         .iter()
-        .find(|shown| shown.cell == (6, 4))
-        .expect("the second anchored where its own cursor stood");
-    let size = second.image.size(0);
+        .find(|shown| shown.id == second.0)
+        .expect("its image is held")
+        .image
+        .size(0);
     assert_eq!(
         (size.width.0, size.height.0),
         (3, 2),
@@ -168,13 +214,19 @@ fn a_continuation_chunk_still_inherits_its_header() {
     let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
     let first = STANDARD.encode(&pixels[..24]);
     let last = STANDARD.encode(&pixels[24..]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("i=3,a=T,f=32,s=3,v=4,m=1;{first}").as_bytes()),
         0,
         (0, 0),
     );
     // No action letter: it inherits the id, format and size above.
-    graphics.apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0));
+    apply(
+        &mut graphics,
+        read(format!("m=0;{last}").as_bytes()),
+        0,
+        (0, 0),
+    );
     let held = images(&graphics);
     assert_eq!(held.len(), 1, "the two chunks are one image");
     let size = held[0].image.size(0);
@@ -186,7 +238,12 @@ fn a_query_replies_ok_and_reset_clears() {
     assert_eq!(graphics_reply("i=5,a=q"), format!("\x1b_Gi=5;OK\x1b\\"));
     let mut graphics = Graphics::default();
     let pixels = STANDARD.encode(rgba());
-    graphics.apply(read(format!("a=t,f=32;{pixels}").as_bytes()), 0, (0, 0));
+    apply(
+        &mut graphics,
+        read(format!("a=t,f=32;{pixels}").as_bytes()),
+        0,
+        (0, 0),
+    );
     assert_eq!(images(&graphics).len(), 1);
     graphics.reset();
     assert!(images(&graphics).is_empty());
@@ -201,19 +258,29 @@ fn yazi_transmits_without_an_id_and_gets_the_foreground_pid() {
     let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
     let first = STANDARD.encode(&pixels[..24]);
     let last = STANDARD.encode(&pixels[24..]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("a=T,f=32,s=3,v=4,m=1;{first}").as_bytes()),
         foreground,
         (2, 5),
     );
-    graphics.apply(read(format!("m=0;{last}").as_bytes()), foreground, (2, 5));
+    apply(
+        &mut graphics,
+        read(format!("m=0;{last}").as_bytes()),
+        foreground,
+        (2, 5),
+    );
     let held = images(&graphics);
     let pixels = held
         .first()
         .expect("the image is stored, whatever id it took");
     let size = pixels.image.size(0);
     assert_eq!((size.width.0, size.height.0), (3, 4));
-    assert_eq!(pixels.cell, (2, 5), "anchored where the cursor stood");
+    assert_eq!(
+        placed(&graphics),
+        vec![(pixels.id, None, 2, 5, 1, 1)],
+        "it stands where the cursor stood"
+    );
 }
 
 /// yazi's virtual placement: `a=T,C=1,U=1` waits for the grid's placeholders, not the cursor.
@@ -221,29 +288,34 @@ fn yazi_transmits_without_an_id_and_gets_the_foreground_pid() {
 fn a_virtual_placement_spans_cells_and_stays_unanchored() {
     let mut graphics = Graphics::default();
     let rgb = STANDARD.encode([7u8; 2 * 3 * 3]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("a=T,C=1,U=1,f=24,s=2,v=2,r=3,c=4;{rgb}").as_bytes()),
         5,
         (8, 8),
     );
-    let held = images(&graphics);
-    assert_eq!(held.len(), 1);
-    assert_eq!(held[0].cell, (0, 0), "the placeholders say where it stands");
-    assert_eq!(held[0].span, (3, 4), "the placement's rows and columns");
+    assert_eq!(images(&graphics).len(), 1);
+    assert!(
+        placed(&graphics).is_empty(),
+        "a virtual placement waits for the grid's own placeholders, so the terminal places nothing"
+    );
 }
 
 #[test]
 fn a_plain_transmit_keeps_no_span() {
     let mut graphics = Graphics::default();
     let rgb = STANDARD.encode([7u8; 2 * 3 * 3]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("a=T,f=24,s=2,v=2;{rgb}").as_bytes()),
         5,
         (8, 8),
     );
-    let held = images(&graphics);
-    assert_eq!(held[0].span, (0, 0), "no `U=1`, no span");
-    assert_eq!(held[0].cell, (8, 8), "it anchored where the cursor stood");
+    assert_eq!(
+        placed(&graphics),
+        vec![(images(&graphics)[0].id, None, 8, 8, 1, 1)],
+        "no `U=1`, so it stands at the cursor over one cell"
+    );
 }
 
 /// yazi sends its placement over chunks: `U=1` rides the first, the rest are bare `m=` blocks.
@@ -254,20 +326,23 @@ fn a_span_survives_its_continuation_chunks() {
     let pixels = (0..12).flat_map(|_| [0u8, 0, 255, 255]).collect::<Vec<_>>();
     let first = STANDARD.encode(&pixels[..24]);
     let last = STANDARD.encode(&pixels[24..]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("a=T,C=1,U=1,f=32,s=3,v=4,m=1;{first}").as_bytes()),
         5,
         (9, 9),
     );
-    graphics.apply(read(format!("m=0;{last}").as_bytes()), 5, (9, 9));
-    let held = images(&graphics);
-    assert_eq!(held.len(), 1);
-    assert_eq!(
-        held[0].span,
-        (0, 0),
-        "yazi names no r= or c=; the placeholders say"
+    apply(
+        &mut graphics,
+        read(format!("m=0;{last}").as_bytes()),
+        5,
+        (9, 9),
     );
-    assert_eq!(held[0].cell, (0, 0), "it never anchors at the cursor");
+    assert_eq!(images(&graphics).len(), 1);
+    assert!(
+        placed(&graphics).is_empty(),
+        "yazi names no r= or c=; its placeholders say where it stands"
+    );
 }
 
 #[test]
@@ -346,18 +421,22 @@ fn a_chunked_transmission_is_answered_once_at_its_end() {
     let pixels = rgba();
     let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
     assert!(
-        graphics
-            .apply(
-                read(format!("i=2,a=t,f=32,s=2,v=2,m=1;{first}").as_bytes()),
-                0,
-                (0, 0)
-            )
-            .is_none(),
+        apply(
+            &mut graphics,
+            read(format!("i=2,a=t,f=32,s=2,v=2,m=1;{first}").as_bytes()),
+            0,
+            (0, 0)
+        )
+        .is_none(),
         "a chunk in flight answers nothing"
     );
-    let said = graphics
-        .apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0))
-        .expect("the chunk that ends it answers");
+    let said = apply(
+        &mut graphics,
+        read(format!("m=0;{last}").as_bytes()),
+        0,
+        (0, 0),
+    )
+    .expect("the chunk that ends it answers");
     assert_eq!(
         String::from_utf8(said).expect("utf-8"),
         "\x1b_Gi=2;OK\x1b\\",
@@ -373,18 +452,22 @@ fn a_continuation_chunk_keeps_the_quiet_its_transmission_asked_for() {
     let pixels = rgba();
     let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
     assert!(
-        graphics
-            .apply(
-                read(format!("i=4,a=t,f=32,s=2,v=2,m=1,q=2;{first}").as_bytes()),
-                0,
-                (0, 0)
-            )
-            .is_none()
+        apply(
+            &mut graphics,
+            read(format!("i=4,a=t,f=32,s=2,v=2,m=1,q=2;{first}").as_bytes()),
+            0,
+            (0, 0)
+        )
+        .is_none()
     );
     assert!(
-        graphics
-            .apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0))
-            .is_none(),
+        apply(
+            &mut graphics,
+            read(format!("m=0;{last}").as_bytes()),
+            0,
+            (0, 0)
+        )
+        .is_none(),
         "a chunk that names no q keeps the transmission's"
     );
     assert_eq!(images(&graphics).len(), 1, "and the image still arrives");
@@ -395,14 +478,19 @@ fn a_chunk_that_names_its_own_quiet_wins() {
     let mut graphics = Graphics::default();
     let pixels = rgba();
     let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("i=5,a=t,f=32,s=2,v=2,m=1,q=2;{first}").as_bytes()),
         0,
         (0, 0),
     );
-    let said = graphics
-        .apply(read(format!("m=0,q=0;{last}").as_bytes()), 0, (0, 0))
-        .expect("the chunk that ends it asked for the OK after all");
+    let said = apply(
+        &mut graphics,
+        read(format!("m=0,q=0;{last}").as_bytes()),
+        0,
+        (0, 0),
+    )
+    .expect("the chunk that ends it asked for the OK after all");
     assert_eq!(
         String::from_utf8(said).expect("utf-8"),
         "\x1b_Gi=5;OK\x1b\\"
@@ -414,16 +502,21 @@ fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
     let mut graphics = Graphics::default();
     let png = STANDARD.encode(PNG);
     // A chunked transmission that asked for silence...
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("i=6,a=t,f=100,m=1,q=2;{png}").as_bytes()),
         0,
         (0, 0),
     );
-    graphics.apply(read(b"m=0;"), 0, (0, 0));
+    apply(&mut graphics, read(b"m=0;"), 0, (0, 0));
     // ...then a fresh one with no q, which is answered as any command that names no q is.
-    let said = graphics
-        .apply(read(format!("a=t,i=7,f=100;{png}").as_bytes()), 0, (0, 0))
-        .expect("a new transmission is no continuation");
+    let said = apply(
+        &mut graphics,
+        read(format!("a=t,i=7,f=100;{png}").as_bytes()),
+        0,
+        (0, 0),
+    )
+    .expect("a new transmission is no continuation");
     assert_eq!(
         String::from_utf8(said).expect("utf-8"),
         "\x1b_Gi=7;OK\x1b\\"
@@ -432,7 +525,7 @@ fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
 
 /// Sends one sequence to `graphics`, as a program would.
 fn send(graphics: &mut Graphics, body: &str) -> Option<Vec<u8>> {
-    graphics.apply(read(body.as_bytes()), 0, (0, 0))
+    graphics.apply(read(body.as_bytes()), 0, (0, 0), (8, 16))
 }
 
 #[test]
@@ -458,24 +551,105 @@ fn a_delete_takes_what_its_letter_names() {
 
 #[test]
 fn a_delete_it_does_not_do_is_refused_rather_than_ignored() {
+    for letter in ["x", "y", "z", "f", "n"] {
+        assert!(
+            matches!(
+                read(format!("a=d,d={letter}").as_bytes()),
+                Some(Command::Refuse { .. })
+            ),
+            "a delete by {letter} names placements or frames this terminal keeps no record of"
+        );
+    }
     assert!(
-        matches!(read(b"a=d,d=c"), Some(Command::Refuse { .. })),
-        "a placement delete this terminal cannot make names no answer it could give"
+        matches!(read(b"a=d,d=I"), Some(Command::Refuse { .. })),
+        "an image delete names no image"
     );
-    assert!(matches!(read(b"a=d,d=I"), Some(Command::Refuse { .. })));
+}
+
+/// Two images at two cells, to take one away from.
+fn two_placed(graphics: &mut Graphics) {
+    let png = STANDARD.encode(PNG);
+    graphics.apply(
+        read(format!("i=1,a=T,f=100,p=11;{png}").as_bytes()),
+        0,
+        (3, 5),
+        (8, 16),
+    );
+    graphics.apply(
+        read(format!("i=2,a=T,f=100,p=22;{png}").as_bytes()),
+        0,
+        (9, 20),
+        (8, 16),
+    );
+}
+
+#[test]
+fn a_delete_by_cell_takes_the_placement_that_covers_it() {
+    let mut graphics = Graphics::default();
+    two_placed(&mut graphics);
+    assert_eq!(placed(&graphics).len(), 2);
+    graphics.apply(read(b"a=d,d=c"), 0, (9, 20), (8, 16));
+    let left = placed(&graphics);
+    assert_eq!(left.len(), 1, "only the placement under the cursor goes");
+    assert_eq!(left[0].0, 1, "and it is the other one");
+    assert_eq!(
+        images(&graphics).len(),
+        2,
+        "a lowercase delete keeps both images"
+    );
+}
+
+#[test]
+fn a_delete_by_number_takes_one_placement() {
+    let mut graphics = Graphics::default();
+    two_placed(&mut graphics);
+    graphics.apply(read(b"a=d,d=p,p=11"), 0, (0, 0), (8, 16));
+    let left = placed(&graphics);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].1, Some(22), "the numbered one went");
+    graphics.apply(read(b"a=d,d=P,p=22"), 0, (0, 0), (8, 16));
+    assert!(placed(&graphics).is_empty());
+    let held = images(&graphics);
+    assert_eq!(held.len(), 1, "the image of placement 22 went with it");
+    assert_eq!(held[0].id, 1, "and image 1 stays, its placement gone");
+}
+
+#[test]
+fn a_delete_of_every_placement_keeps_the_images_a_lowercase_letter_names() {
+    let mut graphics = Graphics::default();
+    two_placed(&mut graphics);
+    graphics.apply(read(b"a=d,d=a"), 0, (0, 0), (8, 16));
+    assert!(placed(&graphics).is_empty(), "every placement goes");
+    assert_eq!(images(&graphics).len(), 2, "and neither image does");
+}
+
+#[test]
+fn dropping_an_image_drops_where_it_stood() {
+    let mut graphics = Graphics::default();
+    two_placed(&mut graphics);
+    graphics.apply(read(b"a=d,d=I,i=1"), 0, (0, 0), (8, 16));
+    let left = placed(&graphics);
+    assert_eq!(left.len(), 1, "the placement of image 1 went with it");
+    assert_eq!(left[0].0, 2);
 }
 
 #[test]
 fn a_transmission_replaces_the_image_its_id_already_names() {
     let mut graphics = Graphics::default();
     let small = STANDARD.encode(vec![0u8; 2 * 2 * 4]);
-    graphics.apply(
+    apply(
+        &mut graphics,
         read(format!("i=9,a=t,f=32,s=2,v=2;{small}").as_bytes()),
         0,
         (0, 0),
     );
     let png = STANDARD.encode(PNG);
-    graphics.apply(read(format!("i=9,a=t,f=100;{png}").as_bytes()), 0, (0, 0));
+    apply(
+        &mut graphics,
+        read(format!("i=9,a=t,f=100;{png}").as_bytes()),
+        0,
+        (0, 0),
+    );
     let held = images(&graphics);
     assert_eq!(held.len(), 1, "one image holds id 9, as kitty says");
     let size = held[0].image.size(0);
@@ -490,8 +664,13 @@ fn a_transmission_replaces_the_image_its_id_already_names() {
 fn an_image_lost_to_the_delete_carries_no_pixels_into_the_next() {
     let mut graphics = Graphics::default();
     let png = STANDARD.encode(PNG);
-    graphics.apply(read(format!("i=3,a=t,f=100;{png}").as_bytes()), 0, (0, 0));
-    graphics.apply(read(b"a=d,d=I,i=3"), 0, (0, 0));
+    apply(
+        &mut graphics,
+        read(format!("i=3,a=t,f=100;{png}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    apply(&mut graphics, read(b"a=d,d=I,i=3"), 0, (0, 0));
     assert!(images(&graphics).is_empty());
     assert_eq!(
         graphics.count(),

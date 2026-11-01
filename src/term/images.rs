@@ -1,16 +1,75 @@
-//! The inline images a program sent through the kitty graphics protocol: one shown stands in the
-//! cell the cursor held when its last byte arrived, and a virtual placement stands where the
-//! grid's placeholders name.
+//! The inline images a program sent through the kitty graphics protocol: one the terminal placed
+//! stands over the cells its placement names, on the grid line it was put on, and a virtual one
+//! stands where the grid's placeholders name.
 
 use std::collections::HashMap;
 
 use gpui::{Bounds, Corners, Pixels, Point, Size, Window, point, px, size};
 
 use super::frame::Row;
-use super::graphics::Graphics;
+use super::graphics::{Graphics, Shown};
+
+/// Paints the images the terminal placed itself, each stretched over the cells it was put in and clipped to the grid.
+pub fn paint(
+    bounds: Bounds<Pixels>,
+    cell: Size<Pixels>,
+    rows: &[Row],
+    graphics: &Graphics,
+    window: &mut Window,
+) {
+    let origin = bounds.origin;
+    for (placement, shown) in graphics.placed() {
+        let Some(row) = rows.iter().position(|row| row.line == placement.line) else {
+            log::trace!(
+                "images: the placement of image {} stands off the screen, on line {}",
+                placement.image,
+                placement.line
+            );
+            continue;
+        };
+        let target = Bounds {
+            origin: origin
+                + point(
+                    cell.width * placement.column as f32,
+                    cell.height * row as f32,
+                ),
+            size: size(
+                cell.width * f32::from(placement.cells.1),
+                cell.height * f32::from(placement.cells.0),
+            ),
+        };
+        // What the grid does not show is cut off, as kitty clips an image to its cells.
+        let visible = target.intersect(&bounds);
+        if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
+            continue;
+        }
+        if let Err(error) = window.paint_image(
+            visible,
+            target,
+            Corners::all(px(0.)),
+            shown.image.clone(),
+            0,
+            false,
+        ) {
+            log::error!(
+                "terminal: the placement of image {} failed to paint: {error}",
+                placement.image
+            );
+        }
+        log::trace!(
+            "images: image {} placed on screen row {row} from line {}, over rows {}..{} and columns {}..{}",
+            placement.image,
+            placement.line,
+            placement.line,
+            placement.line + i32::from(placement.cells.0),
+            placement.column,
+            placement.column + placement.cells.1 as usize
+        );
+    }
+}
 
 /// Paints each image at the placeholder cells it names, scaled with aspect ratio preserved.
-pub fn paint(
+pub fn paint_placeholders(
     origin: Point<Pixels>,
     cell: Size<Pixels>,
     rows: &[Row],
@@ -29,13 +88,13 @@ pub fn paint(
         if let Some(cells) = ids_to_cells.get(&shown.id) {
             draw_image(shown, cells, origin, cell, window);
         } else {
-            log::debug!("images: image {} has no placeholders on screen", shown.id);
+            log::trace!("images: image {} has no placeholders on screen", shown.id);
         }
     }
 }
 
 fn draw_image(
-    shown: &super::graphics::Shown,
+    shown: &Shown,
     cells: &[(usize, usize)],
     origin: Point<Pixels>,
     cell: Size<Pixels>,

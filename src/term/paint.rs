@@ -56,7 +56,8 @@ pub fn grid(
             window.handle_input(&focus, ElementInputHandler::new(bounds, input.clone()), cx);
             let origin = snapped(bounds.origin, window);
             // Before the rows: `z=-1` puts a program's image behind the text over it.
-            images::paint(origin, cell, &frame.rows, &graphics, window);
+            images::paint(bounds, cell, &frame.rows, &graphics, window);
+            images::paint_placeholders(origin, cell, &frame.rows, &graphics, window);
             for (index, row) in frame.rows.iter().enumerate() {
                 let top = origin + point(px(0.), cell.height * index as f32);
                 paint_row(row, top, &look, window);
@@ -466,6 +467,7 @@ mod tests {
             ..style
         };
         let row = Row {
+            line: 0,
             text: "中 ab".into(),
             runs: vec![(4, style), (2, bold)],
             alone: Vec::new(),

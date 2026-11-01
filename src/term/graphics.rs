@@ -28,27 +28,39 @@ pub(crate) enum Action {
         more: bool,
         /// True when no action letter came, so this is a continuation of the last transmission.
         continued: bool,
-        /// `a=T` displays the image where the cursor stands, `z=-1` behind the text.
+        /// `a=T` shows the image where the cursor stands; `a=t` only holds it.
         anchor: bool,
         /// `U=1` makes a virtual placement: `r=` rows and `c=` columns of placeholders name its cells.
         spanned: Option<(u16, u16)>,
+        /// `p=`, the number the placed image is known by.
+        number: Option<u32>,
+        /// `r=` rows and `c=` columns, which place an image that has no placeholders.
+        cells: Option<(u16, u16)>,
         data: Vec<u8>,
     },
-    /// Place an image already sent into cells, by its id; the cells are the program's to write.
-    Place { id: Option<u32> },
-    /// Delete images, as its `d=` names them.
-    Delete { what: Take },
+    /// Place an image already sent at the cursor, in cells or at its own size.
+    Place {
+        id: Option<u32>,
+        number: Option<u32>,
+        cells: Option<(u16, u16)>,
+    },
+    /// Delete what its `d=` names.
+    Delete { at: Where, data: bool },
     /// Ask whether the protocol is supported; answered with `OK`.
     Query { id: Option<u32> },
 }
 
-/// What a delete takes away: `d=` names it, and an uppercase letter takes the image's data with it, as kitty's does.
+/// What a delete takes, as its `d=` letter says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Take {
-    /// `a` every image on the screen, `A` every image the terminal holds.
-    All { data: bool },
-    /// `i` the image `i=`, `I` its data too.
-    Image { id: u32, data: bool },
+pub(crate) enum Where {
+    /// `a`: every image's placements.
+    All,
+    /// `i`: the placements of the image `i=`.
+    Image(u32),
+    /// `p` and `q`: the placement numbered `p=`.
+    Placement(u32),
+    /// `c`: the placements that cover the cursor's cell.
+    Cursor,
 }
 
 /// How much of an answer a program asked for, as kitty's `q` reads: the reply to a command that worked, errors alone, or none.
@@ -129,14 +141,10 @@ pub(crate) fn read(body: &[u8]) -> Option<Command> {
             let Some(bytes) = decode(data) else {
                 return refuse(id, "EINVAL: the data is no base64");
             };
-            // `T` displays the image where the cursor stands; no action letter is a continuation.
-            let anchor = matches!(action, None | Some("T") | Some("t"));
-            let spanned = (field("U=") == Some(1)).then(|| {
-                (
-                    field("r=").unwrap_or(0) as u16,
-                    field("c=").unwrap_or(0) as u16,
-                )
-            });
+            // Uppercase `T` shows the image where the cursor stands; lowercase `t` only holds it.
+            let anchor = matches!(action, None | Some("T"));
+            let cells = cell_span(&field);
+            let spanned = (field("U=") == Some(1)).then(|| cells.unwrap_or((0, 0)));
             take(Action::Transmit {
                 id,
                 format,
@@ -145,11 +153,17 @@ pub(crate) fn read(body: &[u8]) -> Option<Command> {
                 continued: action.is_none(),
                 anchor,
                 spanned,
+                number: field("p="),
+                cells,
                 data: bytes,
             })
         }
         Some("p") => match id {
-            Some(id) => take(Action::Place { id: Some(id) }),
+            Some(id) => take(Action::Place {
+                id: Some(id),
+                number: field("p="),
+                cells: cell_span(&field),
+            }),
             None => refuse(None, "EINVAL: image ID required"),
         },
         Some("d") => {
@@ -160,19 +174,38 @@ pub(crate) fn read(body: &[u8]) -> Option<Command> {
                 .and_then(|value| value.chars().next());
             let named = |data: bool| match id {
                 Some(id) => take(Action::Delete {
-                    what: Take::Image { id, data },
+                    at: Where::Image(id),
+                    data,
                 }),
                 None => refuse(None, "EINVAL: image ID required"),
             };
+            let numbered = |letter: char| match field("p=") {
+                Some(number) => take(Action::Delete {
+                    at: Where::Placement(number),
+                    data: letter.is_ascii_uppercase(),
+                }),
+                None => refuse(id, "EINVAL: placement ID required"),
+            };
             match letter {
                 Some('a') => take(Action::Delete {
-                    what: Take::All { data: false },
+                    at: Where::All,
+                    data: false,
                 }),
                 Some('A') => take(Action::Delete {
-                    what: Take::All { data: true },
+                    at: Where::All,
+                    data: true,
                 }),
                 Some('i') => named(false),
                 Some('I') => named(true),
+                Some('c') => take(Action::Delete {
+                    at: Where::Cursor,
+                    data: false,
+                }),
+                Some('C') => take(Action::Delete {
+                    at: Where::Cursor,
+                    data: true,
+                }),
+                Some('p' | 'q' | 'P' | 'Q') => numbered(letter.expect("a letter")),
                 Some(other) => refuse(id, &format!("ENOTSUP: no delete {other}")),
                 None => refuse(id, "EINVAL: no d= says what to delete"),
             }
@@ -182,6 +215,17 @@ pub(crate) fn read(body: &[u8]) -> Option<Command> {
             None => refuse(None, "EINVAL: image ID required"),
         },
         Some(action) => refuse(id, &format!("ENOTSUP: no action {action}")),
+    }
+}
+
+/// `r=` rows and `c=` columns, which place an image that has no placeholders; none when either is missing.
+fn cell_span(field: &impl Fn(&str) -> Option<u32>) -> Option<(u16, u16)> {
+    match (field("r="), field("c=")) {
+        (Some(rows), Some(columns)) if rows > 0 && columns > 0 => Some((
+            rows.min(u32::from(u16::MAX)) as u16,
+            columns.min(u32::from(u16::MAX)) as u16,
+        )),
+        _ => None,
     }
 }
 
@@ -216,20 +260,34 @@ struct Header {
     quiet: Quiet,
 }
 
-/// A kitty graphics image, after its data has been decoded and drawn once over the grid's placeholders that reference it.
+/// A kitty graphics image, after its data has been decoded and drawn either where a placement puts it or over the grid's placeholders that name it.
 #[derive(Clone)]
 pub(crate) struct Shown {
     /// The id the program named for it, which a placeholder's foreground color encodes.
     pub id: u32,
-    #[allow(dead_code)]
-    pub cell: (usize, usize),
-    #[allow(dead_code)]
-    pub span: (u16, u16),
     pub image: Arc<RenderImage>,
+    /// Its size in pixels, which a placement without `c=` and `r=` sizes itself by.
+    pub size: (u32, u32),
+}
+
+/// Where an image stands: `a=T` and `a=p` put it at the cursor, and the grid carries it as it carries text, so it scrolls and goes into history with the line it stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Placement {
+    pub image: u32,
+    /// The number `p=` gave it, which a `d=p` names it by; none when the program named none.
+    pub number: Option<u32>,
+    /// The grid line its first row stands on, in the grid's own coordinates.
+    pub line: i32,
+    pub column: usize,
+    /// The rows and columns of cells it covers.
+    pub cells: (u16, u16),
 }
 
 /// How many kitty graphics images a session keeps before it drops its oldest; a program that keeps sending would else grow the cache without bound.
 const IMAGE_LIMIT: usize = 256;
+
+/// How many placements a session keeps; the oldest goes past it, as the oldest image does.
+const PLACEMENT_LIMIT: usize = 256;
 
 /// The images a session holds, by the id a program names, and the chunks still arriving.
 #[derive(Clone, Default)]
@@ -243,6 +301,8 @@ pub(crate) struct Graphics {
     sizes: HashMap<u32, (u32, u32)>,
     /// The header of the last transmission, inherited by continuation chunks.
     last: Option<Header>,
+    /// Where images the terminal placed itself stand, oldest first.
+    placements: Vec<Placement>,
 }
 
 impl Graphics {
@@ -251,7 +311,8 @@ impl Graphics {
         &mut self,
         command: Option<Command>,
         foreground: i32,
-        caret: (usize, usize),
+        caret: (i32, usize),
+        cell: (u16, u16),
     ) -> Option<Vec<u8>> {
         match command? {
             Command::Refuse { id, quiet, why } => {
@@ -259,7 +320,7 @@ impl Graphics {
                 answer(id, quiet.unwrap_or_default(), &why)
             }
             Command::Take { action, quiet } => {
-                let (id, quiet, said) = self.take(action, quiet, foreground, caret)?;
+                let (id, quiet, said) = self.take(action, quiet, foreground, caret, cell)?;
                 answer(id, quiet, said)
             }
         }
@@ -271,7 +332,8 @@ impl Graphics {
         action: Action,
         asked: Option<Quiet>,
         foreground: i32,
-        caret: (usize, usize),
+        caret: (i32, usize),
+        cell: (u16, u16),
     ) -> Option<(Option<u32>, Quiet, &'static str)> {
         let quiet = asked.unwrap_or_default();
         Some(match action {
@@ -283,6 +345,8 @@ impl Graphics {
                 continued,
                 anchor,
                 spanned,
+                number,
+                cells,
                 data,
             } => {
                 // Without `i=` the terminal assigns one: yazi writes its pid mod 0x1000000 into each cell's colour.
@@ -346,71 +410,158 @@ impl Graphics {
                     log::warn!("terminal: kitty graphics image {id} is no {format} pixels");
                     return Some((named, quiet, "EINVAL: the data is no image"));
                 };
-                // A virtual placement (`U=1`, yazi's `a=T,C=1,U=1` among it) waits for the grid's placeholders, so its cell stays (0, 0).
-                let (cell, span) = match (span, anchor) {
-                    (Some(span), _) => ((0, 0), span),
-                    (None, true) => (caret, (0, 0)),
-                    (None, false) => ((0, 0), (0, 0)),
-                };
+                let size = image.size(0);
+                let size = (size.width.0 as u32, size.height.0 as u32);
                 self.images.insert(
                     id,
                     Shown {
                         id,
-                        cell,
-                        span,
                         image: Arc::new(image),
+                        size,
                     },
                 );
                 self.push(id);
+                // A virtual placement waits for the grid's own placeholders; any other `a=T` stands where the cursor does.
+                if anchor && span.is_none() {
+                    self.place(id, number, caret, cells, Some(size), cell);
+                }
                 log::debug!(
-                    "terminal: kitty graphics image {id} holds {}, shown at row {} col {}, span {}x{}",
+                    "terminal: kitty graphics image {id} holds {} pixels, {} by {} worth",
                     pixels.len(),
-                    cell.0,
-                    cell.1,
-                    span.0,
-                    span.1
+                    size.0,
+                    size.1
                 );
                 (named, quiet, "OK")
             }
-            Action::Place { id, .. } => match id {
-                Some(id) if !self.images.contains_key(&id) => {
-                    log::debug!("terminal: kitty graphics places image {id} it never got");
-                    (Some(id), quiet, "ENOENT: image not found")
-                }
-                _ => (id, quiet, "OK"),
+            Action::Place { id, number, cells } => match id {
+                Some(id) => match self.images.get(&id) {
+                    Some(shown) => {
+                        let size = shown.size;
+                        self.place(id, number, caret, cells, Some(size), cell);
+                        (Some(id), quiet, "OK")
+                    }
+                    None => {
+                        log::debug!("terminal: kitty graphics places image {id} it never got");
+                        (Some(id), quiet, "ENOENT: image not found")
+                    }
+                },
+                None => (None, quiet, "EINVAL: image ID required"),
             },
-            Action::Delete { what } => {
+            Action::Delete { at, data } => {
                 log::debug!(
-                    "terminal: it holds {} images before this drop",
-                    self.count()
+                    "terminal: it holds {} images and {} placements before this drop",
+                    self.count(),
+                    self.placements.len()
                 );
-                let id = match what {
-                    // An uppercase letter takes the image's data too; a lowercase one its placements alone, which are the program's own cells.
-                    Take::All { data: true } => {
-                        self.reset();
-                        log::debug!("terminal: kitty graphics cleared every image");
-                        None
-                    }
-                    Take::All { data: false } => None,
-                    Take::Image { id, data: true } => {
-                        self.drop_image(id);
-                        log::debug!("terminal: kitty graphics dropped image {id}");
-                        Some(id)
-                    }
-                    Take::Image { id, data: false } => Some(id),
-                };
+                let id = self.delete(at, data, caret);
                 (id, quiet, "OK")
             }
             Action::Query { id } => (id, quiet, "OK"),
         })
     }
 
-    /// Drops one image and everything the terminal kept for it.
+    /// Puts `image` where the cursor stands, over `cells` cells or over as many as its own pixels take.
+    fn place(
+        &mut self,
+        image: u32,
+        number: Option<u32>,
+        at: (i32, usize),
+        cells: Option<(u16, u16)>,
+        size: Option<(u32, u32)>,
+        cell: (u16, u16),
+    ) {
+        let cells = cells.or_else(|| {
+            let (width, height) = size?;
+            Some((
+                u16::try_from(height.div_ceil(u32::from(cell.1.max(1))).max(1)).unwrap_or(u16::MAX),
+                u16::try_from(width.div_ceil(u32::from(cell.0.max(1))).max(1)).unwrap_or(u16::MAX),
+            ))
+        });
+        let Some(cells) = cells else {
+            log::debug!("terminal: kitty graphics places image {image} with no size to take");
+            return;
+        };
+        log::debug!(
+            "terminal: kitty graphics places image {image} on line {} column {} over {} by {} cells",
+            at.0,
+            at.1,
+            cells.0,
+            cells.1
+        );
+        self.placements.push(Placement {
+            image,
+            number,
+            line: at.0,
+            column: at.1,
+            cells,
+        });
+        if self.placements.len() > PLACEMENT_LIMIT {
+            let old = self.placements.remove(0);
+            log::debug!(
+                "terminal: kitty graphics dropped the oldest placement of image {} at the limit",
+                old.image
+            );
+        }
+    }
+
+    /// Takes what a delete names, and says the image it answers under; `data` takes the images themselves.
+    fn delete(&mut self, at: Where, data: bool, caret: (i32, usize)) -> Option<u32> {
+        let (line, column) = caret;
+        let covers = |placement: &Placement| {
+            let rows = i32::from(placement.cells.0);
+            let columns = placement.cells.1 as usize;
+            (placement.line..placement.line + rows).contains(&line)
+                && (placement.column..placement.column + columns).contains(&column)
+        };
+        let (kept, gone): (Vec<Placement>, Vec<Placement>) = match at {
+            Where::All => (Vec::new(), std::mem::take(&mut self.placements)),
+            Where::Image(id) => std::mem::take(&mut self.placements)
+                .into_iter()
+                .partition(|placement| placement.image != id),
+            Where::Placement(number) => std::mem::take(&mut self.placements)
+                .into_iter()
+                .partition(|placement| placement.number != Some(number)),
+            Where::Cursor => std::mem::take(&mut self.placements)
+                .into_iter()
+                .partition(|placement| !covers(placement)),
+        };
+        self.placements = kept;
+        let mut images: Vec<u32> = gone.iter().map(|placement| placement.image).collect();
+        images.sort_unstable();
+        images.dedup();
+        match (at, data) {
+            // `d=A` takes every image, with or without a placement to its name.
+            (Where::All, true) => self.reset(),
+            (Where::Image(id), true) => self.drop_image(id),
+            (_, true) => {
+                for image in &images {
+                    self.drop_image(*image);
+                }
+            }
+            (_, false) => {}
+        }
+        log::debug!(
+            "terminal: kitty graphics deleted {} placements{}",
+            gone.len(),
+            if data { ", their images too" } else { "" }
+        );
+        match at {
+            Where::Image(id) => Some(id),
+            Where::Placement(number) => gone
+                .iter()
+                .find(|placement| placement.number == Some(number))
+                .map(|placement| placement.image),
+            _ => None,
+        }
+    }
+
+    /// Drops one image, and every placement it stood in.
     fn drop_image(&mut self, id: u32) {
         self.images.remove(&id);
         self.chunks.remove(&id);
         self.sizes.remove(&id);
         self.seen.retain(|seen| *seen != id);
+        self.placements.retain(|placement| placement.image != id);
     }
 
     /// Notes `id` as the newest image and drops the oldest past the limit.
@@ -427,6 +578,7 @@ impl Graphics {
             }
             self.images.remove(&old);
             self.chunks.remove(&old);
+            self.placements.retain(|placement| placement.image != old);
             log::debug!("terminal: kitty graphics dropped oldest image {old} at the limit");
         }
     }
@@ -436,9 +588,16 @@ impl Graphics {
         self.images.len()
     }
 
-    /// The images waiting to be drawn, each with the cell it stands in.
+    /// The images waiting to be drawn, for the placeholders that name them.
     pub fn shown(&self) -> impl Iterator<Item = &Shown> {
         self.images.values()
+    }
+
+    /// The placements the terminal made, each with the image it shows.
+    pub fn placed(&self) -> impl Iterator<Item = (&Placement, &Shown)> {
+        self.placements
+            .iter()
+            .filter_map(|placement| Some((placement, self.images.get(&placement.image)?)))
     }
 
     /// Drops every image, for a full reset or the view's close.
@@ -447,6 +606,7 @@ impl Graphics {
         self.chunks.clear();
         self.sizes.clear();
         self.seen.clear();
+        self.placements.clear();
         self.last = None;
     }
 }

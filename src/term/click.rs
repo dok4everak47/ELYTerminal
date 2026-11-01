@@ -45,6 +45,7 @@ impl Shell {
 }
 
 /// Where the cursor stands on the screen, its row counted from the top of what shows.
+#[cfg(test)]
 pub fn caret<T>(term: &Term<T>) -> Point {
     let grid = term.grid();
     Point::new(

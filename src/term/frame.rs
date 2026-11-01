@@ -40,6 +40,8 @@ pub struct Style {
 /// One screen line: a char per cell, and style runs over its bytes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
+    /// The grid line it shows, in the grid's own coordinates, so an image placed on it can find it.
+    pub line: i32,
     pub text: String,
     pub runs: Vec<(usize, Style)>,
     /// Cells painted on their own at their column: combining clusters and drawn characters.
@@ -116,6 +118,8 @@ pub fn frame_into<T: EventListener>(
         out.rows.push(Row::default());
     }
     for row in &mut out.rows {
+        // A line no placement stands on, until a cell of the row names its own.
+        row.line = i32::MIN;
         row.text.clear();
         row.runs.clear();
         row.alone.clear();
@@ -126,6 +130,7 @@ pub fn frame_into<T: EventListener>(
     for indexed in content.display_iter {
         let (point, cell) = (indexed.point, indexed.cell);
         let row = (point.line.0 + offset) as usize;
+        out.rows[row].line = point.line.0;
         let mut look = style(cell, ink, content.colors);
         let covers = |contains: &dyn Fn(Point) -> bool| {
             let (line, column) = (point.line, point.column);

@@ -25,6 +25,10 @@ pub(super) const GRAPHIC: usize = 0x1_0000;
 /// A pty whose reader shows each byte to its scanners before the parser.
 pub(crate) struct Tapped<P> {
     pub inner: P,
+    /// The bytes read but not handed over yet, kept from the first graphics sequence on.
+    carry: Vec<u8>,
+    /// The graphics actions whose own bytes the parser has not read yet; they go when it has.
+    pending: Vec<Vec<u8>>,
     scanner: Osc,
     modes: modes::Scanner,
     prompts: Prompts,
@@ -41,6 +45,8 @@ impl<P> Tapped<P> {
     pub fn new(inner: P, events: UnboundedSender<PtyEvent>, pid: u32) -> Self {
         Self {
             inner,
+            carry: Vec::new(),
+            pending: Vec::new(),
             scanner: Osc::default(),
             modes: modes::Scanner::default(),
             prompts: Prompts::default(),
@@ -56,32 +62,61 @@ impl<P> Tapped<P> {
 
 impl<P: EventedReadWrite> io::Read for Tapped<P> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // What a rewrite adds stays inside the buffer, with room for the held sequence's own.
-        let room = buf
-            .len()
-            .saturating_sub(self.prompts.held() + prompts::SLACK);
-        let take = room / prompts::GROWTH;
-        if take == 0 {
-            return Ok(0);
+        // The parser has read what the last read returned, so an image placed before these bytes and after them now stands where the program put it.
+        for body in std::mem::take(&mut self.pending) {
+            if self
+                .events
+                .unbounded_send(PtyEvent::Graphics(body))
+                .is_err()
+            {
+                log::debug!(
+                    "pty {}: a graphics action after its session closed",
+                    self.pid
+                );
+            }
         }
-        let count = self.inner.reader().read(&mut buf[..take])?;
-        let read = &buf[..count];
+        if self.carry.is_empty() {
+            // What a rewrite adds stays inside the buffer, with room for the held sequence's own.
+            let room = buf
+                .len()
+                .saturating_sub(self.prompts.held() + prompts::SLACK);
+            let take = room / prompts::GROWTH;
+            if take == 0 {
+                return Ok(0);
+            }
+            let count = self.inner.reader().read(&mut buf[..take])?;
+            self.carry.extend_from_slice(&buf[..count]);
+        }
+        // Only the bytes up to the first graphics sequence go out now: the parser must stand where the program put it before the image is placed.
+        let cut = drawing(&self.carry).unwrap_or(self.carry.len());
+        let read: Vec<u8> = self.carry.drain(..cut).collect();
+        buf[..read.len()].copy_from_slice(&read);
+        let read = &buf[..read.len()];
         let (events, pid, last) = (&self.events, self.pid, &mut self.last);
         let (kitty, titles, drawings) = (&mut self.kitty, &mut self.titles, &mut self.drawings);
         self.scanner.feed(read, &mut |found| {
             report(found, events, pid, last, kitty, titles, drawings)
         });
         self.modes.feed(read).send(events, pid);
-        let out = self.prompts.pass(&buf[..count]);
+        let out = self.prompts.pass(read);
         buf[..out.len()].copy_from_slice(out);
-        // Now the grid will read these bytes, so the cursor will have reached the cell named before them.
-        for body in std::mem::take(&mut self.drawings) {
-            if events.unbounded_send(PtyEvent::Graphics(body)).is_err() {
-                log::debug!("pty {pid}: a graphics action after its session closed");
-            }
-        }
+        self.pending.append(drawings);
         Ok(out.len())
     }
+}
+
+/// Where the first kitty graphics sequence in `bytes` ends, its introducer and body included; none when it holds none whole.
+fn drawing(bytes: &[u8]) -> Option<usize> {
+    let start = bytes.windows(3).position(|window| window == b"\x1b_G")? + 3;
+    let mut at = start;
+    while at < bytes.len() {
+        match bytes[at] {
+            0x07 => return Some(at + 1),
+            0x1b if bytes.get(at + 1) == Some(&b'\\') => return Some(at + 2),
+            _ => at += 1,
+        }
+    }
+    None
 }
 
 /// Sends the session what the scanner found: a full reset, a title, a mark, a program's status or ask, or a folder.
