@@ -459,6 +459,9 @@ impl Render for Workspace {
                     cx.propagate();
                 }
             }))
+            .when(self.quit_requested, |root| {
+                root.on_key_down(cx.listener(Self::quit_on_enter))
+            })
             .children(self.quit_dialog(cx))
             .child(
                 ResizeBorder::new()
