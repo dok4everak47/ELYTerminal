@@ -34,6 +34,7 @@ use crate::{
 
 mod column;
 mod events;
+mod quit;
 mod sessions;
 pub(crate) mod sigil;
 mod ticking;
@@ -119,6 +120,8 @@ pub struct Workspace {
     menu_seq: u64,
     /// The session whose title a field stands in for, while it does.
     rename: Option<Renaming>,
+    /// True while the quit confirmation is showing, so a press quits.
+    quit_requested: bool,
     /// Draws the window at each step of the status marks while one shown moves.
     ticking: Option<(Duration, Task<()>)>,
     _settings: Subscription,
@@ -155,6 +158,7 @@ impl Workspace {
             menu: None,
             menu_seq: 0,
             rename: None,
+            quit_requested: false,
             ticking: None,
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
@@ -455,6 +459,7 @@ impl Render for Workspace {
                     cx.propagate();
                 }
             }))
+            .children(self.quit_dialog(cx))
             .child(
                 ResizeBorder::new()
                     .when(self.background.see_through(), ResizeBorder::glass)

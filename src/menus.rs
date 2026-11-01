@@ -4,7 +4,7 @@ use gpui::{App, InteractiveElement, KeyBinding, Menu, MenuItem, OsAction, action
 use crate::{
     settings::window::OpenSettings,
     term::{input::Find, zoom},
-    workspace::{CloseSession, NewSession, TogglePanel, ToggleSessions},
+    workspace::{CloseSession, NewSession, TogglePanel, ToggleSessions, Workspace},
 };
 
 actions!(
@@ -86,8 +86,28 @@ pub fn init(cx: &mut App) {
     }
     cx.set_global(zoom::Enlarged::default());
     cx.on_action(|_: &Quit, cx| {
-        log::info!("app: quit asked");
-        cx.quit();
+        // A terminal window shows the confirmation; none means settings alone, so quit now.
+        let window = cx
+            .active_window()
+            .and_then(|window| window.downcast::<Workspace>())
+            .or_else(|| {
+                cx.windows()
+                    .into_iter()
+                    .find_map(|window| window.downcast::<Workspace>())
+            });
+        match window {
+            Some(window) => {
+                log::info!("app: quit asked; confirming");
+                // A menu dispatches inside the window's own update, so this waits for it.
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |this, _, cx| this.request_quit(cx));
+                });
+            }
+            None => {
+                log::info!("app: quit asked, no terminal window; quitting");
+                cx.quit();
+            }
+        }
     });
     cx.on_action(|_: &Bigger, cx| zoom::step(Some(1.0), cx));
     cx.on_action(|_: &Smaller, cx| zoom::step(Some(-1.0), cx));
