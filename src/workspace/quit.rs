@@ -85,7 +85,7 @@ impl Workspace {
                 .border_color(ring)
                 .child(
                     Button::new("quit-accept", "Quit")
-                        .variant(ButtonVariant::Primary)
+                        .variant(ButtonVariant::Danger)
                         .on_click(move |_, window, cx| {
                             close(window, cx);
                             quit(cx);
