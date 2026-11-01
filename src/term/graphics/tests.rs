@@ -21,45 +21,64 @@ const PNG: [u8; 77] = [
 fn reads_each_action_the_terminal_takes() {
     assert!(matches!(
         read(b"i=1,a=t,f=32;"),
-        Some(Action::Transmit {
-            id: Some(1),
-            format: 32,
+        Some(Command::Take {
+            action: Action::Transmit {
+                id: Some(1),
+                format: 32,
+                ..
+            },
             ..
         })
     ));
     assert!(matches!(
         read(b"i=2,a=p"),
-        Some(Action::Place { id: Some(2) })
+        Some(Command::Take {
+            action: Action::Place { id: Some(2) },
+            ..
+        })
     ));
     assert!(matches!(
         read(b"a=d,d=3"),
-        Some(Action::Delete {
-            id: Some(3),
-            all: false
+        Some(Command::Take {
+            action: Action::Delete {
+                id: Some(3),
+                all: false
+            },
+            ..
         })
     ));
     assert!(matches!(
         read(b"a=d"),
-        Some(Action::Delete {
-            id: None,
-            all: true
+        Some(Command::Take {
+            action: Action::Delete {
+                id: None,
+                all: true
+            },
+            ..
         })
     ));
     assert!(matches!(
         read(b"i=9,a=q"),
-        Some(Action::Query { id: Some(9) })
+        Some(Command::Take {
+            action: Action::Query { id: Some(9) },
+            ..
+        })
     ));
-    assert!(read(b"i=1,a=c").is_none());
+    assert!(
+        matches!(read(b"i=1,a=c"), Some(Command::Refuse { .. })),
+        "an action this terminal does not do is refused, not dropped"
+    );
 }
 
 /// The body the scanner hands `read`, after `ESC _ G` opens the APC; `G` is still in it.
 fn graphics_reply(body: &str) -> String {
-    String::from_utf8(
-        Graphics::default()
-            .apply(read(body.as_bytes()), 0, (0, 0))
-            .expect("a query replies"),
-    )
-    .expect("utf-8")
+    reply_to(body).expect("it answers")
+}
+
+/// What the terminal answers `body` with; none when it says nothing.
+fn reply_to(body: &str) -> Option<String> {
+    let said = Graphics::default().apply(read(body.as_bytes()), 0, (0, 0))?;
+    Some(String::from_utf8(said).expect("utf-8"))
 }
 
 /// Every image it holds; the tests read the one they built.
@@ -247,4 +266,99 @@ fn a_span_survives_its_continuation_chunks() {
         "yazi names no r= or c=; the placeholders say"
     );
     assert_eq!(held[0].cell, (0, 0), "it never anchors at the cursor");
+}
+
+#[test]
+fn every_command_that_names_an_id_is_answered() {
+    assert_eq!(
+        graphics_reply("i=7,a=q"),
+        "\x1b_Gi=7;OK\x1b\\",
+        "a query says the protocol stands"
+    );
+    assert_eq!(
+        graphics_reply("i=3,a=c"),
+        "\x1b_Gi=3;ENOTSUP: no action c\x1b\\",
+        "an action this terminal does not do names itself"
+    );
+    assert_eq!(
+        graphics_reply("i=4,a=p"),
+        "\x1b_Gi=4;ENOENT: image not found\x1b\\",
+        "a place of an image it never held"
+    );
+    assert_eq!(
+        graphics_reply("i=5,a=t,f=32;AAAA"),
+        "\x1b_Gi=5;EINVAL: the data is no image\x1b\\",
+        "three bytes are no 2 by 2 image"
+    );
+    assert_eq!(
+        graphics_reply("i=6,a=t,f=32;"),
+        "\x1b_Gi=6;EINVAL: image data incomplete\x1b\\",
+        "a transmission of no data"
+    );
+    assert_eq!(
+        graphics_reply("i=8,a=t,f=32;no base64!"),
+        "\x1b_Gi=8;EINVAL: the data is no base64\x1b\\"
+    );
+}
+
+#[test]
+fn a_command_that_names_no_id_is_answered_nothing() {
+    assert!(
+        reply_to("a=d").is_none(),
+        "a delete of every image names no id"
+    );
+    assert!(
+        reply_to("a=t,f=32;AAAA").is_none(),
+        "an image the terminal names itself carries the foreground's pid, no id a program could use"
+    );
+    assert!(
+        reply_to("a=c").is_none(),
+        "a refusal that could name no id answers none"
+    );
+}
+
+#[test]
+fn quiet_leaves_out_the_answers_it_names() {
+    assert!(
+        reply_to("i=1,a=q,q=1").is_none(),
+        "q=1 silences the OK a command earned"
+    );
+    assert!(
+        reply_to("i=1,a=c,q=1").is_some(),
+        "q=1 leaves a failure its answer"
+    );
+    assert!(reply_to("i=1,a=q,q=2").is_none());
+    assert!(
+        reply_to("i=1,a=c,q=2").is_none(),
+        "q=2 silences a failure too"
+    );
+    assert!(
+        reply_to("i=1,a=q,q=9").is_none(),
+        "past two is silence, as kitty reads it"
+    );
+}
+
+#[test]
+fn a_chunked_transmission_is_answered_once_at_its_end() {
+    let mut graphics = Graphics::default();
+    let pixels = rgba();
+    let (first, last) = (STANDARD.encode(&pixels[..8]), STANDARD.encode(&pixels[8..]));
+    assert!(
+        graphics
+            .apply(
+                read(format!("i=2,a=t,f=32,s=2,v=2,m=1;{first}").as_bytes()),
+                0,
+                (0, 0)
+            )
+            .is_none(),
+        "a chunk in flight answers nothing"
+    );
+    let said = graphics
+        .apply(read(format!("m=0;{last}").as_bytes()), 0, (0, 0))
+        .expect("the chunk that ends it answers");
+    assert_eq!(
+        String::from_utf8(said).expect("utf-8"),
+        "\x1b_Gi=2;OK\x1b\\",
+        "under the id its first chunk named"
+    );
 }

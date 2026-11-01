@@ -42,8 +42,43 @@ pub(crate) enum Action {
     Query { id: Option<u32> },
 }
 
-/// Reads an action out of a scanned APC body; none for one the terminal takes no part in.
-pub(crate) fn read(body: &[u8]) -> Option<Action> {
+/// How much of an answer a program asked for, as kitty's `q` reads: the reply to a command that worked, errors alone, or none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Quiet {
+    #[default]
+    No,
+    /// `q=1`: a command that worked is answered nothing.
+    Ok,
+    /// `q=2`, and every value past it: nothing is answered, a failure too.
+    All,
+}
+
+impl Quiet {
+    fn of(value: Option<u32>) -> Self {
+        match value {
+            None | Some(0) => Quiet::No,
+            Some(1) => Quiet::Ok,
+            Some(_) => Quiet::All,
+        }
+    }
+}
+
+/// What a graphics sequence asked for, or what this terminal cannot take of it.
+pub(crate) enum Command {
+    Take {
+        action: Action,
+        quiet: Quiet,
+    },
+    /// A sequence it does not do, or one whose data it cannot read; `why` names the code the spec gives, then the reason.
+    Refuse {
+        id: Option<u32>,
+        quiet: Quiet,
+        why: String,
+    },
+}
+
+/// Reads an action out of a scanned APC body; none for an empty one.
+pub(crate) fn read(body: &[u8]) -> Option<Command> {
     // The kitty graphics introducer `G` (0x47) starts the APC body; the fields follow it.
     let body = body.strip_prefix(b"G").unwrap_or(body);
     let text = String::from_utf8_lossy(body);
@@ -61,7 +96,15 @@ pub(crate) fn read(body: &[u8]) -> Option<Action> {
         .split(',')
         .find_map(|field| field.strip_prefix("a="))
         .map(|value| value.trim());
-    let id = field("i=");
+    let (id, quiet) = (field("i="), Quiet::of(field("q=")));
+    let take = |action: Action| Some(Command::Take { action, quiet });
+    let refuse = |id: Option<u32>, why: &str| {
+        Some(Command::Refuse {
+            id,
+            quiet,
+            why: why.to_owned(),
+        })
+    };
     match action {
         // An omitted action is a continuation chunk, whose fields arrive on the first alone.
         None | Some("T") | Some("t") => {
@@ -72,10 +115,9 @@ pub(crate) fn read(body: &[u8]) -> Option<Action> {
                 (Some(width), Some(height)) if width != 0 && height != 0 => Some((width, height)),
                 _ => None,
             };
-            let bytes = decode(data);
-            if bytes.is_none() {
-                log::warn!("pty: a kitty graphics chunk is no base64");
-            }
+            let Some(bytes) = decode(data) else {
+                return refuse(id, "EINVAL: the data is no base64");
+            };
             // `T` displays the image where the cursor stands; no action letter is a continuation.
             let anchor = matches!(action, None | Some("T") | Some("t"));
             let spanned = (field("U=") == Some(1)).then(|| {
@@ -84,7 +126,7 @@ pub(crate) fn read(body: &[u8]) -> Option<Action> {
                     field("c=").unwrap_or(0) as u16,
                 )
             });
-            Some(Action::Transmit {
+            take(Action::Transmit {
                 id,
                 format,
                 size,
@@ -92,20 +134,23 @@ pub(crate) fn read(body: &[u8]) -> Option<Action> {
                 continued: action.is_none(),
                 anchor,
                 spanned,
-                data: bytes.unwrap_or_default(),
+                data: bytes,
             })
         }
-        Some("p") => id.map(|id| Action::Place { id: Some(id) }),
-        Some("d") => Some(Action::Delete {
+        Some("p") => match id {
+            Some(id) => take(Action::Place { id: Some(id) }),
+            None => refuse(None, "EINVAL: image ID required"),
+        },
+        Some("d") => take(Action::Delete {
             // `d` names the image to drop; without it the terminal drops every image.
             id: field("d="),
             all: field("d=").is_none(),
         }),
-        Some("q") => id.map(|id| Action::Query { id: Some(id) }),
-        Some(action) => {
-            log::debug!("pty: kitty graphics action {action} is not taken");
-            None
-        }
+        Some("q") => match id {
+            Some(id) => take(Action::Query { id: Some(id) }),
+            None => refuse(None, "EINVAL: image ID required"),
+        },
+        Some(action) => refuse(id, &format!("ENOTSUP: no action {action}")),
     }
 }
 
@@ -114,10 +159,21 @@ fn decode(data: &str) -> Option<Vec<u8>> {
     STANDARD.decode(data.trim_end()).ok()
 }
 
+/// The answer a command earns: nothing when it named no id, when `q` leaves it out, or when it says `OK` and `q=1` keeps that to itself.
+fn answer(id: Option<u32>, quiet: Quiet, said: &str) -> Option<Vec<u8>> {
+    let id = id?;
+    if quiet == Quiet::All || (quiet == Quiet::Ok && said == "OK") {
+        return None;
+    }
+    Some(format!("\x1b_Gi={id};{said}\x1b\\").into_bytes())
+}
+
 /// A transmission's header, kept so continuation chunks may inherit it.
 #[derive(Clone, Copy)]
 struct Header {
     id: u32,
+    /// The id the program wrote; none when the terminal named the image, since its id is the foreground's pid.
+    named: Option<u32>,
     format: u8,
     size: Option<(u32, u32)>,
     /// `U=1`'s rows and columns, when the transmission is a virtual placement.
@@ -126,8 +182,7 @@ struct Header {
     anchor: bool,
 }
 
-/// An image shown: where it stands, and how many cells it covers when the program names it.
-/// A kitty graphics image, after its data has been decoded from base64 and drawn once over the grid's placeholders that reference it.
+/// A kitty graphics image, after its data has been decoded and drawn once over the grid's placeholders that reference it.
 #[derive(Clone)]
 pub(crate) struct Shown {
     /// The id the program named for it, which a placeholder's foreground color encodes.
@@ -157,15 +212,33 @@ pub(crate) struct Graphics {
 }
 
 impl Graphics {
-    /// Applies an action: stores an image, drops one named, or replies to a query. `foreground` is the pid yazi gives images it sends without an `i=`; `caret` is where the cursor stands, where `a=T` shows it.
+    /// Applies a command, and answers the program that named an id; `foreground` is the pid yazi gives images it sends without an `i=`, and `caret` is where the cursor stands, where `a=T` shows it.
     pub fn apply(
         &mut self,
-        action: Option<Action>,
+        command: Option<Command>,
         foreground: i32,
         caret: (usize, usize),
     ) -> Option<Vec<u8>> {
-        let action = action?;
-        match action {
+        match command? {
+            Command::Refuse { id, quiet, why } => {
+                log::warn!("terminal: kitty graphics cannot take one: {why}");
+                answer(id, quiet, &why)
+            }
+            Command::Take { action, quiet } => {
+                let (id, said) = self.take(action, foreground, caret)?;
+                answer(id, quiet, said)
+            }
+        }
+    }
+
+    /// Takes one action: the id to answer under, when it is answered at all, and what the answer says of it.
+    fn take(
+        &mut self,
+        action: Action,
+        foreground: i32,
+        caret: (usize, usize),
+    ) -> Option<(Option<u32>, &'static str)> {
+        Some(match action {
             Action::Transmit {
                 id,
                 format,
@@ -176,9 +249,6 @@ impl Graphics {
                 spanned,
                 data,
             } => {
-                if data.is_empty() && !more {
-                    return None;
-                }
                 // Without `i=` the terminal assigns one: yazi writes its pid mod 0x1000000 into each cell's colour.
                 let assigned = (foreground as u32) % 0x1000000;
                 // Only a chunk with no action letter inherits the last header; `a=T` with no `i=` is a new image of its own.
@@ -186,22 +256,19 @@ impl Graphics {
                 let header = match id {
                     Some(id) => Header {
                         id,
+                        named: Some(id),
                         format,
                         size,
                         span,
                         anchor: anchored,
                     },
-                    // A continuation inherits the last header whole: a bare `m=` block carries
-                    // no action letter, and the anchor its first block named stays the one.
-                    None if continued => self.last.unwrap_or(Header {
-                        id: assigned,
-                        format,
-                        size,
-                        span,
-                        anchor: anchored,
-                    }),
+                    // A continuation inherits the last header whole: a bare `m=` block carries no action letter.
+                    None if continued && self.last.is_some() => {
+                        self.last.expect("a header to inherit")
+                    }
                     None => Header {
                         id: assigned,
+                        named: None,
                         format,
                         size,
                         span,
@@ -209,13 +276,14 @@ impl Graphics {
                     },
                 };
                 self.last = Some(header);
-                let (id, format, size, span, anchor) = (
-                    header.id,
-                    header.format,
-                    header.size,
-                    header.span,
-                    header.anchor,
-                );
+                let Header {
+                    id,
+                    named,
+                    format,
+                    size,
+                    span,
+                    anchor,
+                } = header;
                 if let Some(size) = size {
                     self.sizes.insert(id, size);
                 }
@@ -226,56 +294,46 @@ impl Graphics {
                 }
                 let pixels = self.chunks.remove(&id).unwrap_or_default();
                 let size = self.sizes.remove(&id);
-                match image(&pixels, format, size) {
-                    Some(image) => {
-                        // A virtual placement (`U=1`, yazi's `a=T,C=1,U=1` among it) waits for
-                        // the grid's placeholders to say where it stands, so its cell stays (0, 0).
-                        // A plain `a=T` shows it where the cursor stands.
-                        // A virtual placement (`U=1`, yazi's `a=T,C=1,U=1` among it) waits for
-                        // the grid's placeholders to say where it stands, so its cell stays (0, 0).
-                        // A plain `a=T` shows it where the cursor stands.
-                        // A virtual placement keeps a span of (0, 0) when it named no
-                        // rows and columns: its cell stays (0, 0) either way, and the
-                        // grid's placeholders say where it stands.
-                        let (cell, span) = match (span, anchor) {
-                            (Some(span), _) => ((0, 0), span),
-                            (None, true) => (caret, (0, 0)),
-                            (None, false) => ((0, 0), (0, 0)),
-                        };
-                        self.images.insert(
-                            id,
-                            Shown {
-                                id,
-                                cell,
-                                span,
-                                image: Arc::new(image),
-                            },
-                        );
-                        self.push(id);
-                        log::debug!(
-                            "terminal: kitty graphics image {id} holds {}, shown at row {} col {}, span {}x{}",
-                            pixels.len(),
-                            cell.0,
-                            cell.1,
-                            span.0,
-                            span.1
-                        );
-                    }
-                    None => log::warn!(
-                        "terminal: kitty graphics image {id} is no {format} pixels",
-                        id = id
-                    ),
+                if pixels.is_empty() {
+                    return Some((named, "EINVAL: image data incomplete"));
                 }
-                None
+                let Some(image) = image(&pixels, format, size) else {
+                    log::warn!("terminal: kitty graphics image {id} is no {format} pixels");
+                    return Some((named, "EINVAL: the data is no image"));
+                };
+                // A virtual placement (`U=1`, yazi's `a=T,C=1,U=1` among it) waits for the grid's placeholders, so its cell stays (0, 0).
+                let (cell, span) = match (span, anchor) {
+                    (Some(span), _) => ((0, 0), span),
+                    (None, true) => (caret, (0, 0)),
+                    (None, false) => ((0, 0), (0, 0)),
+                };
+                self.images.insert(
+                    id,
+                    Shown {
+                        id,
+                        cell,
+                        span,
+                        image: Arc::new(image),
+                    },
+                );
+                self.push(id);
+                log::debug!(
+                    "terminal: kitty graphics image {id} holds {}, shown at row {} col {}, span {}x{}",
+                    pixels.len(),
+                    cell.0,
+                    cell.1,
+                    span.0,
+                    span.1
+                );
+                (named, "OK")
             }
-            Action::Place { id, .. } => {
-                if let Some(id) = id
-                    && !self.images.contains_key(&id)
-                {
+            Action::Place { id, .. } => match id {
+                Some(id) if !self.images.contains_key(&id) => {
                     log::debug!("terminal: kitty graphics places image {id} it never got");
+                    (Some(id), "ENOENT: image not found")
                 }
-                None
-            }
+                _ => (id, "OK"),
+            },
             Action::Delete { id, all } => {
                 log::debug!(
                     "terminal: it holds {} images before this drop",
@@ -292,13 +350,10 @@ impl Graphics {
                     self.seen.retain(|seen| *seen != id);
                     log::debug!("terminal: kitty graphics dropped image {id}");
                 }
-                None
+                (id, "OK")
             }
-            Action::Query { id } => {
-                let id = id.unwrap_or(0);
-                Some(format!("\x1b_Gi={id};OK\x1b\\").into_bytes())
-            }
-        }
+            Action::Query { id } => (id, "OK"),
+        })
     }
 
     /// Notes `id` as the newest image and drops the oldest past the limit.
