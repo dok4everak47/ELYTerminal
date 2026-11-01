@@ -380,7 +380,7 @@ fn yazi_transmits_and_the_terminal_anchors_it() {
     });
     use crate::term::graphics::{self, Graphics};
     let mut graphics = Graphics::default();
-    let reply = graphics.apply(graphics::read(&bodies.remove(0)), 0, (9, 4), (5, 10));
+    let reply = graphics.apply(graphics::read(&bodies.remove(0)), 0, (9, 4));
     assert!(reply.is_none(), "a transmit asks no reply");
     let held: Vec<_> = graphics.shown().collect();
     assert_eq!(held.len(), 1, "the image is stored whole");
@@ -390,9 +390,8 @@ fn yazi_transmits_and_the_terminal_anchors_it() {
     assert_eq!(placed.len(), 1, "`a=T` places it");
     assert_eq!((placed[0].line, placed[0].column), (9, 4), "at the cursor");
     assert_eq!(
-        placed[0].cells,
-        (1, 1),
-        "two pixels take one 5 by 10 pixel cell"
+        placed[0].cells, None,
+        "it named no cells, so its own pixels decide them"
     );
 }
 
@@ -474,5 +473,28 @@ fn a_title_s_body_holds_65536_bytes_and_another_s_4096() {
     assert!(
         scan(&[&osc("7", MOST - 1)]).is_empty(),
         "another stays at 4096"
+    );
+}
+
+#[test]
+fn a_reset_takes_the_images_the_read_carried_before_it() {
+    use futures::channel::mpsc::unbounded;
+
+    let (events, _channel) = unbounded();
+    let (mut kitty, mut titles) = (notify::Kitty::default(), Titles::default());
+    let mut last = None;
+    let mut drawings = vec![b"Gi=1,a=t,f=32;AAAA".to_vec()];
+    super::report(
+        Found::Reset,
+        &events,
+        1,
+        &mut last,
+        &mut kitty,
+        &mut titles,
+        &mut drawings,
+    );
+    assert!(
+        drawings.is_empty(),
+        "an image found before the reset goes with the terminal it resets"
     );
 }

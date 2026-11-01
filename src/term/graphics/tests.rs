@@ -81,7 +81,7 @@ fn apply(
     foreground: i32,
     caret: (i32, usize),
 ) -> Option<Vec<u8>> {
-    graphics.apply(command, foreground, caret, (8, 16))
+    graphics.apply(command, foreground, caret)
 }
 
 /// The body the scanner hands `read`, after `ESC _ G` opens the APC; `G` is still in it.
@@ -100,8 +100,11 @@ fn images(graphics: &Graphics) -> Vec<&Shown> {
     graphics.shown().collect()
 }
 
-/// Where it placed images itself, as image, number, line, column, rows and columns.
-fn placed(graphics: &Graphics) -> Vec<(u32, Option<u32>, i32, usize, u16, u16)> {
+/// A placement as the tests read it: image, number, line, column and the cells it named.
+type At = (u32, Option<u32>, i32, usize, Option<(u16, u16)>);
+
+/// Where it placed images itself.
+fn placed(graphics: &Graphics) -> Vec<At> {
     graphics
         .placed()
         .map(|(placement, _)| {
@@ -110,8 +113,7 @@ fn placed(graphics: &Graphics) -> Vec<(u32, Option<u32>, i32, usize, u16, u16)> 
                 placement.number,
                 placement.line,
                 placement.column,
-                placement.cells.0,
-                placement.cells.1,
+                placement.cells,
             )
         })
         .collect()
@@ -157,8 +159,8 @@ fn chunks_build_an_image_as_they_arrive() {
     assert_eq!((pixels.width.0, pixels.height.0), (2, 2));
     assert_eq!(
         placed(&graphics),
-        vec![(1, None, 4, 7, 1, 1)],
-        "`a=T` stands where the cursor stood, one cell of this terminal's 8 by 16 pixels"
+        vec![(1, None, 4, 7, None)],
+        "`a=T` stands where the cursor stood; its own pixels decide the cells it takes"
     );
     // A delete drops it.
     apply(&mut graphics, read(b"a=d,d=I,i=1"), 0, (0, 0));
@@ -194,7 +196,7 @@ fn a_transmit_with_no_id_takes_no_header_from_the_image_before_it() {
         .into_iter()
         .find(|at| at.2 == 6 && at.3 == 4)
         .expect("the second stands where its own cursor stood");
-    assert_eq!(second.4, 1, "two pixels are one 16-pixel row");
+    assert_eq!(second.4, None, "it named no cells, so its pixels decide");
     let size = held
         .iter()
         .find(|shown| shown.id == second.0)
@@ -278,7 +280,7 @@ fn yazi_transmits_without_an_id_and_gets_the_foreground_pid() {
     assert_eq!((size.width.0, size.height.0), (3, 4));
     assert_eq!(
         placed(&graphics),
-        vec![(pixels.id, None, 2, 5, 1, 1)],
+        vec![(pixels.id, None, 2, 5, None)],
         "it stands where the cursor stood"
     );
 }
@@ -313,7 +315,7 @@ fn a_plain_transmit_keeps_no_span() {
     );
     assert_eq!(
         placed(&graphics),
-        vec![(images(&graphics)[0].id, None, 8, 8, 1, 1)],
+        vec![(images(&graphics)[0].id, None, 8, 8, None)],
         "no `U=1`, so it stands at the cursor over one cell"
     );
 }
@@ -525,7 +527,7 @@ fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
 
 /// Sends one sequence to `graphics`, as a program would.
 fn send(graphics: &mut Graphics, body: &str) -> Option<Vec<u8>> {
-    graphics.apply(read(body.as_bytes()), 0, (0, 0), (8, 16))
+    graphics.apply(read(body.as_bytes()), 0, (0, 0))
 }
 
 #[test]
@@ -573,13 +575,11 @@ fn two_placed(graphics: &mut Graphics) {
         read(format!("i=1,a=T,f=100,p=11;{png}").as_bytes()),
         0,
         (3, 5),
-        (8, 16),
     );
     graphics.apply(
         read(format!("i=2,a=T,f=100,p=22;{png}").as_bytes()),
         0,
         (9, 20),
-        (8, 16),
     );
 }
 
@@ -588,7 +588,7 @@ fn a_delete_by_cell_takes_the_placement_that_covers_it() {
     let mut graphics = Graphics::default();
     two_placed(&mut graphics);
     assert_eq!(placed(&graphics).len(), 2);
-    graphics.apply(read(b"a=d,d=c"), 0, (9, 20), (8, 16));
+    graphics.apply(read(b"a=d,d=c"), 0, (9, 20));
     let left = placed(&graphics);
     assert_eq!(left.len(), 1, "only the placement under the cursor goes");
     assert_eq!(left[0].0, 1, "and it is the other one");
@@ -603,11 +603,11 @@ fn a_delete_by_cell_takes_the_placement_that_covers_it() {
 fn a_delete_by_number_takes_one_placement() {
     let mut graphics = Graphics::default();
     two_placed(&mut graphics);
-    graphics.apply(read(b"a=d,d=p,p=11"), 0, (0, 0), (8, 16));
+    graphics.apply(read(b"a=d,d=p,p=11"), 0, (0, 0));
     let left = placed(&graphics);
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].1, Some(22), "the numbered one went");
-    graphics.apply(read(b"a=d,d=P,p=22"), 0, (0, 0), (8, 16));
+    graphics.apply(read(b"a=d,d=P,p=22"), 0, (0, 0));
     assert!(placed(&graphics).is_empty());
     let held = images(&graphics);
     assert_eq!(held.len(), 1, "the image of placement 22 went with it");
@@ -615,10 +615,29 @@ fn a_delete_by_number_takes_one_placement() {
 }
 
 #[test]
+fn a_delete_by_number_of_an_image_takes_only_that_image() {
+    let mut graphics = Graphics::default();
+    two_placed(&mut graphics);
+    // `q` names the placement of one image; `p` the placement alone.
+    graphics.apply(read(b"a=d,d=q,p=11,i=2"), 0, (0, 0));
+    assert_eq!(
+        placed(&graphics).len(),
+        2,
+        "image 2 has no placement 11, so nothing goes"
+    );
+    graphics.apply(read(b"a=d,d=q,p=11,i=1"), 0, (0, 0));
+    assert_eq!(placed(&graphics).len(), 1);
+    assert!(
+        matches!(read(b"a=d,d=q,p=11"), Some(Command::Refuse { .. })),
+        "a `q` that names no image names no placement it could take"
+    );
+}
+
+#[test]
 fn a_delete_of_every_placement_keeps_the_images_a_lowercase_letter_names() {
     let mut graphics = Graphics::default();
     two_placed(&mut graphics);
-    graphics.apply(read(b"a=d,d=a"), 0, (0, 0), (8, 16));
+    graphics.apply(read(b"a=d,d=a"), 0, (0, 0));
     assert!(placed(&graphics).is_empty(), "every placement goes");
     assert_eq!(images(&graphics).len(), 2, "and neither image does");
 }
@@ -627,7 +646,7 @@ fn a_delete_of_every_placement_keeps_the_images_a_lowercase_letter_names() {
 fn dropping_an_image_drops_where_it_stood() {
     let mut graphics = Graphics::default();
     two_placed(&mut graphics);
-    graphics.apply(read(b"a=d,d=I,i=1"), 0, (0, 0), (8, 16));
+    graphics.apply(read(b"a=d,d=I,i=1"), 0, (0, 0));
     let left = placed(&graphics);
     assert_eq!(left.len(), 1, "the placement of image 1 went with it");
     assert_eq!(left[0].0, 2);

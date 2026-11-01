@@ -18,6 +18,11 @@ pub fn paint(
     window: &mut Window,
 ) {
     let origin = bounds.origin;
+    let scale = window.scale_factor();
+    let device = (
+        f32::from(cell.width) * scale,
+        f32::from(cell.height) * scale,
+    );
     for (placement, shown) in graphics.placed() {
         let Some(row) = rows.iter().position(|row| row.line == placement.line) else {
             log::trace!(
@@ -27,6 +32,9 @@ pub fn paint(
             );
             continue;
         };
+        let cells = placement
+            .cells
+            .unwrap_or_else(|| span(placement.pixels, device));
         let target = Bounds {
             origin: origin
                 + point(
@@ -34,8 +42,8 @@ pub fn paint(
                     cell.height * row as f32,
                 ),
             size: size(
-                cell.width * f32::from(placement.cells.1),
-                cell.height * f32::from(placement.cells.0),
+                cell.width * f32::from(cells.1),
+                cell.height * f32::from(cells.0),
             ),
         };
         // What the grid does not show is cut off, as kitty clips an image to its cells.
@@ -61,11 +69,23 @@ pub fn paint(
             placement.image,
             placement.line,
             placement.line,
-            placement.line + i32::from(placement.cells.0),
+            placement.line + i32::from(cells.0),
             placement.column,
-            placement.column + placement.cells.1 as usize
+            placement.column + cells.1 as usize
         );
     }
+}
+
+/// The cells an image takes of its own size: its pixels over the cell's, each rounded up, and never none.
+pub(crate) fn span(pixels: (u32, u32), cell: (f32, f32)) -> (u16, u16) {
+    let cells = |pixels: u32, cell: f32| {
+        if cell <= 0.0 {
+            return 1;
+        }
+        let cells = (pixels as f32 / cell).ceil().max(1.0);
+        (cells.min(f32::from(u16::MAX))) as u16
+    };
+    (cells(pixels.1, cell.1), cells(pixels.0, cell.0))
 }
 
 /// Paints each image at the placeholder cells it names, scaled with aspect ratio preserved.
@@ -136,5 +156,35 @@ fn draw_image(
         false,
     ) {
         log::error!("terminal: an inline image failed to paint: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::span;
+
+    #[test]
+    fn an_image_takes_as_many_cells_as_its_pixels_need() {
+        assert_eq!(
+            span((64, 64), (22.0, 58.0)),
+            (2, 3),
+            "two rows, three columns"
+        );
+        assert_eq!(
+            span((44, 116), (22.0, 58.0)),
+            (2, 2),
+            "an exact fit takes no more"
+        );
+        assert_eq!(
+            span((45, 117), (22.0, 58.0)),
+            (3, 3),
+            "a pixel past the fit takes another cell"
+        );
+        assert_eq!(span((1, 1), (22.0, 58.0)), (1, 1), "never no cell at all");
+        assert_eq!(
+            span((10, 10), (0.0, 0.0)),
+            (1, 1),
+            "a cell of no size divides nothing"
+        );
     }
 }

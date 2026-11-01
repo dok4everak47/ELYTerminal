@@ -65,8 +65,6 @@ pub struct TerminalView {
     pub(super) pointer: Pointer,
     /// The private modes a program set, as the tap follows it: its mouse, Backspace and whether it hears when the view hides.
     pub(super) modes: Flags,
-    /// A cell in device pixels, which an image's own pixels are laid over when a placement names no cells.
-    pub(super) device_cell: (u16, u16),
     /// herdr's client leads the session, so herdr opens its panes' links.
     pub(crate) herdr: bool,
     /// The coding agent leading the session's foreground; none while its program names none.
@@ -149,7 +147,6 @@ impl TerminalView {
             caret: Bounds::default(),
             pointer: Pointer::default(),
             modes: Flags::default(),
-            device_cell: (8, 16),
             herdr: false,
             agent: None,
             report_group: None,
@@ -297,9 +294,7 @@ impl TerminalView {
                         (cursor.line.0, cursor.column.0)
                     };
                     let pid = self.pty.foreground().unwrap_or(0);
-                    let reply =
-                        self.graphics
-                            .apply(graphics::read(&body), pid, caret, self.device_cell);
+                    let reply = self.graphics.apply(graphics::read(&body), pid, caret);
                     if let Some(reply) = reply {
                         self.pty.write(reply);
                     }
@@ -465,11 +460,6 @@ impl Render for TerminalView {
                 self.cell = (
                     f32::from(look.cell.width).round() as u16,
                     f32::from(look.cell.height).round() as u16,
-                );
-                let scale = window.scale_factor();
-                self.device_cell = (
-                    (f32::from(look.cell.width) * scale).round().max(1.0) as u16,
-                    (f32::from(look.cell.height) * scale).round().max(1.0) as u16,
                 );
                 let preedit = self.marked.clone();
                 root.child(paint::grid(

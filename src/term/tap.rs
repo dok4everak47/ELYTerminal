@@ -88,7 +88,9 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
             self.carry.extend_from_slice(&buf[..count]);
         }
         // Only the bytes up to the first graphics sequence go out now: the parser must stand where the program put it before the image is placed.
-        let cut = drawing(&self.carry).unwrap_or(self.carry.len());
+        let cut = drawing(&self.carry)
+            .unwrap_or(self.carry.len())
+            .min(buf.len());
         let read: Vec<u8> = self.carry.drain(..cut).collect();
         buf[..read.len()].copy_from_slice(&read);
         let read = &buf[..read.len()];
@@ -140,6 +142,8 @@ fn report(
         Found::Reset => {
             log::debug!("pty {pid}: a full reset");
             titles.reset();
+            // The images found before it are gone with it, as the terminal it resets is.
+            drawings.clear();
             PtyEvent::Reset
         }
         Found::Push => {
