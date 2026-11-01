@@ -335,3 +335,64 @@ fn an_unknown_theme_fails() {
         "theme is \"mocha\", no built-in theme"
     );
 }
+
+#[test]
+fn a_selection_copies_where_the_choice_says() {
+    let parsed = |written: &str| {
+        serde_json::from_str::<Settings>(written).map(|settings| settings.copy_on_select)
+    };
+    assert_eq!(
+        parsed(r#"{"copy_on_select":true}"#).expect("a file from before"),
+        CopyOnSelect::Both,
+        "a file from before that said yes copies both ways"
+    );
+    assert_eq!(
+        parsed(r#"{"copy_on_select":false}"#).expect("a file from before"),
+        CopyOnSelect::None
+    );
+    assert_eq!(
+        parsed(r#"{"copy_on_select":"clipboard"}"#).expect("a choice"),
+        CopyOnSelect::Clipboard
+    );
+    assert!(
+        parsed(r#"{"copy_on_select":"everywhere"}"#).is_err(),
+        "a choice no one offers is refused"
+    );
+    assert_eq!(
+        Settings::default().copy_on_select,
+        CopyOnSelect::None,
+        "nothing copies unless asked"
+    );
+    for (choice, selection, clipboard) in [
+        (CopyOnSelect::None, false, false),
+        (CopyOnSelect::Selection, true, false),
+        (CopyOnSelect::Clipboard, false, true),
+        (CopyOnSelect::Both, true, true),
+    ] {
+        assert_eq!(
+            (choice.selection(), choice.clipboard()),
+            (selection, clipboard),
+            "{choice:?}"
+        );
+    }
+}
+
+#[test]
+fn the_middle_button_does_what_its_choice_says() {
+    let parsed = |written: &str| {
+        serde_json::from_str::<Settings>(written).map(|settings| settings.middle_click)
+    };
+    assert_eq!(
+        Settings::default().middle_click,
+        MiddleClick::Selection,
+        "the selection, as X11 pastes it"
+    );
+    assert_eq!(
+        parsed(r#"{"middle_click":"nothing"}"#).expect("a choice"),
+        MiddleClick::Nothing
+    );
+    assert!(
+        parsed(r#"{"middle_click":"paste"}"#).is_err(),
+        "a choice no one offers is refused"
+    );
+}

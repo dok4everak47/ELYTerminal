@@ -15,7 +15,7 @@ use super::{OpenSettings, SettingsWindow, choice, set, switch};
 use crate::{
     agents,
     menus::{Bigger, Minimize, Quit, ResetSize, Smaller},
-    settings::{OptionAsAlt, Pet, SCROLLBACK, SettingsStore, StartIn},
+    settings::{CopyOnSelect, MiddleClick, OptionAsAlt, Pet, SCROLLBACK, SettingsStore, StartIn},
     term::input::{self, Find, NextPrompt, PreviousPrompt},
     workspace::{
         self, CloseSession, LastSession, NewSession, NextSession, PreviousSession, SelectSession,
@@ -29,6 +29,21 @@ const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
     (OptionAsAlt::Left, "left", "Left"),
     (OptionAsAlt::Right, "right", "Right"),
     (OptionAsAlt::Both, "both", "Both"),
+];
+
+/// Each way a selection copies, its key and its name.
+const COPIES: [(CopyOnSelect, &str, &str); 4] = [
+    (CopyOnSelect::None, "none", "None"),
+    (CopyOnSelect::Selection, "selection", "Selection"),
+    (CopyOnSelect::Clipboard, "clipboard", "Clipboard"),
+    (CopyOnSelect::Both, "both", "Both"),
+];
+
+/// Each thing the middle button does, its key and its name.
+const MIDDLE: [(MiddleClick, &str, &str); 3] = [
+    (MiddleClick::Selection, "selection", "Paste selection"),
+    (MiddleClick::Clipboard, "clipboard", "Paste clipboard"),
+    (MiddleClick::Nothing, "nothing", "Nothing"),
 ];
 
 /// The pets the Pet choice offers, its key and its name.
@@ -47,7 +62,7 @@ const PLACES: [&str; 8] = [
 ];
 
 impl SettingsWindow {
-    /// Shell, editor, start in, scrollback, Option as Alt on macOS and copy on select, then the shortcuts.
+    /// Shell, editor, start in, scrollback, Option as Alt on macOS, copy on select and the middle button, then the shortcuts.
     pub(super) fn terminal(&self, cx: &Context<Self>) -> Div {
         let settings = SettingsStore::get(cx);
         let this = cx.entity();
@@ -116,11 +131,19 @@ impl SettingsWindow {
             );
             section = section.row(SettingsRow::new("Option as Alt").control(option));
         }
-        let copy = switch(
+        let copy = choice(
             &this,
             "copy_on_select",
+            &COPIES,
             settings.copy_on_select,
-            |settings, on| settings.copy_on_select = on,
+            |settings, copy| settings.copy_on_select = copy,
+        );
+        let middle = choice(
+            &this,
+            "middle_click",
+            &MIDDLE,
+            settings.middle_click,
+            |settings, click| settings.middle_click = click,
         );
         let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
         let pet = choice(&this, "pet", &PETS, settings.pet, |settings, pet| {
@@ -134,6 +157,11 @@ impl SettingsWindow {
         );
         let section = section
             .row(SettingsRow::new("Copy on select").control(copy))
+            .row(
+                SettingsRow::new("Middle click")
+                    .description("What the middle button pastes")
+                    .control(middle),
+            )
             .row(
                 SettingsRow::new("Compact sessions")
                     .description("Without its folder and activity bar")

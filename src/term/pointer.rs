@@ -15,10 +15,13 @@ use super::{
     mouse::{self, Button, Gesture, MouseMode, Report, Tracking},
     view::TerminalView,
 };
-use crate::settings::SettingsStore;
+use crate::settings::{MiddleClick, SettingsStore};
 
 /// Lines one wheel notch scrolls, as Ghostty's discrete wheel.
 const NOTCH: f32 = 3.;
+
+/// Whether this system keeps a selection of its own, Linux's primary.
+const PRIMARY: bool = cfg!(any(target_os = "linux", target_os = "freebsd"));
 
 /// Where the grid sits, and what the mouse is doing to it.
 #[derive(Default)]
@@ -148,6 +151,16 @@ impl TerminalView {
             }
             return;
         }
+        if event.button == MouseButton::Middle {
+            match SettingsStore::get(cx).middle_click {
+                MiddleClick::Selection => self.paste_selection(cx),
+                MiddleClick::Clipboard => self.paste(cx),
+                MiddleClick::Nothing => {
+                    log::debug!("terminal {}: the middle button does nothing", self.pty.pid)
+                }
+            }
+            return;
+        }
         if event.button != MouseButton::Left {
             return;
         }
@@ -255,8 +268,8 @@ impl TerminalView {
             "terminal {}: the selection ends on {count} characters",
             self.pty.pid
         );
-        if let Some(text) = selected.filter(|_| SettingsStore::get(cx).copy_on_select) {
-            self.copy_text(text, true, cx);
+        if let Some(text) = selected {
+            self.copy_selected(text, cx);
         }
     }
 
@@ -338,8 +351,8 @@ impl TerminalView {
         let selected = self.selected();
         let count = selected.as_ref().map_or(0, |text| text.chars().count());
         log::debug!("terminal {}: all {count} characters selected", self.pty.pid);
-        if let Some(text) = selected.filter(|_| SettingsStore::get(cx).copy_on_select) {
-            self.copy_text(text, true, cx);
+        if let Some(text) = selected {
+            self.copy_selected(text, cx);
         }
         cx.notify();
     }
@@ -349,6 +362,32 @@ impl TerminalView {
         match self.selected() {
             Some(text) => self.copy_text(text, false, cx),
             None => log::debug!("terminal {}: nothing selected to copy", self.pty.pid),
+        }
+    }
+
+    /// The selection's text to the program, which the middle button pastes by default; off Linux there is no selection but the clipboard.
+    fn paste_selection(&mut self, cx: &mut Context<Self>) {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            let Some(text) = cx.read_from_primary().and_then(|item| item.text()) else {
+                log::debug!("terminal {}: nothing selected to paste", self.pty.pid);
+                return;
+            };
+            return self.ask_paste(&text, cx);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        self.paste(cx);
+    }
+
+    /// `text`, as Copy on select asks: this system's selection, the clipboard, or both.
+    fn copy_selected(&self, text: String, cx: &mut Context<Self>) {
+        let mode = SettingsStore::get(cx).copy_on_select;
+        if mode.selection() {
+            self.copy_text(text.clone(), true, cx);
+        }
+        // Off Linux there is no selection but the clipboard, which the first write already took.
+        if mode.clipboard() || (mode.selection() && !PRIMARY) {
+            self.copy_text(text, false, cx);
         }
     }
 

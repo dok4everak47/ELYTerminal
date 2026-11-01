@@ -50,6 +50,77 @@ pub enum OptionAsAlt {
     Both,
 }
 
+/// What selecting text copies, and where: this system's own selection, the clipboard, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyOnSelect {
+    #[default]
+    None,
+    Selection,
+    Clipboard,
+    Both,
+}
+
+impl CopyOnSelect {
+    /// Whether a selection goes to the selection this system keeps, Linux's primary.
+    pub fn selection(self) -> bool {
+        matches!(self, CopyOnSelect::Selection | CopyOnSelect::Both)
+    }
+
+    /// Whether it goes to the clipboard.
+    pub fn clipboard(self) -> bool {
+        matches!(self, CopyOnSelect::Clipboard | CopyOnSelect::Both)
+    }
+}
+
+impl<'de> Deserialize<'de> for CopyOnSelect {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // A settings file from before this choice held a yes or a no.
+        struct Written;
+        impl serde::de::Visitor<'_> for Written {
+            type Value = CopyOnSelect;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("none, selection, clipboard, both, or true or false")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, on: bool) -> Result<CopyOnSelect, E> {
+                Ok(if on {
+                    CopyOnSelect::Both
+                } else {
+                    CopyOnSelect::None
+                })
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<CopyOnSelect, E> {
+                match value {
+                    "none" => Ok(CopyOnSelect::None),
+                    "selection" => Ok(CopyOnSelect::Selection),
+                    "clipboard" => Ok(CopyOnSelect::Clipboard),
+                    "both" => Ok(CopyOnSelect::Both),
+                    other => Err(E::unknown_variant(
+                        other,
+                        &["none", "selection", "clipboard", "both"],
+                    )),
+                }
+            }
+        }
+        deserializer.deserialize_any(Written)
+    }
+}
+
+/// What the middle button does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MiddleClick {
+    /// Pastes what is selected, as Linux's X11 does.
+    #[default]
+    Selection,
+    /// Pastes the clipboard.
+    Clipboard,
+    Nothing,
+}
+
 /// What the right panel shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,7 +179,8 @@ pub struct Settings {
     pub padding_y: f32,
     pub scrollback: u32,
     pub option_as_alt: OptionAsAlt,
-    pub copy_on_select: bool,
+    pub copy_on_select: CopyOnSelect,
+    pub middle_click: MiddleClick,
     /// Ely peeks over the main window's top edge.
     pub ely: bool,
     /// Who peeks while `ely` is on.
@@ -151,7 +223,8 @@ impl Default for Settings {
             padding_y: 8.0,
             scrollback: 10_000,
             option_as_alt: OptionAsAlt::Off,
-            copy_on_select: false,
+            copy_on_select: CopyOnSelect::None,
+            middle_click: MiddleClick::Selection,
             ely: true,
             pet: Pet::Ely,
             show_sessions: true,
