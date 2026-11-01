@@ -134,6 +134,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
   - Copy on select.
   - Compact sessions: a switch.
   - Ely: a switch.
+  - Check for updates automatically: a switch; under it what the last check found, Check now, and Download while a newer release is out.
   - Shortcuts: every shortcut, as this platform's keys, with a search.
 
 ## 11. Background blur

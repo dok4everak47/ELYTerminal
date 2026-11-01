@@ -185,6 +185,8 @@ pub struct Settings {
     pub ely: bool,
     /// Who peeks while `ely` is on.
     pub pet: Pet,
+    /// A check for a newer release at start and once a day.
+    pub check_updates: bool,
     pub show_sessions: bool,
     pub show_panel: bool,
     /// The sessions column draws one line a session.
@@ -227,6 +229,7 @@ impl Default for Settings {
             middle_click: MiddleClick::Selection,
             ely: true,
             pet: Pet::Ely,
+            check_updates: true,
             show_sessions: true,
             show_panel: true,
             sessions_condensed: false,

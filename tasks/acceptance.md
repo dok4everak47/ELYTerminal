@@ -137,6 +137,7 @@ What no check reached: no real KWin drew the blur; of Wayland desktops, only Hyp
 | On Omarchy, the Omarchy theme first in the grid | T27 | on X11 with Omarchy's theme folder, the Omarchy card leads the grid, chosen, over a preview in its colors | Pass |
 | Terminal: scrollback, Option as Alt (macOS), copy on select | T18 | T18 review | Pass |
 | Terminal: Editor, a path checked as the shell is; Compact sessions, a switch | T66, T67 | `settings::tests`: an editor that names no program names its field, and empty is no editor; T66 and T67 review rounds 1–3 | Pass |
+| Terminal: check for updates automatically, Check now, Download | T92 | `cargo test -- updates`: a tag's three numbers, numbers compared as numbers, a Gitea release's JSON; `shot` on a fresh home logged the start's check and `0.1.7 is out, newer than 0.1.5`, the Terminal page showed the switch and the row with Download and Check now, Check now checked again, Download logged `updates: Settings opens`, and the switch saved `check_updates is false` | Pass |
 | Terminal: Ely, a switch | T46 | on macOS the switch closed her window and saved `"ely": false`, a start with it showed no Ely, and the switch brought her back | Pass |
 | Terminal: every shortcut, with a search | T26 | read from the keymap, the bindings that apply in the main window's terminal; on X11 the list showed this platform's keys (Ctrl+Shift+T, Alt+1 and on), and typing "paste" left Edit's Paste, Ctrl+Shift+V | Pass |
 

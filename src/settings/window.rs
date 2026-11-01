@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::{Settings, SettingsStore};
-use crate::{agents, app::APP_ID, menus, term::BLINK};
+use crate::{agents, app::APP_ID, menus, term::BLINK, updates::Updates};
 
 mod appearance;
 mod terminal;
@@ -118,6 +118,7 @@ pub struct SettingsWindow {
     _editor_typed: Subscription,
     _image_typed: Subscription,
     _settings: Subscription,
+    _updates: Subscription,
     _blink: Task<()>,
     _hooks: Task<()>,
 }
@@ -185,6 +186,7 @@ impl SettingsWindow {
             _editor_typed: editor_typed,
             _image_typed: image_typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
+            _updates: cx.observe_global::<Updates>(|_, cx| cx.notify()),
             _blink: Self::blink(cx),
             _hooks: Self::read_hooks(cx),
         }
