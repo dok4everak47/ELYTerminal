@@ -20,9 +20,11 @@ use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
 /// The program name a hook command names, whatever copy of the app wrote it.
-const PROGRAM: &str = "elyterminal";
+const PROGRAM: &str = "terminai";
+/// The name the program had before the app was renamed; its hooks still go out when ours go in.
+const OLD_PROGRAM: &str = "elyterminal";
 
-/// An agent whose hooks ELYTerminal installs.
+/// An agent whose hooks TermiNai installs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     Claude,
@@ -317,10 +319,7 @@ fn names(hook: &Value, agent: &str) -> bool {
         return false;
     };
     let words = words(command);
-    words.len() >= 3
-        && Path::new(&words[0]).file_name() == Some(OsStr::new(PROGRAM))
-        && words[1] == "hook"
-        && words[2] == agent
+    words.len() >= 3 && names_program(&words[0]) && words[1] == "hook" && words[2] == agent
 }
 
 /// Whether one hook is this program's report of `agent` under `event`.
@@ -330,10 +329,16 @@ fn reports(hook: &Value, agent: &str, event: &str) -> bool {
     };
     let words = words(command);
     words.len() >= 4
-        && Path::new(&words[0]).file_name() == Some(OsStr::new(PROGRAM))
+        && names_program(&words[0])
         && words[1] == "hook"
         && words[2] == agent
         && words[3] == event
+}
+
+/// Whether `word` names this program, under the name this copy has or the one it had before.
+fn names_program(word: &str) -> bool {
+    let name = Path::new(word).file_name();
+    name == Some(OsStr::new(PROGRAM)) || name == Some(OsStr::new(OLD_PROGRAM))
 }
 
 /// The command that reports one `event` of `agent`.

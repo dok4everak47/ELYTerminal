@@ -18,7 +18,7 @@ const LATEST: &str =
 /// How long an automatic check waits for the next.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// The tag a newer release's notification carries.
-const TAG: &str = "elyterminal-update";
+const TAG: &str = "terminai-update";
 /// The running version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -81,7 +81,7 @@ fn finish(found: anyhow::Result<Option<(String, String)>>, auto: bool, cx: &mut 
                 cx.show_system_notification(SystemNotification {
                     tag: TAG.into(),
                     title: TITLE.into(),
-                    body: format!("ELYTerminal {version} is out. Press to open its page.").into(),
+                    body: format!("TermiNai {version} is out. Press to open its page.").into(),
                     actions: Vec::new(),
                 });
             }
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn gitea_s_release_reads() {
-        let body = r#"{"id":215,"tag_name":"v0.1.7","name":"ELYTerminal 0.1.7","html_url":"https://git.zacharyzhang.com/ZacharyZhang-NY/ELYTerminal/releases/tag/v0.1.7","draft":false,"assets":[]}"#;
+        let body = r#"{"id":215,"tag_name":"v0.1.7","name":"TermiNai 0.1.7","html_url":"https://git.zacharyzhang.com/ZacharyZhang-NY/ELYTerminal/releases/tag/v0.1.7","draft":false,"assets":[]}"#;
         let release: Release = serde_json::from_str(body).expect("a release");
         assert_eq!(release.tag_name, "v0.1.7");
         assert!(release.html_url.ends_with("/releases/tag/v0.1.7"));

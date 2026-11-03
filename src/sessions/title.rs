@@ -78,14 +78,11 @@ mod tests {
 
     #[test]
     fn a_name_the_user_gave_wins_over_the_program_s() {
+        assert_eq!(displayed(Some("Deploy"), "zsh", "TermiNai", None), "Deploy");
+        assert_eq!(displayed(None, "zsh", "TermiNai", None), "zsh");
+        assert_eq!(displayed(None, "", "TermiNai", None), "TermiNai");
         assert_eq!(
-            displayed(Some("Deploy"), "zsh", "ELYTerminal", None),
-            "Deploy"
-        );
-        assert_eq!(displayed(None, "zsh", "ELYTerminal", None), "zsh");
-        assert_eq!(displayed(None, "", "ELYTerminal", None), "ELYTerminal");
-        assert_eq!(
-            displayed(Some(""), "zsh", "ELYTerminal", None),
+            displayed(Some(""), "zsh", "TermiNai", None),
             "zsh",
             "an empty name gives way"
         );
@@ -95,30 +92,25 @@ mod tests {
     fn a_launcher_s_own_title_gives_way_to_the_agent_it_fronts() {
         // dsh-tui titles itself, so Hermes behind it names the session.
         assert_eq!(
-            displayed(None, "DEEPSEEK HARNESS", "ELYTerminal", Some(Agent::Hermes)),
+            displayed(None, "DEEPSEEK HARNESS", "TermiNai", Some(Agent::Hermes)),
             "Hermes"
         );
         assert_eq!(
-            displayed(None, "deepseek harness", "ELYTerminal", Some(Agent::Claude)),
+            displayed(None, "deepseek harness", "TermiNai", Some(Agent::Claude)),
             "Claude"
         );
         // The launcher with no agent behind it stays itself.
         assert_eq!(
-            displayed(
-                None,
-                "DEEPSEEK HARNESS",
-                "ELYTerminal",
-                Some(Agent::DeepSeek)
-            ),
+            displayed(None, "DEEPSEEK HARNESS", "TermiNai", Some(Agent::DeepSeek)),
             "DEEPSEEK HARNESS"
         );
         assert_eq!(
-            displayed(None, "DEEPSEEK HARNESS", "ELYTerminal", None),
+            displayed(None, "DEEPSEEK HARNESS", "TermiNai", None),
             "DEEPSEEK HARNESS"
         );
         // An agent's own title is its business.
         assert_eq!(
-            displayed(None, "✳ Claude Code", "ELYTerminal", Some(Agent::Claude)),
+            displayed(None, "✳ Claude Code", "TermiNai", Some(Agent::Claude)),
             "✳ Claude Code"
         );
     }

@@ -18,13 +18,13 @@ fn mode(path: &Path) -> u32 {
 
 #[test]
 fn a_restrictive_umask_leaves_the_state_private_and_usable() {
-    let root = env::temp_dir().join(format!("elyterminal-umask-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("terminai-umask-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let tmp = root.join("tmp");
     fs::create_dir_all(&tmp).expect("a temp folder");
     let tty = root.join("tty");
     fs::write(&tty, "").expect("a tty file");
-    let exe = env!("CARGO_BIN_EXE_elyterminal");
+    let exe = env!("CARGO_BIN_EXE_terminai");
     let run = |event: &str, payload: &str| {
         let output = Command::new("/bin/sh")
             .args([
@@ -34,8 +34,8 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
                 event,
                 payload,
             ])
-            .env("ELYT_HOOK", "1")
-            .env("ELYT_TTY", &tty)
+            .env("TERMINAI_HOOK", "1")
+            .env("TERMINAI_TTY", &tty)
             .env("TMPDIR", &tmp)
             .env("HOME", &root)
             .output()
@@ -67,7 +67,7 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
             entry
                 .file_name()
                 .to_string_lossy()
-                .starts_with("elyterminal-hooks-")
+                .starts_with("terminai-hooks-")
                 .then(|| entry.path())
         })
         .next()
@@ -93,10 +93,10 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
 /// A real pty: the job holding its foreground stamps its app, and a background job beside it does not.
 #[test]
 fn only_the_job_holding_the_terminal_stamps_its_app() {
-    let root = env::temp_dir().join(format!("elyterminal-pty-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("terminai-pty-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("a temp folder");
-    let exe = env!("CARGO_BIN_EXE_elyterminal");
+    let exe = env!("CARGO_BIN_EXE_terminai");
     let hook = format!("echo '{{\"prompt\":\"task\"}}' | '{exe}' hook claude UserPromptSubmit");
     // The shell reads the foreground report, then a background one beside it.
     let script = format!("set -m; {hook}; set +m; {hook} & wait; sleep 0.2");
@@ -117,7 +117,7 @@ fn only_the_job_holding_the_terminal_stamps_its_app() {
     command
         .arg("-c")
         .arg(&script)
-        .env("ELYT_HOOK", "1")
+        .env("TERMINAI_HOOK", "1")
         .env("TMPDIR", &root)
         .env("HOME", &root)
         .stdin(std::process::Stdio::null())

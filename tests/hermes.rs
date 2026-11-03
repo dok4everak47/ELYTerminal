@@ -2,7 +2,7 @@
 
 use std::{env, fs, os::unix::fs::PermissionsExt};
 
-use elyterminal::agents::{self, Agent};
+use terminai::agents::{self, Agent};
 
 /// The fake Hermes: logs its words and home, and moves the plugin through `config.yaml`.
 const FAKE: &str = r#"#!/bin/sh
@@ -27,7 +27,7 @@ exit "${FAKE_EXIT:-0}"
 
 #[test]
 fn the_plugin_is_written_enabled_and_removed_through_hermes() {
-    let home = env::temp_dir().join(format!("elyterminal-hermes-e2e-{}", std::process::id()));
+    let home = env::temp_dir().join(format!("terminai-hermes-e2e-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
     let hermes_home = home.join("hermes");
     let bin = home.join("bin");
@@ -66,7 +66,7 @@ fn the_plugin_is_written_enabled_and_removed_through_hermes() {
     assert!(agents::state().reports());
     let said = fs::read_to_string(&log).expect("the fake's log");
     assert!(
-        said.contains("plugins enable elyterminal-agent-status --no-allow-tool-override"),
+        said.contains("plugins enable terminai-agent-status --no-allow-tool-override"),
         "{said}"
     );
     assert!(
@@ -77,12 +77,12 @@ fn the_plugin_is_written_enabled_and_removed_through_hermes() {
     assert!(kept.contains("# Hermes settings, hand-written."), "{kept}");
     assert!(kept.contains("    - coucou"), "{kept}");
     assert!(
-        kept.contains("    - elyterminal-agent-status"),
+        kept.contains("    - terminai-agent-status"),
         "the plugin is enabled: {kept}"
     );
 
     // A plugin Hermes disabled by hand is no install, and Install enables it again.
-    let off = kept.replace("    - elyterminal-agent-status\n", "");
+    let off = kept.replace("    - terminai-agent-status\n", "");
     fs::write(&config, &off).expect("a disabled plugin");
     assert!(
         agents::state().installed.is_empty(),
@@ -101,14 +101,14 @@ fn the_plugin_is_written_enabled_and_removed_through_hermes() {
     assert_eq!(agents::state().installed, Vec::new());
     let said = fs::read_to_string(&log).expect("the fake's log");
     assert!(
-        said.contains("plugins remove elyterminal-agent-status"),
+        said.contains("plugins remove terminai-agent-status"),
         "{said}"
     );
     let folder = agents::hermes::folder(&hermes_home);
     assert!(!folder.exists(), "Hermes took it out");
     let kept = fs::read_to_string(&config).expect("the config");
     assert!(kept.contains("# Hermes settings, hand-written."), "{kept}");
-    assert!(!kept.contains("elyterminal-agent-status"), "{kept}");
+    assert!(!kept.contains("terminai-agent-status"), "{kept}");
 
     // A failing CLI leaves no plugin behind.
     unsafe { env::set_var("FAKE_EXIT", "1") };

@@ -118,12 +118,12 @@ pub fn spawn(
     let mut env = HashMap::from([
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("COLORTERM".to_string(), "truecolor".to_string()),
-        // A program picks its image protocol from this; ELYTerminal speaks kitty graphics.
-        ("TERM_PROGRAM".to_string(), "elyterminal".to_string()),
+        // A program picks its image protocol from this; TermiNai speaks kitty graphics.
+        ("TERM_PROGRAM".to_string(), "terminai".to_string()),
         // Programs such as yazi read the kitty graphics capability from kitty's own variables, not TERM_PROGRAM.
         ("KITTY_WINDOW_ID".to_string(), "1".to_string()),
         // The agents' hooks stay quiet outside this app's sessions.
-        ("ELYT_HOOK".to_string(), "1".to_string()),
+        ("TERMINAI_HOOK".to_string(), "1".to_string()),
     ]);
     if std::env::var_os("LANG").is_none() {
         env.insert("LANG".into(), "en_US.UTF-8".into());

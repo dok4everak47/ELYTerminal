@@ -1746,44 +1746,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "elyterminal"
-version = "0.1.5"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "base64",
- "block",
- "core-graphics 0.24.0",
- "dirs 7.0.0",
- "ely-gpui-component",
- "env_logger",
- "foreign-types",
- "futures",
- "gethostname",
- "gpui-pre",
- "gpui-pre-platform",
- "image",
- "libc",
- "log",
- "mimalloc",
- "objc",
- "polling",
- "raw-window-handle",
- "resvg",
- "rustix-openpty",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "signal-hook",
- "unicode-normalization",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "wayland-server",
- "x11rb",
-]
-
-[[package]]
 name = "embed-resource"
 version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6614,6 +6576,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "terminai"
+version = "0.1.5"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "base64",
+ "block",
+ "core-graphics 0.24.0",
+ "dirs 7.0.0",
+ "ely-gpui-component",
+ "env_logger",
+ "foreign-types",
+ "futures",
+ "gethostname",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "image",
+ "libc",
+ "log",
+ "mimalloc",
+ "objc",
+ "polling",
+ "raw-window-handle",
+ "resvg",
+ "rustix-openpty",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "signal-hook",
+ "unicode-normalization",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-server",
+ "x11rb",
 ]
 
 [[package]]

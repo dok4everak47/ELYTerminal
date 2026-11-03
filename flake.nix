@@ -1,5 +1,5 @@
 {
-  description = "ELYTerminal — a terminal on GPUI and Ely components";
+  description = "TermiNai — a terminal on GPUI and Ely components";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";

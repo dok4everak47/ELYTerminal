@@ -1,14 +1,14 @@
-"""Reports what Hermes is doing to ELYTerminal, its session's row."""
+"""Reports what Hermes is doing to TermiNai, its session's row."""
 import json
 import os
 import subprocess
 
-# The program that writes the report, put in when ELYTerminal installs this.
+# The program that writes the report, put in when TermiNai installs this.
 HOOK = @EXE@
 
 
 def _report(event, payload):
-    if os.environ.get("ELYT_HOOK") != "1":
+    if os.environ.get("TERMINAI_HOOK") != "1":
         return
     try:
         subprocess.run(

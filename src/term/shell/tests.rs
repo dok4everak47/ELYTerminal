@@ -21,7 +21,7 @@ const INNER: &str = "in ner%\u{7}x\ny";
 
 /// A fresh folder under the temp dir, by its real path.
 fn folder(name: &str) -> PathBuf {
-    let folder = env::temp_dir().join(format!("elyterminal-{name}-{}", std::process::id()));
+    let folder = env::temp_dir().join(format!("terminai-{name}-{}", std::process::id()));
     if folder.exists() {
         fs::remove_dir_all(&folder).expect("a stale test folder goes");
     }
@@ -248,12 +248,12 @@ fn a_script_it_cannot_read_fails_the_install() {
     use std::os::unix::fs::PermissionsExt;
     let dir = folder("unreadable");
     install(&dir).expect("installs");
-    let bash = dir.join("bash/elyterminal.bash");
+    let bash = dir.join("bash/terminai.bash");
     fs::set_permissions(&bash, fs::Permissions::from_mode(0o200)).expect("200");
     let error = install(&dir).expect_err("an unreadable script fails");
     fs::set_permissions(&bash, fs::Permissions::from_mode(0o600)).expect("600");
     assert!(
-        format!("{error:#}").contains("bash/elyterminal.bash"),
+        format!("{error:#}").contains("bash/terminai.bash"),
         "{error:#}"
     );
     fs::remove_dir_all(dir).expect("cleanup");
@@ -265,7 +265,7 @@ fn zsh_reports_its_folder_byte_for_byte_and_its_titles() {
     let theme =
         "autoload -Uz add-zsh-hook\n_theme() { PS1='THEME %? > ' }\nadd-zsh-hook precmd _theme";
     let mut run = Run::start(&installed("zsh"), &[(".zshrc", theme)]);
-    run.walk("(( $+functions[_ely_precmd] )) && echo ELY-LOAD''ED");
+    run.walk("(( $+functions[_terminai_precmd] )) && echo ELY-LOAD''ED");
     run.until("title", |run| {
         run.titles.iter().any(|title| title == "in ner%xy")
     });
@@ -288,7 +288,7 @@ fn zsh_reports_its_folder_byte_for_byte_and_its_titles() {
 fn zsh_says_why_it_marks_no_prompt_without_prompt_percent() {
     let mut run = Run::start(&installed("zsh"), &[(".zshrc", "unsetopt prompt_percent")]);
     run.until("the warning", |run| {
-        run.shows("ELYTerminal: zsh marks no prompt while prompt_percent is off")
+        run.shows("TermiNai: zsh marks no prompt while prompt_percent is off")
     });
     run.send("false");
     let ended = [Mark::Output, Mark::Done(Some(1))];
@@ -308,7 +308,7 @@ fn bash_reports_its_folder_byte_for_byte_and_keeps_the_status() {
     let shell = installed("bash");
     let ps0 = bash_ps0(&shell);
     let mut run = Run::start(&shell, &files);
-    run.walk("declare -F _ely_prompt >/dev/null && echo ELY-LOAD''ED");
+    run.walk("declare -F _terminai_prompt >/dev/null && echo ELY-LOAD''ED");
     run.until("title", |run| {
         run.titles.iter().any(|title| title == "in ner%xy")
     });
@@ -332,7 +332,7 @@ bind -x '"\C-t": :'"#;
     let shell = installed("bash");
     let ps0 = bash_ps0(&shell);
     let mut run = Run::start(&shell, &files);
-    run.walk("declare -F _ely_prompt >/dev/null && echo ELY-LOAD''ED");
+    run.walk("declare -F _terminai_prompt >/dev/null && echo ELY-LOAD''ED");
     run.ends("false", &bash_ended(ps0, 1));
     // A key binding runs no command, so it marks none.
     let from = run.marks.len();
@@ -354,9 +354,9 @@ fn bash_says_why_it_marks_no_command_without_promptvars() {
     ];
     let mut run = Run::start(&installed("bash"), &files);
     run.until("the warning", |run| {
-        run.shows("ELYTerminal: bash marks no command while promptvars is off")
+        run.shows("TermiNai: bash marks no command while promptvars is off")
     });
-    run.walk("declare -F _ely_prompt >/dev/null && echo ELY-LOAD''ED");
+    run.walk("declare -F _terminai_prompt >/dev/null && echo ELY-LOAD''ED");
     run.ends("false", &[Mark::Prompt(Click::Arrows), Mark::Input]);
     run.finish();
 }
@@ -364,9 +364,9 @@ fn bash_says_why_it_marks_no_command_without_promptvars() {
 #[test]
 fn fish_loads_its_script_and_restores_its_data_dirs() {
     let mut run = Run::start(&installed("fish"), &[]);
-    run.walk("functions -q _ely_prompt; and echo ELY-LOAD''ED");
+    run.walk("functions -q _terminai_prompt; and echo ELY-LOAD''ED");
     let previous = env::var("XDG_DATA_DIRS").unwrap_or_default();
-    run.send(r#"echo "DIRS[$ELY_FISH_XDG_DATA_DIRS][$XDG_DATA_DIRS]""#);
+    run.send(r#"echo "DIRS[$TERMINAI_FISH_XDG_DATA_DIRS][$XDG_DATA_DIRS]""#);
     let restored = format!("DIRS[][{previous}]");
     run.until("restored dirs", |run| run.shows(&restored));
     // The prompt hears each command's own status, none failed so far.
@@ -435,7 +435,7 @@ fn an_unknown_shell_starts_without_integration() {
     assert_eq!(
         launch.env,
         vec![(
-            "ELY_ZSH_INTEGRATION".to_string(),
+            "TERMINAI_ZSH_INTEGRATION".to_string(),
             dir.join("zsh").display().to_string()
         )]
     );

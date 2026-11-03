@@ -15,7 +15,9 @@ use anyhow::{Context as _, bail};
 use super::pour;
 
 /// The plugin's name, the files it is made of, and what they hold.
-pub const NAME: &str = "elyterminal-agent-status";
+pub const NAME: &str = "terminai-agent-status";
+/// The name it had before the app was renamed; Hermes still holds its copy.
+const OLD_NAME: &str = "elyterminal-agent-status";
 const MANIFEST: &str = "plugin.yaml";
 const PLUGIN: &str = "__init__.py";
 const YAML: &str = include_str!("../../assets/agent-hooks/hermes/plugin.yaml");
@@ -152,10 +154,13 @@ fn scalar(item: &str) -> &str {
 pub fn edit(exe: &Path, add: bool, home: &Path) -> anyhow::Result<()> {
     let folder = folder(home);
     let hermes = program()?;
+    if add {
+        retire(&hermes, home);
+    }
     if add && let Err(error) = write(exe, &folder) {
         return Err(leaving(error, &folder));
     }
-    let done = run(&hermes, add, home, WAIT);
+    let done = run(&hermes, add, home, WAIT, NAME);
     match done {
         // Enabling failed: leave no plugin Hermes has not taken.
         Err(error) if add => Err(leaving(error, &folder)),
@@ -195,17 +200,38 @@ pub(crate) fn write(exe: &Path, folder: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Takes out the plugin the app installed before it was renamed, so Hermes keeps one copy.
+fn retire(hermes: &Path, home: &Path) {
+    let folder = home.join("plugins").join(OLD_NAME);
+    if !folder.exists() {
+        return;
+    }
+    match run(hermes, false, home, WAIT, OLD_NAME) {
+        Ok(()) => {
+            let _ = leave_none(&folder);
+            log::info!("agents: removed {OLD_NAME}, the plugin from before the rename");
+        }
+        Err(error) => log::warn!("agents: cannot remove {OLD_NAME}: {error:#}"),
+    }
+}
+
 /// `hermes plugins enable` or `remove`, on the same home this app found, and no longer than `wait`.
-pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyhow::Result<()> {
+pub(crate) fn run(
+    hermes: &Path,
+    add: bool,
+    home: &Path,
+    wait: Duration,
+    name: &str,
+) -> anyhow::Result<()> {
     let doing = if add { "enable" } else { "remove" };
     let mut command = Command::new(hermes);
     if add {
-        command.args(["plugins", "enable", NAME, "--no-allow-tool-override"]);
+        command.args(["plugins", "enable", name, "--no-allow-tool-override"]);
     } else {
-        command.args(["plugins", "remove", NAME]);
+        command.args(["plugins", "remove", name]);
     }
     // Files, not pipes: a descendant that holds them open holds nothing of ours.
-    let base = env::temp_dir().join("elyterminal-hermes");
+    let base = env::temp_dir().join("terminai-hermes");
     let (out, out_file) = match pour(&base, 0o600) {
         Ok(spilled) => spilled,
         Err(error) => bail!("agents: cannot open hermes {doing}'s output: {error:#}"),
@@ -257,12 +283,12 @@ pub(crate) fn run(hermes: &Path, add: bool, home: &Path, wait: Duration) -> anyh
     clear(&[&out, &err]);
     if !status.success() {
         bail!(
-            "agents: hermes {doing} {NAME} failed: {status}: {}",
+            "agents: hermes {doing} {name} failed: {status}: {}",
             errs.trim()
         );
     }
     log::debug!(
-        "agents: hermes {} {NAME}: {}",
+        "agents: hermes {} {name}: {}",
         if add { "enabled" } else { "removed" },
         said.trim()
     );

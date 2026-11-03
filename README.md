@@ -1,4 +1,4 @@
-# ELYTerminal
+# TermiNai
 
 A terminal for macOS and Linux, in Rust on GPUI and Ely components. Sessions sit on the left, the terminal in the middle, Git or Files on the right. Every setting has a control in the settings window.
 
@@ -6,18 +6,18 @@ A terminal for macOS and Linux, in Rust on GPUI and Ely components. Sessions sit
 
 A release on Gitea carries two builds.
 
-- macOS 11 or later, Apple silicon: open `ELYTerminal-VERSION.dmg` and drag ELYTerminal into Applications. The app is signed with Developer ID and notarized.
+- macOS 11 or later, Apple silicon: open `TermiNai-VERSION.dmg` and drag TermiNai into Applications. The app is signed with Developer ID and notarized.
 - Linux, x86_64, glibc 2.35 or later, with libxkbcommon, libxkbcommon-x11 and libxcb:
 
 ```sh
-tar -xzf ELYTerminal-VERSION-linux-x86_64.tar.gz
-cd ELYTerminal-VERSION-linux-x86_64
-install -Dm755 elyterminal -t ~/.local/bin
-install -Dm644 com.zacharyzhang.elyterminal.desktop -t ~/.local/share/applications
-install -Dm644 com.zacharyzhang.elyterminal.svg -t ~/.local/share/icons/hicolor/scalable/apps
+tar -xzf TermiNai-VERSION-linux-x86_64.tar.gz
+cd TermiNai-VERSION-linux-x86_64
+install -Dm755 terminai -t ~/.local/bin
+install -Dm644 com.zacharyzhang.terminai.desktop -t ~/.local/share/applications
+install -Dm644 com.zacharyzhang.terminai.svg -t ~/.local/share/icons/hicolor/scalable/apps
 ```
 
-The desktop entry runs `elyterminal`, so `~/.local/bin` must be on `PATH`.
+The desktop entry runs `terminai`, so `~/.local/bin` must be on `PATH`.
 
 ## Build and run
 
@@ -27,7 +27,7 @@ Rust 1.95.0, which `rust-toolchain.toml` pins; rustup installs it on the first b
 cargo run --release
 ```
 
-Each platform's script builds its release in `target/release`: on macOS, `scripts/mac-app.sh` builds `ELYTerminal.app`, with its icon, and a disk image of it; on Linux, `scripts/linux-tar.sh` builds in Docker and packs the binary with its desktop entry and icon.
+Each platform's script builds its release in `target/release`: on macOS, `scripts/mac-app.sh` builds `TermiNai.app`, with its icon, and a disk image of it; on Linux, `scripts/linux-tar.sh` builds in Docker and packs the binary with its desktop entry and icon.
 
 On Linux, install the libraries gpui links first. On Debian and Ubuntu:
 
@@ -36,7 +36,7 @@ sudo apt-get install pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11
   libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev
 ```
 
-The app writes its log to stderr. `RUST_LOG=elyterminal=debug` writes more; `trace` logs each paint.
+The app writes its log to stderr. `RUST_LOG=terminai=debug` writes more; `trace` logs each paint.
 
 ## What it does
 
@@ -78,8 +78,8 @@ Settings › Terminal lists them all, as this platform binds them.
 
 The settings window saves each change at once to `settings.json` in the platform's config folder:
 
-- macOS: `~/Library/Application Support/ELYTerminal/settings.json`
-- Linux: `$XDG_CONFIG_HOME/ELYTerminal/settings.json`, else `~/.config/ELYTerminal/settings.json`
+- macOS: `~/Library/Application Support/TermiNai/settings.json`
+- Linux: `$XDG_CONFIG_HOME/TermiNai/settings.json`, else `~/.config/TermiNai/settings.json`
 
 A file that does not parse, or holds a value out of range, stops the start with an error naming the file and the field. The app never overwrites it.
 

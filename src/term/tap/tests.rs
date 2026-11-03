@@ -408,7 +408,7 @@ fn a_program_asking_the_cell_size_or_the_version_gets_a_reply() {
 }
 
 /// DECSCUSR is `CSI n SP q`: the space is an intermediate, so it is no version query.
-/// The tap's first answer to it was `DCS >|ELYTerminal ST`, which the shell read as typing —
+/// The tap's first answer to it was `DCS >|TermiNai ST`, which the shell read as typing —
 /// "nalnal" — and each redraw asked again.
 #[test]
 fn decscusr_is_no_version_query() {

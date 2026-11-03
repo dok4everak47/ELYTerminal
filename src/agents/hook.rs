@@ -18,8 +18,8 @@ use serde_json::Value;
 
 use super::pour;
 
-/// ELYTerminal sets this in every session, so the hooks stay quiet in other terminals.
-const MARK: &str = "ELYT_HOOK";
+/// TermiNai sets this in every session, so the hooks stay quiet in other terminals.
+const MARK: &str = "TERMINAI_HOOK";
 
 /// The agents that name this program, in their config or their plugin.
 pub const AGENTS: [&str; 3] = ["claude", "codex", "hermes"];
@@ -71,7 +71,7 @@ pub fn run() -> Option<i32> {
     let agent = args.next().map(|arg| arg.to_string_lossy().into_owned());
     let event = args.next().map(|arg| arg.to_string_lossy().into_owned());
     let (Some(agent), Some(event)) = (agent, event) else {
-        eprintln!("elyterminal hook: needs an agent and an event");
+        eprintln!("terminai hook: needs an agent and an event");
         // Not 2: an agent reads 2 as its hook's decision to block.
         return Some(1);
     };
@@ -80,19 +80,19 @@ pub fn run() -> Option<i32> {
         return Some(0);
     }
     if !AGENTS.contains(&agent.as_str()) {
-        eprintln!("elyterminal hook: {agent} is no agent this program knows");
+        eprintln!("terminai hook: {agent} is no agent this program knows");
         return Some(0);
     }
     let mut payload = String::new();
     if let Err(error) = io::stdin().read_to_string(&mut payload) {
-        eprintln!("elyterminal hook: cannot read the payload: {error}");
+        eprintln!("terminai hook: cannot read the payload: {error}");
         return Some(0);
     }
     let payload = match serde_json::from_str(&payload) {
         Ok(payload) => payload,
         // A report of state alone is still right; only its text goes missing.
         Err(error) => {
-            eprintln!("elyterminal hook: the payload is no JSON: {error}");
+            eprintln!("terminai hook: the payload is no JSON: {error}");
             Value::Null
         }
     };
@@ -100,7 +100,7 @@ pub fn run() -> Option<i32> {
         return Some(0);
     };
     let Some(mut tty) = tty() else {
-        eprintln!("elyterminal hook: no terminal to report to");
+        eprintln!("terminai hook: no terminal to report to");
         return Some(0);
     };
     // Only a job of its own, holding the terminal, speaks for its app; a daemon's report still lands.
@@ -112,7 +112,7 @@ pub fn run() -> Option<i32> {
     }
     // The report names the writer's own group only when it leads.
     if let Err(error) = tty.write_all(sequence(&agent, &reading, group).as_bytes()) {
-        eprintln!("elyterminal hook: cannot write the report: {error}");
+        eprintln!("terminai hook: cannot write the report: {error}");
     }
     Some(0)
 }
@@ -123,7 +123,7 @@ fn standing(tty: &File) -> (i32, bool) {
     let foreground = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
     if foreground < 0 {
         let error = io::Error::last_os_error();
-        eprintln!("elyterminal hook: cannot read the terminal's foreground: {error}");
+        eprintln!("terminai hook: cannot read the terminal's foreground: {error}");
     }
     let leads = group != session && foreground > 0 && foreground == group;
     (foreground, leads)
@@ -149,7 +149,7 @@ fn keep(agent: &str, event: &str, payload: &Value, record: &mut Record) {
         "SessionEnd" => match fs::remove_file(&file) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => eprintln!("elyterminal hook: cannot forget the prompt: {error}"),
+            Err(error) => eprintln!("terminai hook: cannot forget the prompt: {error}"),
         },
         _ => {
             let kept = load(&file);
@@ -170,7 +170,7 @@ fn state_file(agent: &str, payload: &Value) -> Option<PathBuf> {
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
-        .or_else(|| env::var("ELYT_TTY").ok())?;
+        .or_else(|| env::var("TERMINAI_TTY").ok())?;
     let safe: String = {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut safe = String::with_capacity(named.len() * 2);
@@ -186,7 +186,7 @@ fn state_file(agent: &str, payload: &Value) -> Option<PathBuf> {
 /// The folder the prompts wait in, this user's alone: no other may read one or plant a link.
 fn state_dir() -> Option<PathBuf> {
     let dir = env::temp_dir().join(format!(
-        "elyterminal-hooks-{}",
+        "terminai-hooks-{}",
         // SAFETY: geteuid reads the process's own credentials.
         unsafe { libc::geteuid() }
     ));
@@ -194,7 +194,7 @@ fn state_dir() -> Option<PathBuf> {
         match fs::symlink_metadata(&dir) {
             Ok(meta) if meta.is_dir() => return private(dir),
             Ok(_) => {
-                eprintln!("elyterminal hook: {} is no folder", dir.display());
+                eprintln!("terminai hook: {} is no folder", dir.display());
                 return None;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -203,16 +203,13 @@ fn state_dir() -> Option<PathBuf> {
                     // Another hook made it first: look at what it made.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists && round == 0 => {}
                     Err(error) => {
-                        eprintln!("elyterminal hook: cannot make {}: {error}", dir.display());
+                        eprintln!("terminai hook: cannot make {}: {error}", dir.display());
                         return None;
                     }
                 }
             }
             Err(error) => {
-                eprintln!(
-                    "elyterminal hook: cannot look at {}: {error}",
-                    dir.display()
-                );
+                eprintln!("terminai hook: cannot look at {}: {error}", dir.display());
                 return None;
             }
         }
@@ -226,7 +223,7 @@ fn private(dir: PathBuf) -> Option<PathBuf> {
     match fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
         Ok(()) => Some(dir),
         Err(error) => {
-            eprintln!("elyterminal hook: {at} stays unprivate: {error}");
+            eprintln!("terminai hook: {at} stays unprivate: {error}");
             None
         }
     }
@@ -256,14 +253,14 @@ fn held(file: &Path) -> Option<Held> {
     {
         Ok(lock) => lock,
         Err(error) => {
-            eprintln!("elyterminal hook: cannot lock {}: {error}", file.display());
+            eprintln!("terminai hook: cannot lock {}: {error}", file.display());
             return None;
         }
     };
     // The umask may strip bits: the lock gets the mode asked for, or it cannot be used again.
     if let Err(error) = lock.set_permissions(fs::Permissions::from_mode(0o600)) {
         eprintln!(
-            "elyterminal hook: cannot keep {} private: {error}",
+            "terminai hook: cannot keep {} private: {error}",
             file.display()
         );
         return None;
@@ -271,7 +268,7 @@ fn held(file: &Path) -> Option<Held> {
     // SAFETY: flock on an open file descriptor, which it never closes.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         eprintln!(
-            "elyterminal hook: cannot lock {}: {}",
+            "terminai hook: cannot lock {}: {}",
             file.display(),
             io::Error::last_os_error()
         );
@@ -293,7 +290,7 @@ fn save(file: &Path, title: Option<String>, msg: Option<String>) {
     let (temp, mut temp_file) = match pour(file, 0o600) {
         Ok(poured) => poured,
         Err(error) => {
-            eprintln!("elyterminal hook: cannot keep the prompt: {error:#}");
+            eprintln!("terminai hook: cannot keep the prompt: {error:#}");
             return;
         }
     };
@@ -302,12 +299,12 @@ fn save(file: &Path, title: Option<String>, msg: Option<String>) {
         .and_then(|()| temp_file.sync_all());
     drop(temp_file);
     if let Err(error) = wrote {
-        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+        eprintln!("terminai hook: cannot keep the prompt: {error}");
         let _ = fs::remove_file(&temp);
         return;
     }
     if let Err(error) = fs::rename(&temp, file) {
-        eprintln!("elyterminal hook: cannot keep the prompt: {error}");
+        eprintln!("terminai hook: cannot keep the prompt: {error}");
         let _ = fs::remove_file(&temp);
     }
 }
@@ -318,7 +315,7 @@ fn load(file: &Path) -> Kept {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Kept::default(),
         Err(error) => {
-            eprintln!("elyterminal hook: cannot read the prompt: {error}");
+            eprintln!("terminai hook: cannot read the prompt: {error}");
             return Kept::default();
         }
     };
@@ -442,11 +439,11 @@ fn tty() -> Option<File> {
     if let Ok(file) = terminal(Path::new("/dev/tty")) {
         return Some(file);
     }
-    if let Some(bound) = env::var_os("ELYT_TTY") {
+    if let Some(bound) = env::var_os("TERMINAI_TTY") {
         let path = PathBuf::from(&bound);
         match terminal(&path) {
             Ok(file) => return Some(file),
-            Err(error) => eprintln!("elyterminal hook: no {}: {error}", path.display()),
+            Err(error) => eprintln!("terminai hook: no {}: {error}", path.display()),
         }
     }
     // A daemon's hooks have no terminal; the process that started it may.
@@ -459,12 +456,12 @@ fn tty() -> Option<File> {
             .args(["-o", "ppid=,tty=", "-p", &pid.to_string()])
             .stderr(Stdio::null())
             .output()
-            .inspect_err(|error| eprintln!("elyterminal hook: cannot ask ps: {error}"))
+            .inspect_err(|error| eprintln!("terminai hook: cannot ask ps: {error}"))
             .ok()?;
         // A ps that exits non-zero names no parent, and says so.
         if !output.status.success() {
             let code = output.status.code().unwrap_or(-1);
-            eprintln!("elyterminal hook: ps exits {code} for {pid}");
+            eprintln!("terminai hook: ps exits {code} for {pid}");
             break;
         }
         let Some((parent, name)) = shown(&output.stdout) else {

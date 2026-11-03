@@ -89,7 +89,7 @@ fn an_editor_names_a_program_or_none() {
 #[test]
 fn a_shell_runs_for_this_user_from_a_full_folder() {
     use std::{fs, os::unix::fs::PermissionsExt};
-    let folder = std::env::temp_dir().join(format!("elyterminal-shell-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("terminai-shell-{}", std::process::id()));
     fs::create_dir_all(&folder).expect("a test folder");
     let file = folder.join("review-shell");
     fs::write(&file, "#!/bin/sh\n").expect("a script");
@@ -112,7 +112,7 @@ fn a_program_at_a_path_not_in_utf_8_counts_for_none() {
         os::unix::{ffi::OsStringExt, fs::PermissionsExt},
         path::PathBuf,
     };
-    let folder = env::temp_dir().join(format!("elyterminal-bytes-{}-", std::process::id()));
+    let folder = env::temp_dir().join(format!("terminai-bytes-{}-", std::process::id()));
     let mut name = folder.into_os_string().into_vec();
     name.push(0xff);
     let folder = PathBuf::from(OsString::from_vec(name));
@@ -163,7 +163,7 @@ fn a_background_image_names_a_readable_file_or_none() {
         error.to_string(),
         "background_image is \"/no/such/wall.png\", which names no file"
     );
-    let folder = env::temp_dir().join(format!("elyterminal-image-{}", std::process::id()));
+    let folder = env::temp_dir().join(format!("terminai-image-{}", std::process::id()));
     fs::create_dir_all(&folder).expect("a test folder");
     let file = folder.join("wall.png");
     fs::write(&file, b"png").expect("a test image");
@@ -191,7 +191,7 @@ fn a_background_image_names_a_readable_file_or_none() {
 fn restoring_the_background_image_takes_all_three_fields_back() {
     use std::fs;
 
-    let folder = env::temp_dir().join(format!("elyterminal-restore-{}", std::process::id()));
+    let folder = env::temp_dir().join(format!("terminai-restore-{}", std::process::id()));
     fs::create_dir_all(&folder).expect("a test folder");
     let file = folder.join("wall.png");
     fs::write(&file, b"png").expect("a test image");
@@ -287,7 +287,7 @@ fn the_kept_folder_starts_while_it_is_still_a_folder() {
         serde_json::from_str(r#"{"start_in":"last","last_folder":"/"}"#).expect("parses");
     let home = PathBuf::from("/Users/ely");
     assert_eq!(settings.kept_folder(&home), Path::new("/"));
-    settings.last_folder = "/elyterminal-no-such-folder".into();
+    settings.last_folder = "/terminai-no-such-folder".into();
     assert_eq!(
         settings.kept_folder(&home),
         home,

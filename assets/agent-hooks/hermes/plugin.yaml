@@ -1,6 +1,6 @@
-name: elyterminal-agent-status
+name: terminai-agent-status
 version: "1.0"
-description: Report what Hermes is doing to ELYTerminal's sessions column
+description: Report what Hermes is doing to TermiNai's sessions column
 provides_hooks:
   - on_session_start
   - pre_llm_call

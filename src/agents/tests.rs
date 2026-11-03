@@ -11,7 +11,7 @@ use super::*;
 
 /// An empty folder of its own, for one test.
 fn folder(name: &str) -> PathBuf {
-    let folder = env::temp_dir().join(format!("elyterminal-agents-{name}-{}", std::process::id()));
+    let folder = env::temp_dir().join(format!("terminai-agents-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("a temp folder");
     folder
@@ -23,7 +23,7 @@ fn group(command: &str) -> Value {
 
 #[test]
 fn our_hooks_join_each_event_after_the_ones_already_there() {
-    let exe = Path::new("/Applications/ELYTerminal.app/Contents/MacOS/elyterminal");
+    let exe = Path::new("/Applications/TermiNai.app/Contents/MacOS/terminai");
     let theirs = group("atuin hook claude-code");
     let before = json!({"model": "x", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": theirs["hooks"].clone()}]}});
     let after = merged(before, exe, Agent::Claude, true).expect("a merge");
@@ -33,7 +33,7 @@ fn our_hooks_join_each_event_after_the_ones_already_there() {
     assert_eq!(pre[0]["hooks"][0]["command"], "atuin hook claude-code");
     assert_eq!(
         pre[1]["hooks"][0]["command"],
-        "/Applications/ELYTerminal.app/Contents/MacOS/elyterminal hook claude PreToolUse"
+        "/Applications/TermiNai.app/Contents/MacOS/terminai hook claude PreToolUse"
     );
     let start = after["hooks"]["SessionStart"].as_array().expect("a list");
     assert_eq!(start.len(), 1);
@@ -42,7 +42,7 @@ fn our_hooks_join_each_event_after_the_ones_already_there() {
 
 #[test]
 fn installing_twice_leaves_one_hook_and_removing_takes_only_ours() {
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let theirs = json!({"hooks": [{"type": "command", "command": "nb-hook"}]});
     let before = json!({"hooks": {"PreToolUse": [theirs]}});
     let once = merged(before, exe, Agent::Codex, true).expect("a merge");
@@ -54,10 +54,10 @@ fn installing_twice_leaves_one_hook_and_removing_takes_only_ours() {
 
 #[test]
 fn a_hook_of_another_copy_goes_too() {
-    let before = json!({"hooks": {"Stop": [group("/old/place/elyterminal hook claude Stop")]}});
+    let before = json!({"hooks": {"Stop": [group("/old/place/terminai hook claude Stop")]}});
     let after = merged(
         before,
-        Path::new("/new/place/elyterminal"),
+        Path::new("/new/place/terminai"),
         Agent::Claude,
         false,
     )
@@ -66,12 +66,25 @@ fn a_hook_of_another_copy_goes_too() {
 }
 
 #[test]
+fn a_hook_of_the_name_before_the_rename_goes_too() {
+    let before = json!({"hooks": {"Stop": [group("/old/place/elyterminal hook claude Stop")]}});
+    let after = merged(
+        before,
+        Path::new("/new/place/terminai"),
+        Agent::Claude,
+        false,
+    )
+    .expect("a merge");
+    assert_eq!(after, json!({"hooks": {}}), "the old name is ours too");
+}
+
+#[test]
 fn a_path_with_a_space_goes_in_as_one_word() {
-    let exe = Path::new("/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal");
+    let exe = Path::new("/Applications/Nix Apps/TermiNai.app/Contents/MacOS/terminai");
     let command = command(exe, "claude", "Stop").expect("a command");
     assert_eq!(
         command,
-        "'/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal' hook claude Stop"
+        "'/Applications/Nix Apps/TermiNai.app/Contents/MacOS/terminai' hook claude Stop"
     );
     assert!(
         names(&json!({"command": command}), "claude"),
@@ -82,10 +95,10 @@ fn a_path_with_a_space_goes_in_as_one_word() {
 #[test]
 fn a_shell_metacharacter_is_quoted_for_the_shell_and_read_back_whole() {
     for path in [
-        "/Applications/R&D/elyterminal",
-        "/Users/o'brien/bin/elyterminal",
-        "/opt/a;b/elyterminal",
-        "/opt/$HOME/elyterminal",
+        "/Applications/R&D/terminai",
+        "/Users/o'brien/bin/terminai",
+        "/opt/a;b/terminai",
+        "/opt/$HOME/terminai",
     ] {
         let command = command(Path::new(path), "claude", "Stop").expect("a command");
         assert_eq!(words(&command)[0], path, "{command}");
@@ -96,7 +109,7 @@ fn a_shell_metacharacter_is_quoted_for_the_shell_and_read_back_whole() {
 #[test]
 fn a_path_not_in_utf8_is_refused_by_name() {
     use std::os::unix::ffi::OsStrExt;
-    let exe = Path::new(OsStr::from_bytes(b"/opt/\xff/elyterminal"));
+    let exe = Path::new(OsStr::from_bytes(b"/opt/\xff/terminai"));
     let error = command(exe, "claude", "Stop").expect_err("no command");
     assert!(format!("{error:#}").contains("not UTF-8"), "{error:#}");
 }
@@ -105,7 +118,7 @@ fn a_path_not_in_utf8_is_refused_by_name() {
 fn a_file_says_whether_its_agent_reports() {
     let folder = folder("survey");
     let file = folder.join("settings.json");
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     assert!(!installed(exe, &file, Agent::Claude).expect("no file reads as none"));
     let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
     write(&file, &root).expect("the file");
@@ -131,7 +144,7 @@ fn an_unreadable_config_is_named_in_the_state() {
     let folder = folder("survey-broken");
     let file = folder.join("settings.json");
     fs::write(&file, "{not json").expect("a file");
-    let state = survey(Path::new("/opt/elyterminal"), &[(Agent::Claude, file)]);
+    let state = survey(Path::new("/opt/terminai"), &[(Agent::Claude, file)]);
     assert_eq!(state.present, vec![Agent::Claude]);
     assert!(state.installed.is_empty());
     assert_eq!(state.failed.len(), 1);
@@ -146,8 +159,8 @@ fn an_unreadable_config_is_named_in_the_state() {
 fn a_partial_install_reads_as_none_and_install_fills_it() {
     let folder = folder("partial");
     let file = folder.join("settings.json");
-    let exe = Path::new("/opt/elyterminal");
-    let one = json!({"hooks": {"Stop": [group("/opt/elyterminal hook claude Stop")]}});
+    let exe = Path::new("/opt/terminai");
+    let one = json!({"hooks": {"Stop": [group("/opt/terminai hook claude Stop")]}});
     write(&file, &one).expect("the file");
     assert!(
         !installed(exe, &file, Agent::Claude).expect("a read"),
@@ -162,12 +175,12 @@ fn a_partial_install_reads_as_none_and_install_fills_it() {
 fn an_event_that_reports_another_event_is_no_install() {
     let folder = folder("wrong-event");
     let file = folder.join("settings.json");
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let mut hooks = serde_json::Map::new();
     for event in Agent::Claude.events() {
         hooks.insert(
             (*event).into(),
-            json!([group("/opt/elyterminal hook claude Stop")]),
+            json!([group("/opt/terminai hook claude Stop")]),
         );
     }
     write(&file, &json!({"hooks": hooks})).expect("the file");
@@ -188,7 +201,7 @@ fn an_existing_temp_is_no_way_in() {
     // The name an older copy wrote; the write now never opens an existing entry.
     let temp = folder.join(format!(".settings.json.{}.tmp", std::process::id()));
     symlink(&victim, &temp).expect("a link");
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
     write(&file, &root).expect("the write");
     assert_eq!(fs::read_to_string(&victim).expect("the victim"), "kept");
@@ -231,7 +244,7 @@ fn a_new_config_is_private_and_an_existing_mode_stays() {
     use std::os::unix::fs::PermissionsExt;
     let folder = folder("modes");
     let file = folder.join("settings.json");
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
     write(&file, &root).expect("the write");
     let mode =
@@ -244,17 +257,17 @@ fn a_new_config_is_private_and_an_existing_mode_stays() {
 
 #[test]
 fn removing_one_agent_leaves_the_other_agent_hook() {
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let before = json!({"hooks": {"Stop": [
-        group("/opt/elyterminal hook codex Stop"),
-        group("/opt/elyterminal hook claude Stop"),
+        group("/opt/terminai hook codex Stop"),
+        group("/opt/terminai hook claude Stop"),
     ]}});
     let after = merged(before, exe, Agent::Claude, false).expect("a merge");
     let stop = after["hooks"]["Stop"].as_array().expect("a list");
     assert_eq!(stop.len(), 1);
     assert_eq!(
         stop[0]["hooks"][0]["command"],
-        "/opt/elyterminal hook codex Stop"
+        "/opt/terminai hook codex Stop"
     );
 }
 
@@ -263,8 +276,7 @@ fn a_settings_file_that_is_no_json_is_refused_by_name() {
     let folder = folder("broken");
     let file = folder.join("settings.json");
     fs::write(&file, "{not json").expect("a file");
-    let error =
-        installed(Path::new("/opt/elyterminal"), &file, Agent::Claude).expect_err("no read");
+    let error = installed(Path::new("/opt/terminai"), &file, Agent::Claude).expect_err("no read");
     assert!(format!("{error:#}").contains("settings.json"), "{error:#}");
 }
 
@@ -272,16 +284,14 @@ fn a_settings_file_that_is_no_json_is_refused_by_name() {
 fn hermes_plugin_names_this_copy_and_only_this_copy() {
     let home = folder("hermes");
     let plugin = hermes::folder(&home);
-    let exe = Path::new("/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal");
+    let exe = Path::new("/Applications/Nix Apps/TermiNai.app/Contents/MacOS/terminai");
     assert!(
         !hermes::current(exe, &home).expect("a read"),
         "no plugin reads as none"
     );
     let text = hermes::text(exe).expect("a plugin");
     assert!(
-        text.contains(
-            "HOOK = \"/Applications/Nix Apps/ELYTerminal.app/Contents/MacOS/elyterminal\""
-        ),
+        text.contains("HOOK = \"/Applications/Nix Apps/TermiNai.app/Contents/MacOS/terminai\""),
         "{text}"
     );
     hermes::write(exe, &plugin).expect("the plugin");
@@ -291,11 +301,11 @@ fn hermes_plugin_names_this_copy_and_only_this_copy() {
     );
     fs::write(
         home.join("config.yaml"),
-        "# hand-written\nplugins:\n  enabled:\n    - coucou\n    - elyterminal-agent-status\n  disabled: []\n",
+        "# hand-written\nplugins:\n  enabled:\n    - coucou\n    - terminai-agent-status\n  disabled: []\n",
     )
     .expect("a config");
     assert!(hermes::current(exe, &home).expect("a read"));
-    assert!(!hermes::current(Path::new("/old/place/elyterminal"), &home).expect("a read"));
+    assert!(!hermes::current(Path::new("/old/place/terminai"), &home).expect("a read"));
     fs::remove_file(plugin.join("plugin.yaml")).expect("the manifest goes");
     assert!(
         !hermes::current(exe, &home).expect("a read"),
@@ -307,18 +317,18 @@ fn hermes_plugin_names_this_copy_and_only_this_copy() {
 fn a_plugin_hermes_disabled_is_not_installed() {
     let home = folder("hermes-disabled");
     let plugin = hermes::folder(&home);
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     hermes::write(exe, &plugin).expect("the plugin");
     let config = home.join("config.yaml");
     fs::write(
         &config,
-        "plugins:\n  enabled:\n    - elyterminal-agent-status\n",
+        "plugins:\n  enabled:\n    - terminai-agent-status\n",
     )
     .expect("a config");
     assert!(hermes::current(exe, &home).expect("a read"));
     fs::write(
         &config,
-        "plugins:\n  enabled:\n    - elyterminal-agent-status\n  disabled:\n    - elyterminal-agent-status\n",
+        "plugins:\n  enabled:\n    - terminai-agent-status\n  disabled:\n    - terminai-agent-status\n",
     )
     .expect("a config");
     assert!(
@@ -327,7 +337,7 @@ fn a_plugin_hermes_disabled_is_not_installed() {
     );
     fs::write(
         &config,
-        "plugins:\n  enabled:\n    - \"elyterminal-agent-status\"\n  disabled:\n    - \"elyterminal-agent-status\"\n",
+        "plugins:\n  enabled:\n    - \"terminai-agent-status\"\n  disabled:\n    - \"terminai-agent-status\"\n",
     )
     .expect("a config");
     assert!(
@@ -336,7 +346,7 @@ fn a_plugin_hermes_disabled_is_not_installed() {
     );
     fs::write(
         &config,
-        "plugins:\n  enabled:\n    - 'elyterminal-agent-status'\n",
+        "plugins:\n  enabled:\n    - 'terminai-agent-status'\n",
     )
     .expect("a config");
     assert!(
@@ -346,7 +356,7 @@ fn a_plugin_hermes_disabled_is_not_installed() {
     fs::write(&config, "plugins:\n  enabled: [coucou]\n").expect("a config");
     let error = hermes::current(exe, &home).expect_err("a flow list is no block list");
     assert!(format!("{error:#}").contains("config.yaml"), "{error:#}");
-    fs::write(&config, "plugins: {enabled: [elyterminal-agent-status]}\n").expect("a config");
+    fs::write(&config, "plugins: {enabled: [terminai-agent-status]}\n").expect("a config");
     let error = hermes::current(exe, &home).expect_err("a flow mapping is no block");
     assert!(format!("{error:#}").contains("no block"), "{error:#}");
 }
@@ -369,6 +379,7 @@ fn a_hermes_whose_child_holds_its_output_does_not_hold_the_button() {
         true,
         fake.parent().expect("a home"),
         Duration::from_secs(10),
+        hermes::NAME,
     )
     .expect("a run");
     assert!(
@@ -385,6 +396,7 @@ fn a_hermes_that_will_not_finish_is_named_stuck() {
         true,
         fake.parent().expect("a home"),
         Duration::from_millis(100),
+        hermes::NAME,
     )
     .expect_err("a stuck hermes");
     assert!(format!("{error:#}").contains("took over"), "{error:#}");
@@ -406,11 +418,10 @@ fn a_cleanup_that_cannot_names_its_failure_beside_the_first() {
 #[test]
 fn a_hook_under_an_event_this_release_forgot_goes_too() {
     let before = json!({"hooks": {
-        "SubagentStop": [group("/old/elyterminal hook claude SubagentStop")],
+        "SubagentStop": [group("/old/terminai hook claude SubagentStop")],
         "Stop": [group("theirs")]
     }});
-    let after =
-        merged(before, Path::new("/new/elyterminal"), Agent::Claude, false).expect("a merge");
+    let after = merged(before, Path::new("/new/terminai"), Agent::Claude, false).expect("a merge");
     assert_eq!(after, json!({"hooks": {"Stop": [group("theirs")]}}));
 }
 
@@ -422,7 +433,7 @@ fn a_symlinked_config_stays_a_link() {
     let link = folder.join("settings.json");
     fs::write(&kept, "{}").expect("a file");
     symlink(&kept, &link).expect("a link");
-    let exe = Path::new("/opt/elyterminal");
+    let exe = Path::new("/opt/terminai");
     let root = merged(json!({}), exe, Agent::Claude, true).expect("a merge");
     write(&link, &root).expect("the write");
     let kind = fs::symlink_metadata(&link).expect("the link").file_type();
@@ -433,8 +444,7 @@ fn a_symlinked_config_stays_a_link() {
 
 #[test]
 fn codex_gets_the_timeout_it_takes_and_claude_the_one_it_had() {
-    let root =
-        merged(json!({}), Path::new("/opt/elyterminal"), Agent::Codex, true).expect("a merge");
+    let root = merged(json!({}), Path::new("/opt/terminai"), Agent::Codex, true).expect("a merge");
     let of = |event: &str| {
         root["hooks"][event][0]["hooks"][0]["timeout"]
             .as_u64()
@@ -445,13 +455,8 @@ fn codex_gets_the_timeout_it_takes_and_claude_the_one_it_had() {
     assert_eq!(of("SessionStart"), 5, "codex keeps five elsewhere");
     assert_eq!(of("PreToolUse"), 5, "codex keeps five elsewhere");
 
-    let claude = merged(
-        json!({}),
-        Path::new("/opt/elyterminal"),
-        Agent::Claude,
-        true,
-    )
-    .expect("a merge");
+    let claude =
+        merged(json!({}), Path::new("/opt/terminai"), Agent::Claude, true).expect("a merge");
     assert_eq!(
         claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 5,
         "claude has no such clamp"

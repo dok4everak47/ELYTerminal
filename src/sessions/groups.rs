@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn one_folder_named_by_two_spellings_is_no_clash() {
         // Two sessions may name one folder apart; their sets hold the same real paths, so they are one folder, not two whose changes meet.
-        let root = std::env::temp_dir().join(format!("elyterminal-clash-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("terminai-clash-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("a folder");
         let read = std::fs::canonicalize(&root).expect("the folder's real path");
         let files = HashSet::from([read.join("main.rs")]);

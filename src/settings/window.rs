@@ -22,7 +22,7 @@ use crate::{agents, app::APP_ID, menus, term::BLINK, updates::Updates};
 mod appearance;
 mod terminal;
 
-actions!(elyterminal, [OpenSettings, CloseSettings]);
+actions!(terminai, [OpenSettings, CloseSettings]);
 
 /// The key context of the settings window's content.
 const CONTEXT: &str = "Settings";

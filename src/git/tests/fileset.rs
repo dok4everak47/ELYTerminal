@@ -46,7 +46,7 @@ fn a_folder_named_by_another_spelling_shares_the_files_it_names() {
     write(&root, "main.rs", "fn main() { }\n");
 
     let real = fs::canonicalize(&root).expect("the root's real path");
-    let alias = env::temp_dir().join(format!("elyterminal-file-set-alias-{}", std::process::id()));
+    let alias = env::temp_dir().join(format!("terminai-file-set-alias-{}", std::process::id()));
     let _ = fs::remove_file(&alias);
     let _ = fs::remove_dir_all(&alias);
     std::os::unix::fs::symlink(&real, &alias).expect("a link to the work tree");

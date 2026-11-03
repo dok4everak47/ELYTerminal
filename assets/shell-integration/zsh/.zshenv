@@ -1,8 +1,8 @@
-# ELYTerminal: restore ZDOTDIR, load the user's .zshenv, then the hooks.
-[[ -t 0 && -z ${ELYT_TTY-} ]] && export ELYT_TTY=$TTY
-if [[ -n "${ELY_ZSH_ZDOTDIR+set}" ]]; then
-  ZDOTDIR=$ELY_ZSH_ZDOTDIR
-  builtin unset ELY_ZSH_ZDOTDIR
+# TermiNai: restore ZDOTDIR, load the user's .zshenv, then the hooks.
+[[ -t 0 && -z ${TERMINAI_TTY-} ]] && export TERMINAI_TTY=$TTY
+if [[ -n "${TERMINAI_ZSH_ZDOTDIR+set}" ]]; then
+  ZDOTDIR=$TERMINAI_ZSH_ZDOTDIR
+  builtin unset TERMINAI_ZSH_ZDOTDIR
 else
   builtin unset ZDOTDIR
 fi

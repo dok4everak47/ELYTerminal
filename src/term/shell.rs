@@ -20,16 +20,16 @@ const SCRIPTS: [(&str, &str); 5] = [
         include_str!("../../assets/shell-integration/zsh/hooks.zsh"),
     ),
     (
-        "bash/elyterminal.bash",
-        include_str!("../../assets/shell-integration/bash/elyterminal.bash"),
+        "bash/terminai.bash",
+        include_str!("../../assets/shell-integration/bash/terminai.bash"),
     ),
     (
-        "fish/vendor_conf.d/elyterminal.fish",
-        include_str!("../../assets/shell-integration/fish/vendor_conf.d/elyterminal.fish"),
+        "fish/vendor_conf.d/terminai.fish",
+        include_str!("../../assets/shell-integration/fish/vendor_conf.d/terminai.fish"),
     ),
     (
-        "pwsh/elyterminal.ps1",
-        include_str!("../../assets/shell-integration/pwsh/elyterminal.ps1"),
+        "pwsh/terminai.ps1",
+        include_str!("../../assets/shell-integration/pwsh/terminai.ps1"),
     ),
 ];
 
@@ -46,7 +46,7 @@ impl ShellIntegration {
             .map(PathBuf::from)
             .or_else(dirs::data_local_dir)
             .context("shell integration: the platform names no data folder")?
-            .join("ELYTerminal")
+            .join("TermiNai")
             .join("shell-integration");
         install(&dir)?;
         cx.set_global(Self(dir));
@@ -129,19 +129,19 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
     // The zsh hooks are reachable on their own, for a config whose system /etc/zshenv takes ZDOTDIR back.
     launch
         .env
-        .push(("ELY_ZSH_INTEGRATION".into(), script("zsh")));
+        .push(("TERMINAI_ZSH_INTEGRATION".into(), script("zsh")));
     match name.as_str() {
         "zsh" => {
             if let Ok(zdotdir) = env::var("ZDOTDIR") {
-                launch.env.push(("ELY_ZSH_ZDOTDIR".into(), zdotdir));
+                launch.env.push(("TERMINAI_ZSH_ZDOTDIR".into(), zdotdir));
             }
             launch.env.push(("ZDOTDIR".into(), script("zsh")));
         }
         "bash" => {
-            let rcfile = script("bash/elyterminal.bash");
+            let rcfile = script("bash/terminai.bash");
             launch.program = Some((path.clone(), vec!["--rcfile".into(), rcfile]));
             if cfg!(target_os = "macos") {
-                launch.env.push(("ELY_BASH_LOGIN".into(), "1".into()));
+                launch.env.push(("TERMINAI_BASH_LOGIN".into(), "1".into()));
             }
         }
         "fish" => {
@@ -153,10 +153,12 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
             };
             let data = format!("{}:{rest}", dir.display());
             launch.env.push(("XDG_DATA_DIRS".into(), data));
-            launch.env.push(("ELY_FISH_XDG_DATA_DIRS".into(), previous));
+            launch
+                .env
+                .push(("TERMINAI_FISH_XDG_DATA_DIRS".into(), previous));
         }
         "pwsh" | "powershell" => {
-            let file = script("pwsh/elyterminal.ps1").replace('\'', "''");
+            let file = script("pwsh/terminai.ps1").replace('\'', "''");
             launch.program = Some((
                 path.clone(),
                 vec![
@@ -166,7 +168,7 @@ pub fn launch(shell: &str, cwd: PathBuf, dir: &Path) -> anyhow::Result<Launch> {
                     "Bypass".into(),
                     "-Command".into(),
                     format!(
-                        "try {{ . '{file}' }} catch {{ [Console]::Error.WriteLine(\"ELYTerminal: shell integration failed: $_\"); exit 1 }}"
+                        "try {{ . '{file}' }} catch {{ [Console]::Error.WriteLine(\"TermiNai: shell integration failed: $_\"); exit 1 }}"
                     ),
                 ],
             ));

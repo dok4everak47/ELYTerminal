@@ -32,7 +32,7 @@ fn hunk(header: &str, lines: Vec<DiffLine>) -> Stretch {
 }
 
 #[test]
-fn diffs_read_as_ely_stretches() {
+fn diffs_read_as_terminai_stretches() {
     use LineKind::*;
     let root = repository("git-diff");
     write(&root, "a.txt", "one\nthe old line\nthree\n");

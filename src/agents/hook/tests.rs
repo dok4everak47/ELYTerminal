@@ -206,7 +206,7 @@ fn the_terminal_reads_the_record_as_its_own() {
 
 #[test]
 fn a_prompt_waits_for_the_tools_that_follow_it() {
-    let payload = json!({"session_id": format!("elyterminal-hook-test-{}", std::process::id())});
+    let payload = json!({"session_id": format!("terminai-hook-test-{}", std::process::id())});
     let event = |event: &str, said: Value| {
         let mut record = reading(event, &said).expect("a record");
         keep("claude", event, &payload, &mut record);
@@ -240,7 +240,7 @@ fn a_prompt_waits_for_the_tools_that_follow_it() {
 #[test]
 fn a_prompt_is_kept_in_a_private_folder_and_a_link_is_not_followed() {
     use std::{os::unix::fs::PermissionsExt, os::unix::fs::symlink};
-    let payload = json!({"session_id": format!("elyterminal-hook-privacy-{}", std::process::id())});
+    let payload = json!({"session_id": format!("terminai-hook-privacy-{}", std::process::id())});
     let mut record = Record::state("working").title(Some("the task".into()));
     keep("claude", "UserPromptSubmit", &payload, &mut record);
     let file = state_file("claude", &payload).expect("a file");
@@ -272,8 +272,7 @@ fn session_ids_that_would_flatten_alike_stay_apart() {
 
 #[test]
 fn a_prompt_survives_parallel_tools() {
-    let payload =
-        json!({"session_id": format!("elyterminal-hook-parallel-{}", std::process::id())});
+    let payload = json!({"session_id": format!("terminai-hook-parallel-{}", std::process::id())});
     let mut record = Record::state("working").title(Some("the task".into()));
     keep("claude", "UserPromptSubmit", &payload, &mut record);
     std::thread::scope(|scope| {
@@ -332,7 +331,7 @@ fn ps_names_a_parent_and_its_terminal() {
 
 #[test]
 fn a_fifo_with_no_reader_never_holds_the_report() {
-    let dir = std::env::temp_dir().join(format!("elyterminal-tty-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("terminai-tty-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a temp folder");
     let fifo = dir.join("tty");

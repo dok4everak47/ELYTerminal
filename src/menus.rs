@@ -7,10 +7,7 @@ use crate::{
     workspace::{CloseSession, NewSession, TogglePanel, ToggleSessions, Workspace},
 };
 
-actions!(
-    elyterminal,
-    [Quit, Bigger, Smaller, ResetSize, Minimize, Zoom]
-);
+actions!(terminai, [Quit, Bigger, Smaller, ResetSize, Minimize, Zoom]);
 
 /// The PRD's menu bar.
 pub fn menus() -> Vec<Menu> {
@@ -21,11 +18,11 @@ pub fn menus() -> Vec<Menu> {
     };
     vec![
         menu(
-            "ELYTerminal",
+            "TermiNai",
             vec![
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Quit ELYTerminal", Quit),
+                MenuItem::action("Quit TermiNai", Quit),
             ],
         ),
         menu(

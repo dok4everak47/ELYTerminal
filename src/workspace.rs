@@ -44,7 +44,7 @@ use column::column_toggle;
 use widths::{Dragged, Side};
 
 actions!(
-    elyterminal,
+    terminai,
     [
         ToggleSessions,
         TogglePanel,
@@ -58,14 +58,14 @@ actions!(
 
 /// Shows the session at this place, from 0; past the last one, the key goes on to the program.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = elyterminal, no_json)]
+#[action(namespace = terminai, no_json)]
 pub struct SelectSession(pub usize);
 
 /// The key context of the main window's content.
 pub const CONTEXT: &str = "Workspace";
 
 /// The window's title while the program names none.
-pub const TITLE: &str = "ELYTerminal";
+pub const TITLE: &str = "TermiNai";
 
 /// Ghostty's keys: Cmd on macOS; off it, Ctrl-Shift for keys a terminal takes, Alt for digits.
 pub fn bind_keys(cx: &mut App) {

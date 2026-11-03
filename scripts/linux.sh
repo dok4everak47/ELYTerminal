@@ -2,7 +2,7 @@
 # linux.sh ARGS: runs `cargo ARGS` on the working tree in a Linux container.
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
-docker build -q -t elyterminal-linux - >/dev/null <<'EOF'
+docker build -q -t terminai-linux - >/dev/null <<'EOF'
 FROM rust:1.95
 RUN apt-get update \
  && apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev \
@@ -21,7 +21,7 @@ EOF
 git -C "$repo" ls-files -co --exclude-standard -z |
   COPYFILE_DISABLE=1 tar -C "$repo" --no-xattrs --null -T - -cf - |
   docker run -i --rm \
-    -v ely-linux-target:/target \
-    -v ely-linux-registry:/usr/local/cargo/registry \
-    -v ely-linux-git:/usr/local/cargo/git \
-    elyterminal-linux sh -c 'tar -xmf - -C /src && exec cargo "$@"' cargo "$@"
+    -v terminai-linux-target:/target \
+    -v terminai-linux-registry:/usr/local/cargo/registry \
+    -v terminai-linux-git:/usr/local/cargo/git \
+    terminai-linux sh -c 'tar -xmf - -C /src && exec cargo "$@"' cargo "$@"

@@ -22,7 +22,8 @@ impl SettingsStore {
     /// Loads `settings.json` from the platform config folder into the app.
     pub fn init(cx: &mut App) -> anyhow::Result<()> {
         let folder = dirs::config_dir().context("settings: the platform names no config folder")?;
-        let path = folder.join("ELYTerminal").join("settings.json");
+        move_old(&folder);
+        let path = folder.join("TermiNai").join("settings.json");
         let settings = load(&path)?;
         loads(&settings, cx)
             .with_context(|| format!("settings: {} holds a bad value", path.display()))?;
@@ -51,6 +52,23 @@ impl SettingsStore {
         save(&store.path, &next)?;
         cx.global_mut::<Self>().settings = next;
         Ok(())
+    }
+}
+
+/// Moves the folder the app kept before it was renamed, so the settings it holds still load.
+fn move_old(folder: &Path) {
+    let old = folder.join("ELYTerminal");
+    let new = folder.join("TermiNai");
+    if new.exists() || !old.exists() {
+        return;
+    }
+    match fs::rename(&old, &new) {
+        Ok(()) => log::info!("settings: moved {} to {}", old.display(), new.display()),
+        Err(error) => log::warn!(
+            "settings: cannot move {} to {}: {error}",
+            old.display(),
+            new.display()
+        ),
     }
 }
 
@@ -146,8 +164,7 @@ mod tests {
     use crate::settings::CursorStyle;
 
     fn folder(name: &str) -> PathBuf {
-        let folder =
-            std::env::temp_dir().join(format!("elyterminal-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("terminai-{name}-{}", std::process::id()));
         if folder.exists() {
             fs::remove_dir_all(&folder).expect("a stale test folder goes");
         }
@@ -158,6 +175,25 @@ mod tests {
     fn no_file_gives_defaults() {
         let path = folder("none").join("settings.json");
         assert_eq!(load(&path).expect("defaults"), Settings::default());
+    }
+
+    #[test]
+    fn the_settings_folder_before_the_rename_moves_once() {
+        let folder = folder("moved");
+        fs::create_dir_all(folder.join("ELYTerminal")).expect("the old folder");
+        fs::write(folder.join("ELYTerminal").join("settings.json"), "{}").expect("a file");
+        move_old(&folder);
+        assert!(
+            folder.join("TermiNai").join("settings.json").is_file(),
+            "the settings moved"
+        );
+        assert!(!folder.join("ELYTerminal").exists(), "the old folder went");
+        move_old(&folder);
+        assert!(
+            folder.join("TermiNai").join("settings.json").is_file(),
+            "a second move leaves the folder where it is"
+        );
+        fs::remove_dir_all(folder).expect("cleanup");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use image::{Frame, RgbaImage};
 /// What a program waits for before it draws images: `CSI 16 t`'s cell size, or `CSI > q`'s name.
 pub(crate) fn reply((width, height): (u16, u16), version: bool) -> Vec<u8> {
     if version {
-        b"\x1bP>|ELYTerminal\x1b\\".to_vec()
+        b"\x1bP>|TermiNai\x1b\\".to_vec()
     } else {
         format!("\x1b[6;{height};{width}t").into_bytes()
     }

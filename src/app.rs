@@ -31,7 +31,7 @@ use crate::{
 const SETTLE: Duration = Duration::from_millis(500);
 
 /// The id the macOS bundle and Linux desktop entry share.
-pub const APP_ID: &str = "com.zacharyzhang.elyterminal";
+pub const APP_ID: &str = "com.zacharyzhang.terminai";
 
 /// Fonts, settings, integration scripts and the chosen font, each checked before a window opens.
 pub fn start(cx: &mut App) -> anyhow::Result<()> {
@@ -300,10 +300,10 @@ mod tests {
     #[test]
     fn a_gone_folder_is_skipped_and_the_shown_session_moves_up() {
         let home = std::env::temp_dir();
-        let here = home.join(format!("elyterminal-opening-{}", std::process::id()));
+        let here = home.join(format!("terminai-opening-{}", std::process::id()));
         std::fs::create_dir_all(&here).expect("a folder to open in");
         let text = here.to_str().expect("the folder is text");
-        let gone = format!("elyterminal-gone-{}", std::process::id());
+        let gone = format!("terminai-gone-{}", std::process::id());
         let settings = Settings {
             sessions: vec![
                 KeptSession {

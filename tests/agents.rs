@@ -2,12 +2,12 @@
 
 use std::{env, fs, path::Path};
 
-use elyterminal::agents::{self, Agent};
+use terminai::agents::{self, Agent};
 
 /// This test binary has its environment to itself, so the folders can be its own.
 #[test]
 fn the_hooks_go_into_the_agents_this_machine_has_and_come_out_again() {
-    let home = env::temp_dir().join(format!("elyterminal-agents-e2e-{}", std::process::id()));
+    let home = env::temp_dir().join(format!("terminai-agents-e2e-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
     for folder in ["claude", "codex"] {
         fs::create_dir_all(home.join(folder)).expect("a config folder");
@@ -25,7 +25,7 @@ fn the_hooks_go_into_the_agents_this_machine_has_and_come_out_again() {
     assert_eq!(state.present, vec![Agent::Claude, Agent::Codex]);
     assert!(!state.reports());
 
-    let exe = Path::new("/Applications/ELYTerminal.app/Contents/MacOS/elyterminal");
+    let exe = Path::new("/Applications/TermiNai.app/Contents/MacOS/terminai");
     for (agent, done) in agents::apply(exe, &state, true) {
         done.unwrap_or_else(|error| panic!("{}: {error:#}", agent.name()));
     }
@@ -36,14 +36,14 @@ fn the_hooks_go_into_the_agents_this_machine_has_and_come_out_again() {
     assert_eq!(settings["model"], "x", "the rest of the file stays");
     assert_eq!(
         settings["hooks"]["Stop"][0]["hooks"][0]["command"],
-        "/Applications/ELYTerminal.app/Contents/MacOS/elyterminal hook claude Stop"
+        "/Applications/TermiNai.app/Contents/MacOS/terminai hook claude Stop"
     );
     let codex: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(home.join("codex/hooks.json")).expect("a read"))
             .expect("JSON");
     assert_eq!(
         codex["hooks"]["Stop"][0]["hooks"][0]["command"],
-        "/Applications/ELYTerminal.app/Contents/MacOS/elyterminal hook codex Stop"
+        "/Applications/TermiNai.app/Contents/MacOS/terminai hook codex Stop"
     );
 
     for (agent, done) in agents::apply(exe, &state, false) {

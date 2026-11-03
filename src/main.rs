@@ -1,6 +1,6 @@
 use ely_gpui_component::Assets;
-use elyterminal::{agents, app};
 use gpui::App;
+use terminai::{agents, app};
 
 /// A Linux app with no display server fails at start instead of running headless.
 #[cfg(target_os = "linux")]
@@ -25,7 +25,7 @@ fn main() {
     if let Some(code) = agents::hook::run() {
         std::process::exit(code);
     }
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("elyterminal=info"))
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("terminai=info"))
         .init();
     application().with_assets(Assets).run(|cx: &mut App| {
         ely_gpui_component::init(cx).expect("Ely failed to start");

@@ -380,7 +380,7 @@ fn a_missing_folder_stops_the_start() {
 #[test]
 fn a_folder_that_cannot_be_entered_stops_the_start() {
     use std::os::unix::fs::PermissionsExt;
-    let folder = std::env::temp_dir().join(format!("elyterminal-shut-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("terminai-shut-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a temp folder");
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o600)).expect("600");
     let launch = Launch {
@@ -410,9 +410,9 @@ fn sizes_hold_at_least_two_by_one_and_cap_at_the_kernel() {
 #[test]
 fn a_session_starts_without_an_outer_terminal() {
     // SAFETY: this process's own variable, set for one test; the pty command removes it.
-    unsafe { std::env::set_var("ELYT_TTY", "/dev/null") };
-    let ran = run("printf %s \"${ELYT_TTY-unset}\"", (80, 24));
+    unsafe { std::env::set_var("TERMINAI_TTY", "/dev/null") };
+    let ran = run("printf %s \"${TERMINAI_TTY-unset}\"", (80, 24));
     // SAFETY: the same variable, put back as it was.
-    unsafe { std::env::remove_var("ELYT_TTY") };
+    unsafe { std::env::remove_var("TERMINAI_TTY") };
     assert!(ran.text.contains("unset"), "{:?}", ran.text);
 }

@@ -61,7 +61,7 @@ impl Workspace {
         ring_radius += rems(0.25);
         let closing = cx.entity();
         let quitting = cx.entity();
-        let dialog = Dialog::new("quit-confirm", "Quit ELYTerminal?", move |_, cx| {
+        let dialog = Dialog::new("quit-confirm", "Quit TermiNai?", move |_, cx| {
             closing.update(cx, |this, cx| this.cancel_quit(cx));
         })
         .child(

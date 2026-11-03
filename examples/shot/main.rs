@@ -5,14 +5,14 @@ fn main() {
     use std::time::Duration;
 
     use ely_gpui_component::Assets;
-    use elyterminal::{
+    use gpui::AnyWindowHandle;
+    use terminai::{
         app,
         settings::window::SettingsWindow,
         term::{Launch, Quote},
     };
-    use gpui::AnyWindowHandle;
 
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("elyterminal=info"))
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("terminai=info"))
         .init();
     let mut args = std::env::args().skip(1).peekable();
     let keys: Vec<String> = if args.peek().map(String::as_str) == Some("--keys") {
