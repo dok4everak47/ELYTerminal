@@ -1,8 +1,6 @@
 use std::{collections::HashSet, path::PathBuf, process::ExitStatus, rc::Rc, time::Duration};
 
-use alacritty_terminal::{
-    event::Event, grid::Dimensions, term::ClipboardType, vte::ansi::CursorShape,
-};
+use alacritty_terminal::{event::Event, grid::Dimensions, vte::ansi::CursorShape};
 use ely_gpui_component::{
     forms::{Copy, Paste, SelectAll},
     theme::ActiveTheme,
@@ -14,6 +12,7 @@ use gpui::{
 };
 
 use super::{
+    Block,
     agent::Agent,
     click,
     find::Finder,
@@ -32,6 +31,7 @@ use super::{
     tap::{self, Flags},
     zoom,
 };
+mod clipboard;
 mod consent;
 mod paste;
 mod presence;
@@ -51,6 +51,8 @@ pub enum TerminalEvent {
     Shows(Option<State>),
     /// The coding agent leading its foreground changed, to this one.
     Agent(Option<Agent>),
+    /// A command the shell ran ended, as OSC 133 says.
+    Block(Block),
     Exited(ExitStatus),
 }
 
@@ -93,6 +95,8 @@ pub struct TerminalView {
     pub(super) notices: Notices,
     /// A paste waiting on its question, while one is asked.
     pub(super) paste: Option<paste::Asked>,
+    /// A program's clipboard write waiting on its question.
+    pub(super) clipboard: Option<clipboard::Asked>,
     /// The program's title; empty while it names none.
     pub(super) title: String,
     /// It is the session shown.
@@ -162,6 +166,7 @@ impl TerminalView {
             shell: click::Shell::Busy,
             notices: Notices::default(),
             paste: None,
+            clipboard: None,
             title: String::new(),
             front: true,
             active: false,
@@ -334,10 +339,7 @@ impl TerminalView {
                 log::debug!("terminal {}: a bell, kept silent", self.pty.pid);
                 cx.emit(TerminalEvent::Bell);
             }
-            Event::ClipboardStore(kind, text) => {
-                log::info!("terminal {}: OSC 52 writes the {kind:?}", self.pty.pid);
-                self.copy_text(text, kind == ClipboardType::Selection, cx);
-            }
+            Event::ClipboardStore(kind, text) => self.store(kind, text, cx),
             Event::ClipboardLoad(..) => log::error!(
                 "terminal {}: a clipboard read arrived though OSC 52 reads are off",
                 self.pty.pid
@@ -482,6 +484,7 @@ impl Render for TerminalView {
             .child(root)
             .children(scrollbar::bar(span, window, cx))
             .children(self.paste_dialog(cx))
+            .children(self.store_dialog(cx))
             .children(
                 self.find_box(cx)
                     .map(|found| div().absolute().top_2().right_4().child(found)),

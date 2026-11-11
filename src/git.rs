@@ -12,7 +12,7 @@ use ely_gpui_component::{
     lists::GitStatus,
 };
 
-mod diff;
+pub(crate) mod diff;
 pub mod panel;
 mod summary;
 

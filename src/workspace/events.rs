@@ -9,6 +9,7 @@ use super::Workspace;
 use crate::{
     git,
     sessions::title,
+    settings::{PanelTab, SettingsStore},
     term::{State, TerminalEvent},
 };
 
@@ -26,9 +27,14 @@ impl Workspace {
             .iter()
             .position(|session| session.terminal.entity_id() == id)
         else {
+            self.quick_event(id, event, cx);
             return;
         };
         let session = &mut self.sessions[index];
+        // Every event the dashboard counts is noted here, shown session or hidden.
+        if let Some(kind) = crate::activity::kind(event) {
+            crate::activity::Activity::note(cx, kind);
+        }
         match event {
             TerminalEvent::Title(title) => session.title = title::clean_title(title),
             TerminalEvent::Folder(folder) => {
@@ -37,7 +43,15 @@ impl Workspace {
                 if index == self.active {
                     self.files.update(cx, |files, cx| files.show(folder, cx));
                     self.git.update(cx, |git, cx| git.show(folder, cx));
+                    self.review.update(cx, |review, cx| review.show(folder, cx));
+                    self.memory.update(cx, |memory, cx| memory.show(folder, cx));
+                    self.environment
+                        .update(cx, |panel, cx| panel.show(folder, cx));
                     self.keep_sessions(cx);
+                    // A dev server started while the command ran, so the Ports list reads again.
+                    if SettingsStore::get(cx).panel == PanelTab::Ports {
+                        self.ports.update(cx, |ports, cx| ports.shown(cx));
+                    }
                 }
             }
             TerminalEvent::Bell if index != self.active => {
@@ -66,11 +80,23 @@ impl Workspace {
             TerminalEvent::Shows(_) => {}
             // Its row reads the agent off the terminal itself; the notify below draws it.
             TerminalEvent::Agent(_) => {}
+            TerminalEvent::Block(block) => self.blocks.update(cx, |blocks, cx| {
+                blocks.push(id, block.clone(), cx);
+            }),
             TerminalEvent::Exited(status) => {
                 let pid = session.terminal.read(cx).pid();
                 log::info!("app: session {pid}'s program ended, {status}");
                 self.close(index, window, cx);
                 return;
+            }
+        }
+        // An agent turn started, here or hidden: its working tree is snapshotted, as Tellurion's review keeps.
+        if let TerminalEvent::Shows(Some(State::Working)) = event {
+            let session = &self.sessions[index];
+            if !session.folder.as_os_str().is_empty() {
+                let (folder, title) = (session.folder.clone(), session.title.clone());
+                self.review
+                    .update(cx, |review, cx| review.turn(folder, title, cx));
             }
         }
         if matches!(event, TerminalEvent::Folder(_)) {

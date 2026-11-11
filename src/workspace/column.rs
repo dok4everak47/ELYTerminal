@@ -1,12 +1,16 @@
 use std::{collections::HashSet, path::Path, time::Instant};
 
 use ely_gpui_component::{
-    buttons::{ButtonVariant, IconButton},
+    buttons::{ButtonVariant, IconButton, SegmentedControl},
     lists::List,
     primitives::IconName,
     theme::{ActiveTheme, ControlSize, TextSize},
+    typography::Caption,
 };
-use gpui::{App, Entity, FontWeight, IntoElement, ParentElement, SharedString, div, prelude::*};
+use gpui::{
+    AnyElement, App, Entity, FontWeight, Hsla, IntoElement, ParentElement, SharedString,
+    StyleRefinement, black, div, prelude::*,
+};
 
 use super::Workspace;
 use crate::{
@@ -142,11 +146,16 @@ fn label(count: usize, cx: &App) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// Shows Git or Files in the right column, as the settings keep it.
+/// Shows Git, Files, Blocks, Ports or Review in the right column, as the settings keep it.
 pub fn show_tab(value: &SharedString, cx: &mut App) {
     let panel = match value.as_ref() {
         "git" => PanelTab::Git,
         "files" => PanelTab::Files,
+        "blocks" => PanelTab::Blocks,
+        "ports" => PanelTab::Ports,
+        "review" => PanelTab::Review,
+        "memory" => PanelTab::Memory,
+        "environment" => PanelTab::Environment,
         other => unreachable!("app: no {other} tab"),
     };
     if SettingsStore::get(cx).panel == panel {
@@ -156,4 +165,80 @@ pub fn show_tab(value: &SharedString, cx: &mut App) {
         Ok(()) => log::info!("app: the right column shows {panel:?}"),
         Err(error) => log::error!("app: the right column stays: {error:#}"),
     }
+}
+
+/// The sessions column's ground, a shade deeper than the terminal's, as Tellurion's sidebar wears.
+pub(crate) fn deep_ground(cx: &App) -> Hsla {
+    let shade = if cx.theme().is_dark() { 0.18 } else { 0.05 };
+    black().opacity(shade)
+}
+
+/// The right column's body: the tab switch and each panel, hidden, not dropped, so each keeps its state.
+pub(crate) fn panel_body(this: &Workspace, tab: PanelTab) -> Vec<AnyElement> {
+    let switch = SegmentedControl::new("panel-tab", tab.id())
+        .segment("git", "Git", None)
+        .segment("files", "Files", None)
+        .segment("blocks", "Blocks", None)
+        .segment("ports", "Ports", None)
+        .segment("review", "Review", None)
+        .segment("memory", "Memory", None)
+        .segment("environment", "Environment", None)
+        .size(ControlSize::Sm)
+        .on_change(|value, _, cx| show_tab(value, cx));
+    let quiet = this
+        .sessions
+        .get(this.active)
+        .is_some_and(|session| !session.reports);
+    // Git's list draws every row, so terminal output must not redraw it.
+    let fill = || StyleRefinement::default().size_full();
+    let body = |on: bool| {
+        div()
+            .flex_1()
+            .min_h_0()
+            .p_2()
+            .when(!on, |body| body.hidden())
+    };
+    let mut children = vec![
+        div()
+            .flex()
+            .justify_center()
+            .px_2()
+            .pt_2()
+            .child(switch)
+            .into_any_element(),
+    ];
+    if quiet {
+        children.push(
+            Caption::new("This shell reports no folder.")
+                .px_3()
+                .pt_2()
+                .into_any_element(),
+        );
+    }
+    children.push(
+        body(tab == PanelTab::Git)
+            .child(this.git.clone().cached(fill()))
+            .into_any_element(),
+    );
+    children.push(
+        body(tab == PanelTab::Files)
+            .child(this.files.clone())
+            .into_any_element(),
+    );
+    children.push(
+        body(tab == PanelTab::Blocks)
+            .child(this.blocks.clone())
+            .into_any_element(),
+    );
+    children.push(
+        body(tab == PanelTab::Ports)
+            .child(this.ports.clone())
+            .into_any_element(),
+    );
+    children.push(
+        body(tab == PanelTab::Review)
+            .child(this.review.clone())
+            .into_any_element(),
+    );
+    children
 }

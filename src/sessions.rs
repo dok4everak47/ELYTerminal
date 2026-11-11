@@ -57,6 +57,8 @@ pub struct Session {
     pub look: Option<(Look, Instant)>,
     /// The agent and mood its critter shows, and since when.
     pub mood: Option<(Agent, sprite::Mood, Instant)>,
+    /// When it opened, which its default figure moves from.
+    pub opened: Instant,
     /// Its folder in git: the branch and the lines it changed, once read.
     pub summary: Option<git::Summary>,
     /// The files it has changed in git, once read; none while unread or no work tree. Compared across a group's sessions to flag edits to one file at once.
@@ -96,21 +98,17 @@ impl Session {
     }
 
     /// The look a session shows with no status record: a foreground agent that swallows its
-    /// backend's OSC 7501, as `dst` does, still works, so its critter animates; a bare shell
-    /// and a once-agentless row rest.
-    fn idle_look(has_agent: bool, had_look: bool) -> Option<Look> {
-        if has_agent {
-            Some(Look::Working(None))
-        } else {
-            had_look.then_some(Look::Idle)
-        }
+    /// backend's OSC 7501, as `dst` does, still works, so its critter animates; a row with no
+    /// agent shows its default figure instead.
+    fn idle_look(has_agent: bool) -> Option<Look> {
+        has_agent.then_some(Look::Working(None))
     }
 
     /// Notes the look its mark takes `now`; the step the mark it shows needs, if any.
     pub fn note(&mut self, now: Instant, cx: &App, row: bool, sigil: bool) -> Option<Duration> {
         let shows = self
             .looks(cx)
-            .or_else(|| Self::idle_look(status::agent(self, cx).is_some(), self.look.is_some()));
+            .or_else(|| Self::idle_look(status::agent(self, cx).is_some()));
         // A progress report changes the look but not the state the clock times.
         match (self.look, shows) {
             (Some((shown, since)), Some(shows)) if shown.same_state(shows) => {
@@ -118,7 +116,18 @@ impl Session {
             }
             (_, shows) => self.look = shows.map(|shows| (shows, now)),
         }
-        let (look, since) = self.look?;
+        let (look, since) = match self.look {
+            Some(shown) => shown,
+            None => {
+                // No mark at all: the row's default figure still moves.
+                let reduced = cx.reduce_motion() || cx.theme().reduced_motion;
+                return if row && !reduced {
+                    Some(sprite::default_step())
+                } else {
+                    None
+                };
+            }
+        };
         let elapsed = now.saturating_duration_since(since);
         let record = self
             .terminal
@@ -363,10 +372,9 @@ mod tests {
     fn an_agent_without_a_status_animates_as_working() {
         // `dst` swallows its backend's OSC 7501, so no record reaches the pty, but the
         // agent still leads the foreground; the row must read as working, not idle, so its
-        // critter moves. A bare shell with no record stays idle.
-        assert_eq!(Session::idle_look(false, false), None);
-        assert_eq!(Session::idle_look(false, true), Some(Look::Idle));
-        assert_eq!(Session::idle_look(true, false), Some(Look::Working(None)));
+        // critter moves. A bare shell shows its default figure instead.
+        assert_eq!(Session::idle_look(false), None);
+        assert_eq!(Session::idle_look(true), Some(Look::Working(None)));
     }
 
     #[test]

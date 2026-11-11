@@ -2,8 +2,19 @@ use ely_gpui_component::forms::{Copy, Paste, SelectAll};
 use gpui::{App, InteractiveElement, KeyBinding, Menu, MenuItem, OsAction, actions};
 
 use crate::{
+    about::OpenAbout,
+    activity::OpenActivity,
+    design::OpenDesign,
+    housekeeping::OpenHousekeeping,
+    layout::OpenLayout,
+    localhost::OpenLocalhost,
+    models::OpenModels,
+    palette::TogglePalette,
     settings::window::OpenSettings,
+    skills::OpenSkills,
     term::{input::Find, zoom},
+    workspace::ToggleMission,
+    workspace::ToggleQuick,
     workspace::{CloseSession, NewSession, TogglePanel, ToggleSessions, Workspace},
 };
 
@@ -20,6 +31,7 @@ pub fn menus() -> Vec<Menu> {
         menu(
             "TermiNai",
             vec![
+                MenuItem::action("About TermiNai", OpenAbout),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
                 MenuItem::action("Quit TermiNai", Quit),
@@ -47,6 +59,16 @@ pub fn menus() -> Vec<Menu> {
             vec![
                 MenuItem::action("Toggle Sessions", ToggleSessions),
                 MenuItem::action("Toggle Right Panel", TogglePanel),
+                MenuItem::action("Command Palette", TogglePalette),
+                MenuItem::action("Mission Control", ToggleMission),
+                MenuItem::action("Quick Terminal", ToggleQuick),
+                MenuItem::action("Agent Activity", OpenActivity),
+                MenuItem::action("Skills", OpenSkills),
+                MenuItem::action("Background", OpenHousekeeping),
+                MenuItem::action("Design", OpenDesign),
+                MenuItem::action("Local Models", OpenModels),
+                MenuItem::action("Localhost", OpenLocalhost),
+                MenuItem::action("Layout", OpenLayout),
                 MenuItem::separator(),
                 MenuItem::action("Bigger", Bigger),
                 MenuItem::action("Smaller", Smaller),

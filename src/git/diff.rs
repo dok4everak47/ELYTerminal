@@ -56,7 +56,7 @@ fn starts(header: &str) -> Option<(usize, usize)> {
 }
 
 /// Git's unified diff as Ely's stretches, changed words marked; none for a binary file.
-pub(super) fn hunks(text: &str) -> anyhow::Result<Option<Vec<Stretch>>> {
+pub(crate) fn hunks(text: &str) -> anyhow::Result<Option<Vec<Stretch>>> {
     let (mut stretches, mut at, mut inside) = (Vec::new(), (0, 0), false);
     for line in text.lines() {
         if line.starts_with("diff ") {

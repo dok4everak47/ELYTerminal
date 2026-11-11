@@ -103,6 +103,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         clock: clock.as_deref(),
         action: action.as_deref(),
         agent: status::agent(session, cx).map(|agent| agent.name()),
+        shortcut: shortcut(index, count).is_some(),
         strong: session.bell || session.waiting,
     };
     let group = SharedString::from(format!("session-row-{pid}"));
@@ -112,7 +113,14 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
             super::sprite::avatar(agent, mood, elapsed, cx),
             cx,
         )),
-        None => status::mark(session, now, cx),
+        None => status::mark(session, now, cx).or_else(|| {
+            let elapsed = now.saturating_duration_since(session.opened);
+            Some(status::tipped(
+                session,
+                super::sprite::default_avatar(elapsed, cx),
+                cx,
+            ))
+        }),
     };
     let bell = session
         .bell
@@ -148,12 +156,12 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         .relative()
         .flex()
         .items_center()
-        .gap_1p5()
+        .gap_2()
         .min_w_0()
         .flex_1()
-        .px_2()
-        .py_1p5()
-        .rounded(theme.radius(Radius::Md))
+        .px_1p5()
+        .py_4()
+        .rounded(theme.radius(Radius::Lg))
         .when(active, |card| {
             card.bg(theme.colors.hover)
                 .border_1()
@@ -227,7 +235,7 @@ fn renaming_row(workspace: &Entity<Workspace>, renaming: &Renaming) -> AnyElemen
     div()
         .id(("session-rename", pid))
         .px_3()
-        .py_1p5()
+        .py_4()
         .on_key_down(move |event, window, cx| {
             if event.keystroke.key == "escape" {
                 cx.stop_propagation();
@@ -270,7 +278,12 @@ fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyEl
             .group_hover(group.clone(), |style| style.opacity(0.))
             .child(place)
     });
-    div().flex_none().children(badge).into_any_element()
+    div()
+        .absolute()
+        .top_4()
+        .right_2()
+        .children(badge)
+        .into_any_element()
 }
 
 /// The hover chip: the editor, more and close buttons, drawn only under the pointer, so it never takes a Tab stop.

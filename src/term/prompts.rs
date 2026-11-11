@@ -358,6 +358,45 @@ pub fn jump<T>(term: &Term<T>, up: bool) -> Option<usize> {
     Some((-found).max(0) as usize)
 }
 
+/// The number of the newest prompt the grid shows, for a command block to name.
+pub(super) fn last<T>(term: &Term<T>) -> Option<u32> {
+    let (first, last) = (term.topmost_line().0, term.bottommost_line().0);
+    (first..=last)
+        .rev()
+        .find_map(|line| prompt(&term.grid()[Line(line)]))
+}
+
+/// The line the shell read most recently, from the cells its input link marks.
+pub(super) fn command<T>(term: &Term<T>) -> Option<String> {
+    let grid = &term.grid();
+    let (first, last) = (term.topmost_line().0, term.bottommost_line().0);
+    let number = (first..=last).rev().find_map(|line| {
+        (&grid[Line(line)])
+            .into_iter()
+            .find_map(|cell| match part(cell) {
+                Some(Part::Input(number)) => Some(number),
+                _ => None,
+            })
+    })?;
+    let mut text = String::new();
+    for line in first..=last {
+        for cell in &grid[Line(line)] {
+            if matches!(part(cell), Some(Part::Input(n)) if n == number) {
+                text.push(cell.c);
+            }
+        }
+    }
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The display offset that puts prompt `number` at the top.
+fn place<T>(term: &Term<T>, number: u32) -> Option<usize> {
+    let (first, last) = (term.topmost_line().0, term.bottommost_line().0);
+    let found = (first..=last).find(|&line| prompt(&term.grid()[Line(line)]) == Some(number))?;
+    Some((-found).max(0) as usize)
+}
+
 impl TerminalView {
     /// Scrolls to the prompt before or after the view's top; with none there, nothing moves.
     pub(super) fn scroll_to_prompt(&mut self, up: bool, cx: &mut Context<Self>) {
@@ -374,6 +413,23 @@ impl TerminalView {
         term.scroll_display(Scroll::Delta(delta));
         drop(term);
         log::debug!("terminal {}: to the prompt {offset} lines up", self.pty.pid);
+        cx.notify();
+    }
+
+    /// Scrolls to the numbered prompt a command block was typed at.
+    pub fn scroll_to_block(&mut self, number: u32, cx: &mut Context<Self>) {
+        let mut term = self.pty.term.lock();
+        let Some(offset) = place(&term, number) else {
+            log::debug!("terminal {}: no prompt {number}", self.pty.pid);
+            return;
+        };
+        let delta = offset as i32 - term.grid().display_offset() as i32;
+        term.scroll_display(Scroll::Delta(delta));
+        drop(term);
+        log::debug!(
+            "terminal {}: to block {number}, {offset} lines up",
+            self.pty.pid
+        );
         cx.notify();
     }
 }

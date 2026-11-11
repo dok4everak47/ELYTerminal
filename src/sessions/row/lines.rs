@@ -21,6 +21,8 @@ pub struct Facts<'a> {
     /// The last thing the agent did.
     pub action: Option<&'a str>,
     pub agent: Option<&'a str>,
+    /// Whether the row wears its shortcut badge, which the first line keeps room for.
+    pub shortcut: bool,
     /// Whether the title draws bold, a bell or a wait on you.
     pub strong: bool,
 }
@@ -60,8 +62,9 @@ fn location(facts: &Facts<'_>, cx: &App) -> AnyElement {
     div()
         .min_w_0()
         .truncate()
-        .text_size(theme.text_size(TextSize::Sm))
+        .text_size(theme.text_size(TextSize::Md))
         .text_color(theme.colors.fg)
+        .when(facts.shortcut, |line| line.pr_8())
         .child(if alone {
             facts.title.to_string()
         } else {
@@ -81,7 +84,7 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
             .min_w_0()
             .child(
                 Icon::new(IconName::GitBranch)
-                    .size(IconSize::Xs)
+                    .size(IconSize::Sm)
                     .color(theme.colors.info),
             )
             .child(
@@ -100,7 +103,7 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
                 .items_center()
                 .gap_0p5()
                 .text_color(color)
-                .child(Icon::new(icon).size(IconSize::Xs).color(color))
+                .child(Icon::new(icon).size(IconSize::Sm).color(color))
                 .child(at.to_string())
         };
         div()
@@ -120,10 +123,11 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
     let changes = facts.added > 0 || facts.removed > 0;
     div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap_1p5()
+        .gap_0p5()
         .min_w_0()
-        .text_size(theme.text_size(TextSize::Xs))
+        .text_size(theme.text_size(TextSize::Md))
         .children(branch)
         .children(lead)
         .children(changes.then(|| div().flex_1()))
@@ -142,7 +146,7 @@ fn doings(facts: &Facts<'_>, condensed: bool, cx: &App) -> AnyElement {
             .flex_none()
             .child(
                 Icon::new(IconName::Clock)
-                    .size(IconSize::Xs)
+                    .size(IconSize::Sm)
                     .color(theme.colors.fg_subtle),
             )
             .child(clock.to_string())
@@ -163,7 +167,7 @@ fn doings(facts: &Facts<'_>, condensed: bool, cx: &App) -> AnyElement {
         .items_center()
         .gap_1p5()
         .min_w_0()
-        .text_size(theme.text_size(TextSize::Xs))
+        .text_size(theme.text_size(TextSize::Md))
         .child(
             div()
                 .min_w_0()
@@ -191,7 +195,7 @@ fn diff(added: u32, removed: u32, cx: &App) -> Option<AnyElement> {
     let chip = |color: gpui::Hsla, subtle: gpui::Hsla, text: String| {
         div()
             .flex_none()
-            .px_1p5()
+            .px_0p5()
             .rounded_full()
             .bg(subtle)
             .text_color(color)

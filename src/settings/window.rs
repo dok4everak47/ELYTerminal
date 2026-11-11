@@ -19,8 +19,8 @@ use gpui::{
 use super::{Settings, SettingsStore};
 use crate::{agents, app::APP_ID, menus, term::BLINK, updates::Updates};
 
-mod appearance;
-mod terminal;
+pub(crate) mod appearance;
+pub(crate) mod terminal;
 
 actions!(terminai, [OpenSettings, CloseSettings]);
 

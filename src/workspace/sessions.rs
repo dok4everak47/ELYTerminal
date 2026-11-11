@@ -26,6 +26,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let session = self.session_of(pty, events, launch, window, cx);
+        self.sessions.push(session);
+        self.read_summary(self.sessions.len() - 1, cx);
+    }
+
+    /// Builds a session of `pty`, `events` and `launch`, with no title, without listing it.
+    pub(super) fn session_of(
+        &mut self,
+        pty: Pty,
+        events: Events,
+        launch: Launch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Session {
         let terminal = cx.new(|cx| TerminalView::new(pty, events, window, cx));
         let id = terminal.entity_id();
         let events = cx.subscribe_in(&terminal, window, move |this, _, event, window, cx| {
@@ -33,7 +47,7 @@ impl Workspace {
         });
         let pid = terminal.read(cx).pid();
         log::info!("app: session {pid} opens in {}", launch.cwd.display());
-        self.sessions.push(Session {
+        Session {
             terminal,
             title: String::new(),
             custom: None,
@@ -48,12 +62,12 @@ impl Workspace {
             hovered: false,
             look: None,
             mood: None,
+            opened: Instant::now(),
             summary: None,
             files: None,
             reading: Task::ready(()),
             _events: events,
-        });
-        self.read_summary(self.sessions.len() - 1, cx);
+        }
     }
 
     /// A session of the shell the settings name, in home or the shown session's folder.
@@ -109,6 +123,12 @@ impl Workspace {
         let folder = session.folder.clone();
         self.files.update(cx, |files, cx| files.show(&folder, cx));
         self.git.update(cx, |git, cx| git.show(&folder, cx));
+        let terminal = self.sessions[index].terminal.clone();
+        let id = terminal.entity_id();
+        self.blocks
+            .update(cx, |blocks, cx| blocks.show(id, terminal, cx));
+        self.review
+            .update(cx, |review, cx| review.show(&folder, cx));
         self.active = index;
         self.menu = None;
         self.keep_sessions(cx);

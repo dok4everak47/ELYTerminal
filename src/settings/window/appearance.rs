@@ -325,7 +325,7 @@ fn grid(
 }
 
 /// A small window in `theme`'s colors: the sessions strip, then a prompt, its output and the cursor.
-fn preview(theme: &TerminalTheme, cx: &App) -> Div {
+pub(crate) fn preview(theme: &TerminalTheme, cx: &App) -> Div {
     let (bg, fg) = (theme.background, theme.foreground);
     let bar = |color: Hsla, width: f32| div().h_1().w(relative(width)).rounded_full().bg(color);
     let prompt = |end: Div| {

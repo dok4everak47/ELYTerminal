@@ -1,3 +1,4 @@
+use crate::settings::ClipboardWrite;
 use ely_gpui_component::{
     buttons::{Button, SegmentedControl},
     feedback::InlineMessage,
@@ -38,6 +39,12 @@ const COPIES: [(CopyOnSelect, &str, &str); 4] = [
     (CopyOnSelect::Selection, "selection", "Selection"),
     (CopyOnSelect::Clipboard, "clipboard", "Clipboard"),
     (CopyOnSelect::Both, "both", "Both"),
+];
+
+/// What a program's clipboard write does, its key and its name.
+const WRITES: [(ClipboardWrite, &str, &str); 2] = [
+    (ClipboardWrite::Allow, "allow", "Allow"),
+    (ClipboardWrite::Ask, "ask", "Ask"),
 ];
 
 /// Each thing the middle button does, its key and its name.
@@ -139,6 +146,13 @@ impl SettingsWindow {
             settings.copy_on_select,
             |settings, copy| settings.copy_on_select = copy,
         );
+        let writes = choice(
+            &this,
+            "clipboard_write",
+            &WRITES,
+            settings.clipboard_write,
+            |settings, write| settings.clipboard_write = write,
+        );
         let middle = choice(
             &this,
             "middle_click",
@@ -158,6 +172,11 @@ impl SettingsWindow {
         );
         let section = section
             .row(SettingsRow::new("Copy on select").control(copy))
+            .row(
+                SettingsRow::new("Clipboard writes")
+                    .description("What a program's OSC 52 write does")
+                    .control(writes),
+            )
             .row(
                 SettingsRow::new("Middle click")
                     .description("What the middle button pastes")
@@ -354,7 +373,7 @@ fn start_in(this: &Entity<SettingsWindow>, value: &SharedString, cx: &mut App) {
 }
 
 /// The listed commands, in order: group, name and action.
-fn listed() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
+pub(crate) fn listed() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     let mut listed = vec![
         ("Sessions", "New session", NewSession.boxed_clone()),
         ("Sessions", "Close session", CloseSession.boxed_clone()),

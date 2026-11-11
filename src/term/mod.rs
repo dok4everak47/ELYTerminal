@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 mod agent;
 mod boxes;
 mod click;
@@ -39,3 +41,16 @@ pub use fonts::{ICONS, MONO, load_font};
 pub use pty::{Events, Launch, Listener, Pty, PtyEvent, config, fit, spawn};
 pub use status::{Kind, Record, Records, State};
 pub use view::{BLINK, TerminalEvent, TerminalView};
+
+/// A command the shell ran, as its OSC 133 marks and prompt links say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// The numbered prompt the command was typed at, its jump target.
+    pub number: u32,
+    /// The line the shell read; empty when no input link marked one.
+    pub text: String,
+    /// Its exit status; none when the shell gave none.
+    pub ended: Option<i32>,
+    /// When it ended.
+    pub at: Instant,
+}

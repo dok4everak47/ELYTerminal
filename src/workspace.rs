@@ -4,36 +4,44 @@ use std::{
 };
 
 use ely_gpui_component::{
-    buttons::{ButtonVariant, IconButton, SegmentedControl},
+    buttons::{ButtonVariant, IconButton},
     menus::{ContextMenu, Menu},
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
     theme::{ActiveTheme, ControlSize, Theme},
-    typography::Caption,
 };
 use gpui::{
-    Action, App, AppContext, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, StyleRefinement,
-    Styled, Subscription, Task, Window, actions, black, div, prelude::FluentBuilder,
+    Action, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled, Subscription, Task,
+    Window, actions, div, prelude::FluentBuilder,
 };
 
 use crate::{
+    blocks::Blocks,
     blur::Blur,
+    environment::EnvironmentPanel,
     files::Files,
     git::panel::{Acted, GitPanel},
+    memory::Memory,
     menus,
+    palette::{Palette, TogglePalette},
+    ports::Ports,
+    review::Review,
     sessions::{
         Session,
         groups::Folded,
         row::{self, Renaming},
     },
-    settings::{PanelTab, Settings, SettingsStore, window::OpenSettings},
+    settings::{Settings, SettingsStore, window::OpenSettings},
     wallpaper::{self, Wallpaper},
 };
 
 mod column;
 mod events;
 pub(crate) mod kept;
+mod keys;
+mod mission;
+mod quick;
 mod quit;
 mod sessions;
 pub(crate) mod sigil;
@@ -41,6 +49,7 @@ mod ticking;
 mod widths;
 
 use column::column_toggle;
+pub use keys::bind_keys;
 use widths::{Dragged, Side};
 
 actions!(
@@ -52,7 +61,9 @@ actions!(
         CloseSession,
         NextSession,
         PreviousSession,
-        LastSession
+        LastSession,
+        ToggleMission,
+        ToggleQuick
     ]
 );
 
@@ -67,34 +78,6 @@ pub const CONTEXT: &str = "Workspace";
 /// The window's title while the program names none.
 pub const TITLE: &str = "TermiNai";
 
-/// Ghostty's keys: Cmd on macOS; off it, Ctrl-Shift for keys a terminal takes, Alt for digits.
-pub fn bind_keys(cx: &mut App) {
-    let (sessions, panel, new, close, digit) = if cfg!(target_os = "macos") {
-        ("cmd-b", "cmd-alt-b", "cmd-t", "cmd-w", "cmd")
-    } else {
-        (
-            "ctrl-shift-b",
-            "ctrl-shift-alt-b",
-            "ctrl-shift-t",
-            "ctrl-shift-w",
-            "alt",
-        )
-    };
-    let context = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new(sessions, ToggleSessions, context),
-        KeyBinding::new(panel, TogglePanel, context),
-        KeyBinding::new(new, NewSession, context),
-        KeyBinding::new(close, CloseSession, context),
-        KeyBinding::new("ctrl-tab", NextSession, context),
-        KeyBinding::new("ctrl-shift-tab", PreviousSession, context),
-        KeyBinding::new(&format!("{digit}-9"), LastSession, context),
-    ]);
-    cx.bind_keys(
-        (1..=8).map(|n| KeyBinding::new(&format!("{digit}-{n}"), SelectSession(n - 1), context)),
-    );
-}
-
 /// The main window's content: sessions, the terminal, and Git or Files, in Ely's columns.
 pub struct Workspace {
     focus: FocusHandle,
@@ -107,6 +90,16 @@ pub struct Workspace {
     keeping: Option<Task<()>>,
     files: Entity<Files>,
     git: Entity<GitPanel>,
+    palette: Entity<Palette>,
+    blocks: Entity<Blocks>,
+    /// What of the user's is listening.
+    ports: Entity<Ports>,
+    /// The checkpoints of every agent turn, and what changed since.
+    review: Entity<Review>,
+    /// What the agents remember about the shown folder.
+    memory: Entity<Memory>,
+    /// What the shown folder sets up.
+    environment: Entity<EnvironmentPanel>,
     /// What the window shows of the desktop, and the blur behind it.
     background: Blur,
     /// The terminal's background image.
@@ -122,6 +115,11 @@ pub struct Workspace {
     rename: Option<Renaming>,
     /// True while the quit confirmation is showing, so a press quits.
     quit_requested: bool,
+    /// Mission Control shows over the window, which the key toggles.
+    mission: bool,
+    /// The quick terminal's own session, which no column lists, and whether it shows.
+    quick: Option<Session>,
+    quick_open: bool,
     /// Draws the window at each step of the status marks while one shown moves.
     ticking: Option<(Duration, Task<()>)>,
     _settings: Subscription,
@@ -138,6 +136,7 @@ impl Workspace {
     ) -> Self {
         let root = kept::root(&started);
         let git = cx.new(|cx| GitPanel::new(root.clone(), window, cx));
+        let palette = cx.new(|cx| Palette::new(window, cx));
         // A change the Git panel made shows in Files' marks too.
         let acted = cx.subscribe(&git, |this, _, _: &Acted, cx| {
             let folder = this.sessions[this.active].folder.clone();
@@ -151,6 +150,12 @@ impl Workspace {
             keeping: None,
             files: cx.new(|_| Files::new(root)),
             git,
+            palette,
+            blocks: cx.new(|cx| Blocks::new(window, cx)),
+            ports: cx.new(|cx| Ports::new(window, cx)),
+            review: cx.new(|_| Review::default()),
+            memory: cx.new(|_| Memory::default()),
+            environment: cx.new(|_| EnvironmentPanel::default()),
             background: Blur::new(window, SettingsStore::get(cx)),
             wallpaper: Wallpaper::new(SettingsStore::get(cx)),
             dragged: Dragged::default(),
@@ -159,6 +164,9 @@ impl Workspace {
             menu_seq: 0,
             rename: None,
             quit_requested: false,
+            mission: false,
+            quick: None,
+            quick_open: false,
             ticking: None,
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
@@ -358,7 +366,7 @@ impl Render for Workspace {
                             .overflow_y_scroll()
                             .p_2()
                             // A shade deeper than the terminal behind it, as Tellurion's sidebar sits.
-                            .bg(deep_ground(cx))
+                            .bg(column::deep_ground(cx))
                             .child(list),
                     ),
             );
@@ -366,39 +374,11 @@ impl Render for Workspace {
             terminal = terminal.leading(left);
         }
         if settings.show_panel {
-            let tab = settings.panel;
-            let chosen = match tab {
-                PanelTab::Git => "git",
-                PanelTab::Files => "files",
-            };
-            let switch = SegmentedControl::new("panel-tab", chosen)
-                .segment("git", "Git", None)
-                .segment("files", "Files", None)
-                .size(ControlSize::Sm)
-                .on_change(|value, _, cx| column::show_tab(value, cx));
-            let quiet = self
-                .sessions
-                .get(self.active)
-                .is_some_and(|session| !session.reports);
-            let caption = || Caption::new("This shell reports no folder.").px_3().pt_2();
-            // Hidden, not dropped, so each keeps its state.
-            let body = |on: bool| {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_2()
-                    .when(!on, |body| body.hidden())
-            };
-            // Git's list draws every row, so terminal output must not redraw it.
-            let fill = || StyleRefinement::default().size_full();
             shell = shell.column(terminal).column(
                 self.side_column(Side::Panel, cx)
                     .action(end)
                     // Below the title bar, clear of the window buttons.
-                    .child(div().flex().justify_center().px_2().pt_2().child(switch))
-                    .children(quiet.then(caption))
-                    .child(body(tab == PanelTab::Git).child(self.git.clone().cached(fill())))
-                    .child(body(tab == PanelTab::Files).child(self.files.clone())),
+                    .children(column::panel_body(self, settings.panel)),
             );
         } else {
             shell = shell.column(terminal.action(end));
@@ -460,6 +440,12 @@ impl Render for Workspace {
                     cx.propagate();
                 }
             }))
+            .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
+                this.palette
+                    .update(cx, |palette, cx| palette.toggle(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleQuick, w, cx| this.toggle_quick(w, cx)))
+            .on_action(cx.listener(|this, _: &ToggleMission, _, cx| this.toggle_mission(cx)))
             .when(self.quit_requested, |root| {
                 root.on_key_down(cx.listener(Self::quit_on_enter))
             })
@@ -476,11 +462,7 @@ impl Render for Workspace {
                         ),
                     ),
             )
+            .children(self.overlays(cx))
+            .child(self.palette.clone())
     }
-}
-
-/// The sessions column's ground, a shade deeper than the terminal's, as Tellurion's sidebar wears.
-fn deep_ground(cx: &App) -> Hsla {
-    let shade = if cx.theme().is_dark() { 0.18 } else { 0.05 };
-    black().opacity(shade)
 }

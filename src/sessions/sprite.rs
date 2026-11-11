@@ -11,6 +11,7 @@ mod art;
 mod clip;
 mod marks;
 mod tools;
+mod whale;
 
 use super::orb::Look;
 use crate::term::{Agent, Record};
@@ -69,8 +70,11 @@ impl Mood {
     }
 }
 
-/// The step a row's critter needs at `elapsed`: a moving mood at each frame, an idle Claude at its blink's two.
+/// The step a row's mark needs at `elapsed`: a moving mood at each frame, an idle Claude at its blink's two, DeepSeek's whale at every step.
 pub fn step(agent: Agent, mood: Mood, elapsed: Duration) -> Option<Duration> {
+    if agent == Agent::DeepSeek {
+        return Some(whale::STEP);
+    }
     if mood != Mood::Idle {
         return Some(FRAME);
     }
@@ -148,9 +152,23 @@ fn shake(mood: Mood, frame: u64) -> f32 {
     }
 }
 
-/// A 24-pixel critter for `agent` in `mood`, `elapsed` after the mood began.
+/// The step a row with no agent takes: its default whale moves in every mood.
+pub fn default_step() -> Duration {
+    whale::STEP
+}
+
+/// The figure a row shows while it runs no agent: the whale maid at rest.
+pub fn default_avatar(elapsed: Duration, cx: &App) -> AnyElement {
+    let still = cx.theme().reduced_motion || cx.reduce_motion();
+    whale::avatar(Mood::Idle, elapsed, still, cx)
+}
+
+/// A 24-pixel critter for `agent` in `mood`, `elapsed` after the mood began; DeepSeek's whale maid in its place.
 pub fn avatar(agent: Agent, mood: Mood, elapsed: Duration, cx: &App) -> AnyElement {
     let still = cx.theme().reduced_motion || cx.reduce_motion();
+    if agent == Agent::DeepSeek {
+        return whale::avatar(mood, elapsed, still, cx);
+    }
     let frame = if still {
         0
     } else {

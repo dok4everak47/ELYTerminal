@@ -211,7 +211,26 @@ pub(super) fn ground(center: (f32, f32), window: &mut Window) {
 
 /// Paints the source's one-point hairline just inside that outline.
 pub(super) fn hairline(center: (f32, f32), window: &mut Window) {
-    let points = hairline_outline();
+    stroke(hairline_outline(), center, window);
+}
+
+/// Paints a box `half` from its middle in the source's ink, its corners scaled with it.
+pub(super) fn ground_of(center: (f32, f32), half: f32, window: &mut Window) {
+    fill(
+        &sampled(half, half / 2.),
+        art::ink().opacity(0.6),
+        center,
+        window,
+    );
+}
+
+/// Paints the hairline just inside a box `half` from its middle.
+pub(super) fn hairline_of(center: (f32, f32), half: f32, window: &mut Window) {
+    stroke(&sampled(half - 0.5, half / 2. - 0.5), center, window);
+}
+
+/// Paints the closed polygon `points` about `center` as one point's line.
+fn stroke(points: &[(f32, f32)], center: (f32, f32), window: &mut Window) {
     let mut builder = PathBuilder::stroke(px(1.));
     builder.move_to(at(points[0], center));
     for &point in &points[1..] {

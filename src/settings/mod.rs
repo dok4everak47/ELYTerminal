@@ -50,6 +50,15 @@ pub enum OptionAsAlt {
     Both,
 }
 
+/// What a program's OSC 52 write does: replace the clipboard, or ask first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardWrite {
+    #[default]
+    Allow,
+    Ask,
+}
+
 /// What selecting text copies, and where: this system's own selection, the clipboard, or both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +137,26 @@ pub enum PanelTab {
     #[default]
     Git,
     Files,
+    Blocks,
+    Ports,
+    Review,
+    Memory,
+    Environment,
+}
+
+impl PanelTab {
+    /// The segment's id, as the settings and the panel switch name it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+            Self::Files => "files",
+            Self::Blocks => "blocks",
+            Self::Ports => "ports",
+            Self::Review => "review",
+            Self::Memory => "memory",
+            Self::Environment => "environment",
+        }
+    }
 }
 
 /// What Restore puts back: no image, shown whole, lightly veiled.
@@ -197,6 +226,8 @@ pub struct Settings {
     pub scrollback: u32,
     pub option_as_alt: OptionAsAlt,
     pub copy_on_select: CopyOnSelect,
+    /// What a program's OSC 52 write does.
+    pub clipboard_write: ClipboardWrite,
     pub middle_click: MiddleClick,
     /// Ely peeks over the main window's top edge.
     pub ely: bool,
@@ -245,6 +276,7 @@ impl Default for Settings {
             scrollback: 10_000,
             option_as_alt: OptionAsAlt::Off,
             copy_on_select: CopyOnSelect::None,
+            clipboard_write: ClipboardWrite::Allow,
             middle_click: MiddleClick::Selection,
             ely: true,
             pet: Pet::Ely,
@@ -253,7 +285,7 @@ impl Default for Settings {
             show_panel: true,
             sessions_condensed: false,
             panel: PanelTab::Git,
-            sessions_width: 240.0,
+            sessions_width: 260.0,
             panel_width: 240.0,
             window_width: 1200.0,
             window_height: 760.0,

@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use gpui::{Context, SharedString, SystemNotification};
 
 use super::{
+    Block,
     notify::{self, Ask, CLOSES, Notice},
+    prompts,
     status::{self, Record, State, Status},
     view::{TerminalEvent, TerminalView},
 };
@@ -177,6 +179,25 @@ impl TerminalView {
             log::info!("terminal {}: its last command ended {ended}", self.pty.pid);
         }
         self.ended = status;
+        // A command C started ends here; name the prompt and line it was typed at for the blocks panel.
+        if self.ran {
+            let (number, text) = {
+                let term = self.pty.term.lock();
+                (prompts::last(&term), prompts::command(&term))
+            };
+            match number {
+                Some(number) => cx.emit(TerminalEvent::Block(Block {
+                    number,
+                    text: text.unwrap_or_default(),
+                    ended: status,
+                    at: Instant::now(),
+                })),
+                None => log::debug!(
+                    "terminal {}: a command end with no prompt to name",
+                    self.pty.pid
+                ),
+            }
+        }
         // Only a command C started posts its end, so a prompt bash 3.2 draws again posts nothing.
         if std::mem::take(&mut self.ran) {
             self.post(finished(status), None, cx);
