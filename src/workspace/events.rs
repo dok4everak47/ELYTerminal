@@ -172,7 +172,12 @@ impl Workspace {
             return;
         }
         if let Some(summary) = &summary {
-            log::debug!("app: a session is on {}", summary.branch);
+            log::debug!(
+                "app: a session is on {}, {} ahead and {} behind",
+                summary.branch,
+                summary.ahead,
+                summary.behind
+            );
         }
         session.summary = summary;
         session.files = files;
