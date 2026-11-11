@@ -39,8 +39,7 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
             .env("TERMINAI_TTY", &tty)
             .env("TMPDIR", &tmp)
             .env("HOME", &root);
-        // No controlling terminal, so the hook falls back to `TERMINAI_TTY` even when a developer runs the tests from one.
-        // SAFETY: setsid runs in the child, before exec.
+        // SAFETY: setsid runs in the child, before exec; it also leaves the hook no `/dev/tty` to prefer over the variable.
         unsafe {
             use std::os::unix::process::CommandExt;
             command.pre_exec(|| {
