@@ -81,6 +81,7 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
             .flex()
             .items_center()
             .gap_0p5()
+            .flex_1()
             .min_w_0()
             .child(
                 Icon::new(IconName::GitBranch)
@@ -120,17 +121,15 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
                     .then(|| count(IconName::ArrowDown, facts.behind, theme.colors.danger)),
             )
     });
-    let changes = facts.added > 0 || facts.removed > 0;
+    // One line, the branch giving way: a wrap would push the counts out of the card, where none shows them.
     div()
         .flex()
-        .flex_wrap()
         .items_center()
-        .gap_0p5()
+        .gap_1()
         .min_w_0()
         .text_size(theme.text_size(TextSize::Md))
         .children(branch)
         .children(lead)
-        .children(changes.then(|| div().flex_1()))
         .children(diff(facts.added, facts.removed, cx))
         .into_any_element()
 }
