@@ -4,8 +4,7 @@ use gpui::{App, Hsla};
 use super::{TerminalTheme, active};
 use crate::settings::SettingsStore;
 
-/// The chrome's palette for a terminal theme, its glass as see-through as the background; Ely's own keep Ely's colors.
-/// `clear` drops the glass, so a background image shows through the columns and the title bar.
+/// The chrome's palette for a theme, its glass as see-through as the background; `clear` drops it.
 pub fn palette(theme: &TerminalTheme, opacity: f32, clear: bool) -> Palette {
     let palette = themed(theme, opacity);
     if clear {

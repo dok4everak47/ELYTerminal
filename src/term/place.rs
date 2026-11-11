@@ -1,11 +1,9 @@
-//! The kitty graphics protocol's Unicode placeholders: a `U+10EEEE` cell names the image by its
-//! foreground color, and two diacritics carry its row and column over the image.
+//! The kitty protocol's placeholders: `U+10EEEE` names the image, two diacritics its cell.
 
 /// The placeholder character a program prints for an image cell.
 pub(crate) const CELL: char = '\u{10EEEE}';
 
-/// The diacritics of rowcolumn-diacritics.txt: digit `d` stands at index `d`.
-/// Kitty's own list, so a placeholder reads the same as in kitty.
+/// Kitty's own rowcolumn diacritics, so a placeholder reads the same as in kitty.
 const DIACRITICS: [u32; 297] = [
     0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F, 0x0346, 0x034A, 0x034B, 0x034C,
     0x0350, 0x0351, 0x0352, 0x0357, 0x035B, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
@@ -48,8 +46,7 @@ fn place(row: char, column: char) -> Option<(u16, u16)> {
     Some((digit(row)? as u16, digit(column)? as u16))
 }
 
-/// The image id and the cell's place over it, from the zero-width diacritics over a
-/// placeholder cell: the row, the column, then the id's high byte when present.
+/// The image id and cell from a placeholder's diacritics: row, column, then the id's high byte.
 pub(crate) fn read(marks: &[char], id: u32) -> Option<(u32, (u16, u16))> {
     if marks.len() < 2 {
         return None;

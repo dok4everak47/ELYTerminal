@@ -286,8 +286,7 @@ fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// The hover chip: the editor, more and close buttons, drawn only under the pointer, so it never takes a Tab stop.
-/// Spans the whole row from the right, covering the shortcut badge, centred on the row.
+/// The hover chip: the buttons under the pointer, over the shortcut badge, never a Tab stop.
 fn hover_chip(
     workspace: &Entity<Workspace>,
     session: &Session,

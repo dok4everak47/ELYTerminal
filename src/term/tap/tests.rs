@@ -1,5 +1,5 @@
 use super::*;
-use crate::term::mouse::MouseMode;
+use crate::term::{mouse::MouseMode, titles};
 
 /// What the scanner finds in `chunks`, each one read: a body, or `RESET`.
 fn scan(chunks: &[&[u8]]) -> Vec<String> {
@@ -407,9 +407,7 @@ fn a_program_asking_the_cell_size_or_the_version_gets_a_reply() {
     assert!(scan(&[b"\x1b[>16t"]).is_empty());
 }
 
-/// DECSCUSR is `CSI n SP q`: the space is an intermediate, so it is no version query.
-/// The tap's first answer to it was `DCS >|TermiNai ST`, which the shell read as typing —
-/// "nalnal" — and each redraw asked again.
+/// DECSCUSR's space is an intermediate, so it is no version query: answering typed "nalnal".
 #[test]
 fn decscusr_is_no_version_query() {
     assert!(scan(&[b"\x1b[6 q"]).is_empty(), "DECSCUSR 6");

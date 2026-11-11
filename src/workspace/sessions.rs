@@ -396,8 +396,7 @@ impl Workspace {
         // The active session's terminal, to re-find it after the reorder.
         let active_pid = self.sessions[self.active].terminal.read(cx).pid() as usize;
         self.sessions[index].pinned = pin;
-        // A stable partition: pinned first, each group's relative order kept, so grouping,
-        // Move Up/Down and the shortcut digits keep their meaning.
+        // A stable partition: pinned first, each group's order kept, so grouping and the digits hold.
         self.reorder_pinned();
         self.active = self.index_of(active_pid, cx).unwrap_or(self.active);
         self.menu = None;

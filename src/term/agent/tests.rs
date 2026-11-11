@@ -186,9 +186,7 @@ fn a_report_s_group_leaving_clears_it_and_a_first_sight_does_not() {
 
 #[test]
 fn dst_s_backend_is_found_below_the_launcher() {
-    // `dst` runs its backend as a child of its own node; the frontend detector only
-    // sees DeepSeek, so `dispatch` must walk the session's descendants for a named one.
-    // A grandchild named like `claude` promotes to Claude; a plain `dsh` tree stays None.
+    // `dst` runs its backend as a child, so the detector walks descendants for a named agent.
     use std::process::Command;
     let mut child = Command::new("sleep")
         .arg("30")

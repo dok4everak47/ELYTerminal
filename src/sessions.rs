@@ -97,9 +97,7 @@ impl Session {
         orb::look(view.records().shown().map(|(_, record)| record), failed)
     }
 
-    /// The look a session shows with no status record: a foreground agent that swallows its
-    /// backend's OSC 7501, as `dst` does, still works, so its critter animates; a row with no
-    /// agent shows its default figure instead.
+    /// The look with no status record: a foreground agent still works though it swallows OSC 7501.
     fn idle_look(has_agent: bool) -> Option<Look> {
         has_agent.then_some(Look::Working(None))
     }
@@ -370,9 +368,7 @@ mod tests {
 
     #[test]
     fn an_agent_without_a_status_animates_as_working() {
-        // `dst` swallows its backend's OSC 7501, so no record reaches the pty, but the
-        // agent still leads the foreground; the row must read as working, not idle, so its
-        // critter moves. A bare shell shows its default figure instead.
+        // A hidden agent swallows OSC 7501, so it reads as working with no record; a bare shell rests.
         assert_eq!(Session::idle_look(false), None);
         assert_eq!(Session::idle_look(true), Some(Look::Working(None)));
     }

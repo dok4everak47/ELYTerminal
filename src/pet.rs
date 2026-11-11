@@ -159,8 +159,7 @@ fn left(width: Pixels) -> f32 {
     LEFT.min(f32::from(width) - WIDTH).max(0.0)
 }
 
-/// The edge she stands on with `room` points free above the pane, up to the top of the work area of the main window's display.
-/// The edge she stands on with `room` points free above the pane, needing `need` points.
+/// The edge she stands on: the top where `need` points fit above the pane, else the bottom.
 fn edge_above(room: f32, need: f32) -> Edge {
     if room >= need {
         Edge::Top

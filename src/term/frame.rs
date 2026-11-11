@@ -150,8 +150,7 @@ pub fn frame_into<T: EventListener>(
         {
             look.bg = Some(*wash);
         }
-        // A kitty graphics placeholder stands in the cell itself, its row and column in the
-        // zero-width diacritics over it; the cell draws as blank, the image carries the pixels.
+        // A kitty placeholder names its image and cell in its zero-width diacritics; it draws blank.
         let marks = cell.zerowidth().filter(|marks| !marks.is_empty());
         if let Some((id, at_cell)) = (cell.c == place::CELL)
             .then(|| {
@@ -213,8 +212,7 @@ pub fn frame_into<T: EventListener>(
         .then_some((row as usize, at.column.0));
 }
 
-/// The image id a cell's foreground names, as a terminal reads the color a program sent:
-/// true color by its bytes, an 8-bit color by its index.
+/// The image id a cell's foreground names: true color by its bytes, an 8-bit one by its index.
 fn id_from(color: Color) -> u32 {
     match color {
         Color::Spec(rgb) => (u32::from(rgb.r) << 16) | (u32::from(rgb.g) << 8) | u32::from(rgb.b),

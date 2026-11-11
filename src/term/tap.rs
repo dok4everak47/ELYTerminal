@@ -13,11 +13,13 @@ use super::{
     prompts::{self, Prompts},
     pty::PtyEvent,
     status,
-    titles::{self, Titles},
+    titles::Titles,
 };
 
 /// The longest OSC body kept; longer ones are dropped whole.
 pub(super) const MOST: usize = 4096;
+/// The most values, subparameters too, a CSI's parameters keep.
+pub(super) const PARAMS: usize = 32;
 
 /// The longest kitty graphics APC body kept; the data is base64, so one image spans many of them.
 pub(super) const GRAPHIC: usize = 0x1_0000;
@@ -247,223 +249,6 @@ impl<P: OnResize> OnResize for Tapped<P> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum State {
-    #[default]
-    Ground,
-    Escape,
-    Osc,
-    Csi,
-    /// `ESC _`: a kitty graphics APC, `ESC \` ends it.
-    Apc,
-}
-
-/// What the scanner finds: an OSC's body with the sequence's length from OSC through ST, a full reset, the title stack's push and pop, or a kitty graphics action.
-pub(crate) enum Found<'a> {
-    Osc(&'a [u8], usize),
-    Reset,
-    Push,
-    Pop,
-    /// A kitty graphics action, its APC body as written with the controls the scanner skips.
-    Graphics(&'a [u8]),
-    /// CSI 16 t asks the cell's size in pixels; yazi waits for the answer before it draws images.
-    CellSize,
-    /// CSI > q asks the terminal's name and version.
-    Version,
-}
-
-/// Finds each OSC body across reads, ended as vte ends it: at BEL, ESC, CAN or SUB, each full reset, and CSI 22 t and 23 t.
-#[derive(Default)]
-pub(crate) struct Osc {
-    state: State,
-    body: Vec<u8>,
-    /// The sequence's bytes so far, the controls the body leaves out too.
-    length: usize,
-    overflow: bool,
-    /// A CSI's first parameter while it reads as a plain number, and its fields so far.
-    first: Option<u32>,
-    fields: usize,
-    /// The CSI's private marker, `<`, `=`, `>` or `?`.
-    private: Option<u8>,
-    /// The CSI carried an intermediate byte, as DECSCUSR's space, so it is another sequence.
-    intermediate: bool,
-}
-
-impl Osc {
-    pub fn feed(&mut self, bytes: &[u8], found: &mut impl FnMut(Found)) {
-        let mut rest = bytes;
-        while !rest.is_empty() {
-            if self.state == State::Ground {
-                match rest.iter().position(|&byte| byte == 0x1b) {
-                    Some(at) => {
-                        self.state = State::Escape;
-                        rest = &rest[at + 1..];
-                    }
-                    None => return,
-                }
-                continue;
-            }
-            let byte = rest[0];
-            rest = &rest[1..];
-            self.state = match (self.state, byte) {
-                (State::Escape, b']') => {
-                    self.body.clear();
-                    self.length = 2;
-                    self.overflow = false;
-                    State::Osc
-                }
-                // `ESC _` opens a kitty graphics APC.
-                (State::Escape, b'_') => {
-                    self.body.clear();
-                    self.length = 2;
-                    self.overflow = false;
-                    State::Apc
-                }
-                (State::Escape, b'c') => {
-                    found(Found::Reset);
-                    State::Ground
-                }
-                (State::Escape, b'[') => {
-                    self.first = Some(0);
-                    self.fields = 1;
-                    self.private = None;
-                    self.intermediate = false;
-                    State::Csi
-                }
-                // vte runs controls in an escape, passes DEL and high bytes by, and stays there.
-                (State::Escape, 0x00..=0x17 | 0x19 | 0x1b..=0x1f | 0x7f..=0xff) => State::Escape,
-                (State::Escape, _) => State::Ground,
-                (State::Osc, 0x07 | 0x18 | 0x1a) => {
-                    self.finish(1, found);
-                    State::Ground
-                }
-                // ESC ends the body, then reads as an escape: `\` makes ST, counted so.
-                (State::Osc, 0x1b) => {
-                    self.finish(2, found);
-                    State::Escape
-                }
-                (State::Osc, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f) => {
-                    self.length += 1;
-                    State::Osc
-                }
-                (State::Osc, byte) => {
-                    self.length += 1;
-                    if self.body.len() < self.most() {
-                        self.body.push(byte);
-                    } else {
-                        self.overflow = true;
-                    }
-                    State::Osc
-                }
-                // A kitty graphics APC ends at BEL, CAN or SUB, like an OSC.
-                (State::Apc, 0x07 | 0x18 | 0x1a) => {
-                    self.finish_graphics(1, found);
-                    State::Ground
-                }
-                // ESC ends the APC, then reads as an escape: `\` makes ST.
-                (State::Apc, 0x1b) => {
-                    self.finish_graphics(2, found);
-                    State::Escape
-                }
-                (State::Apc, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f) => {
-                    self.length += 1;
-                    State::Apc
-                }
-                (State::Apc, byte) => {
-                    self.length += 1;
-                    if self.body.len() < GRAPHIC {
-                        self.body.push(byte);
-                    } else {
-                        self.overflow = true;
-                    }
-                    State::Apc
-                }
-                // In a CSI, as in vte: CAN and SUB cancel, ESC restarts, controls run, DEL and high bytes pass by.
-                (State::Csi, 0x18 | 0x1a) => State::Ground,
-                (State::Csi, 0x1b) => State::Escape,
-                (State::Csi, 0x00..=0x1f | 0x7f..=0xff) => State::Csi,
-                (State::Csi, b'0'..=b'9') => {
-                    if self.fields == 1 {
-                        self.first = self.first.map(|first| {
-                            first
-                                .saturating_mul(10)
-                                .saturating_add(u32::from(byte - b'0'))
-                        });
-                    }
-                    State::Csi
-                }
-                (State::Csi, b';' | b':') => {
-                    self.fields += 1;
-                    State::Csi
-                }
-                (State::Csi, b't') => {
-                    match self.first.filter(|_| self.fields <= PARAMS) {
-                        Some(22) => found(Found::Push),
-                        Some(23) => found(Found::Pop),
-                        // 16 t asks the cell's size in pixels.
-                        Some(16) if self.private.is_none() && !self.intermediate => {
-                            found(Found::CellSize)
-                        }
-                        _ => {}
-                    }
-                    State::Ground
-                }
-                // `CSI > q` asks the terminal's name and version; DECSCUSR's `CSI 6 SP q` is not it.
-                (State::Csi, b'q') if self.private == Some(b'>') => {
-                    found(Found::Version);
-                    State::Ground
-                }
-                (State::Csi, 0x40..=0x7e) => State::Ground,
-                // A private marker or an intermediate makes another sequence.
-                (State::Csi, b'<' | b'=' | b'>' | b'?') => {
-                    self.first = None;
-                    self.private = Some(byte);
-                    State::Csi
-                }
-                (State::Csi, 0x20..=0x2f) => {
-                    self.first = None;
-                    self.intermediate = true;
-                    State::Csi
-                }
-                (State::Ground, _) => unreachable!("ground scans by position"),
-            };
-        }
-    }
-
-    /// The longest body kept: an OSC 99's holds its payload past its metadata, a title's more.
-    fn most(&self) -> usize {
-        if self.body.starts_with(b"99;") {
-            notify::BODY
-        } else if self.body.starts_with(b"0;") || self.body.starts_with(b"2;") {
-            titles::LONGEST
-        } else {
-            MOST
-        }
-    }
-
-    fn finish(&mut self, end: usize, found: &mut impl FnMut(Found)) {
-        if self.overflow {
-            log::warn!("pty: an OSC over {} bytes dropped", self.most());
-        } else {
-            found(Found::Osc(&self.body, self.length + end));
-        }
-        self.body.clear();
-    }
-
-    /// Ends a kitty graphics APC, dropping one over `GRAPHIC` bytes whole and logging it.
-    fn finish_graphics(&mut self, _end: usize, found: &mut impl FnMut(Found)) {
-        if self.overflow {
-            log::warn!("pty: a kitty graphics APC over {} bytes dropped", GRAPHIC);
-        } else {
-            found(Found::Graphics(&self.body));
-        }
-        self.body.clear();
-    }
-}
-
-/// The most values, subparameters too, one sequence holds before vte drops it.
-const PARAMS: usize = 32;
-
 /// The local folder an OSC 7 names, under `file://` or kitty's `kitty-shell-cwd://`; another host's folder is none.
 pub(crate) fn folder(body: &[u8]) -> Option<PathBuf> {
     let (rest, encoded) = if let Some(rest) = body.strip_prefix(b"file://") {
@@ -528,6 +313,7 @@ fn decode(bytes: &[u8]) -> Option<String> {
 }
 
 mod modes;
+mod scanner;
 mod soft;
 #[cfg(test)]
 mod tests;
@@ -535,3 +321,4 @@ mod tests;
 #[cfg(test)]
 pub(crate) use modes::Scanner;
 pub(crate) use modes::{Flags, visibility};
+pub(crate) use scanner::{Found, Osc};

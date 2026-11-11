@@ -1,6 +1,4 @@
-//! The inline images a program sent through the kitty graphics protocol: one the terminal placed
-//! stands over the cells its placement names, on the grid line it was put on, and a virtual one
-//! stands where the grid's placeholders name.
+//! The images a program sent through the kitty graphics protocol, placed over cells or virtually.
 
 use std::collections::HashMap;
 
