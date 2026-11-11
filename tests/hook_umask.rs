@@ -26,7 +26,8 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
     fs::write(&tty, "").expect("a tty file");
     let exe = env!("CARGO_BIN_EXE_terminai");
     let run = |event: &str, payload: &str| {
-        let output = Command::new("/bin/sh")
+        let mut command = Command::new("/bin/sh");
+        command
             .args([
                 "-c",
                 "umask 0277; printf %s \"$2\" | \"$0\" hook claude \"$1\"",
@@ -37,9 +38,17 @@ fn a_restrictive_umask_leaves_the_state_private_and_usable() {
             .env("TERMINAI_HOOK", "1")
             .env("TERMINAI_TTY", &tty)
             .env("TMPDIR", &tmp)
-            .env("HOME", &root)
-            .output()
-            .expect("sh runs");
+            .env("HOME", &root);
+        // No controlling terminal, so the hook falls back to `TERMINAI_TTY` even when a developer runs the tests from one.
+        // SAFETY: setsid runs in the child, before exec.
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let output = command.output().expect("sh runs");
         assert!(
             output.status.success(),
             "{event}: {}",
