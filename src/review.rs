@@ -307,7 +307,10 @@ fn snapshot(top: &Path) -> anyhow::Result<String> {
     let gitdir = git(top, &["rev-parse", "--absolute-git-dir"])?;
     let gitdir = Path::new(gitdir.trim());
     let index = gitdir.join("terminai-review-index");
-    std::fs::copy(gitdir.join("index"), &index).context("review: the index did not copy")?;
+    // A repository before its first commit has no index: `add` writes one from nothing.
+    if gitdir.join("index").exists() {
+        std::fs::copy(gitdir.join("index"), &index).context("review: the index did not copy")?;
+    }
     let taken = (|| {
         git_in(top, &["add", "-A"], [("GIT_INDEX_FILE", index.as_os_str())])?;
         git_in(
@@ -326,7 +329,10 @@ fn since(top: &Path, tree: &str) -> anyhow::Result<Vec<Stretch>> {
         top,
         &["diff", "--no-color", "--no-ext-diff", "--no-textconv", tree],
     )?;
-    Ok(hunks(&diff)?.unwrap_or_default())
+    match hunks(&diff)? {
+        Some(stretches) => Ok(stretches),
+        None => bail!("review: the change is binary, so there is no text to show"),
+    }
 }
 
 /// Runs git in `top`, its stdout as a string.
