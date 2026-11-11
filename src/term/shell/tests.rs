@@ -7,6 +7,10 @@ use alacritty_terminal::{event::Event, grid::Dimensions, index::Line};
 use futures::channel::mpsc::TryRecvError;
 
 use super::*;
+
+use shells::{bash, installed, zsh};
+
+mod shells;
 use crate::{
     settings::Settings,
     term::{
@@ -27,18 +31,6 @@ fn folder(name: &str) -> PathBuf {
     }
     fs::create_dir_all(&folder).expect("a test folder");
     folder.canonicalize().expect("a real path")
-}
-
-fn installed(shell: &str) -> String {
-    let found = std::process::Command::new("/bin/sh")
-        .args(["-c", &format!("command -v {shell}")])
-        .output()
-        .expect("sh runs");
-    assert!(found.status.success(), "{shell} is not installed");
-    String::from_utf8(found.stdout)
-        .expect("utf-8")
-        .trim()
-        .to_string()
 }
 
 /// A shell started with integration under a fake HOME, and what it reported.
@@ -259,21 +251,6 @@ fn a_script_it_cannot_read_fails_the_install() {
     fs::remove_dir_all(dir).expect("cleanup");
 }
 
-/// The zsh to test, or none after saying why: a system rc that takes `ZDOTDIR` back leaves the hooks to the user's own `~/.zshrc`, which the session's shell never reads for us.
-fn zsh() -> Option<String> {
-    for path in ["/etc/zshenv", "/etc/zshrc"] {
-        let takes = std::fs::read_to_string(path)
-            .is_ok_and(|text| text.lines().any(|line| line.contains("ZDOTDIR")));
-        if takes {
-            eprintln!(
-                "term::shell: {path} takes ZDOTDIR back, so the zsh hooks ride ~/.zshrc here: skipped"
-            );
-            return None;
-        }
-    }
-    Some(installed("zsh"))
-}
-
 #[test]
 fn zsh_reports_its_folder_byte_for_byte_and_its_titles() {
     let Some(shell) = zsh() else {
@@ -325,8 +302,10 @@ fn zsh_says_why_it_marks_no_prompt_without_prompt_percent() {
 #[test]
 fn bash_reports_its_folder_byte_for_byte_and_keeps_the_status() {
     let status = r#"PROMPT_COMMAND='printf "USER_STATUS=%s\n" "$?"'; shopt -s extdebug"#;
+    let Some(shell) = bash() else {
+        return;
+    };
     let files = [(".bashrc", status), (".bash_profile", status)];
-    let shell = installed("bash");
     let ps0 = bash_ps0(&shell);
     let mut run = Run::start(&shell, &files);
     run.walk("declare -F _terminai_prompt >/dev/null && echo ELY-LOAD''ED");
@@ -350,7 +329,9 @@ fn bash_leaves_the_user_s_trap_and_keys_alone() {
     let rc = r#"_user_trap() { USER_TRAP=yes; }; trap '_user_trap "$_"' DEBUG
 bind -x '"\C-t": :'"#;
     let files = [(".bashrc", rc), (".bash_profile", rc)];
-    let shell = installed("bash");
+    let Some(shell) = bash() else {
+        return;
+    };
     let ps0 = bash_ps0(&shell);
     let mut run = Run::start(&shell, &files);
     run.walk("declare -F _terminai_prompt >/dev/null && echo ELY-LOAD''ED");
@@ -373,7 +354,10 @@ fn bash_says_why_it_marks_no_command_without_promptvars() {
         (".bashrc", "shopt -u promptvars"),
         (".bash_profile", "shopt -u promptvars"),
     ];
-    let mut run = Run::start(&installed("bash"), &files);
+    let Some(shell) = bash() else {
+        return;
+    };
+    let mut run = Run::start(&shell, &files);
     run.until("the warning", |run| {
         run.shows("TermiNai: bash marks no command while promptvars is off")
     });
