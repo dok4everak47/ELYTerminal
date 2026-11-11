@@ -285,8 +285,8 @@ impl Default for Settings {
             show_panel: true,
             sessions_condensed: false,
             panel: PanelTab::Git,
-            sessions_width: 260.0,
-            panel_width: 240.0,
+            sessions_width: SESSIONS_LEAST,
+            panel_width: PANEL_LEAST,
             window_width: 1200.0,
             window_height: 760.0,
         }
@@ -300,6 +300,9 @@ pub const IMAGE_OPACITY: RangeInclusive<f32> = 0.0..=1.0;
 pub const PADDING: RangeInclusive<f32> = 0.0..=64.0;
 pub const SCROLLBACK: RangeInclusive<u32> = 0..=100_000;
 pub const COLUMN: RangeInclusive<f32> = 160.0..=960.0;
+/// The width each side column opens at, which is also the least it may be dragged to: under it, it crowds what it names.
+pub const SESSIONS_LEAST: f32 = 260.0;
+pub const PANEL_LEAST: f32 = 240.0;
 pub const WINDOW: RangeInclusive<f32> = 100.0..=16384.0;
 
 /// Who peeks over the main window's edge.

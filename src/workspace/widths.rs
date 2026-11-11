@@ -4,7 +4,7 @@ use ely_gpui_component::shell::ShellColumn;
 use gpui::{Context, Pixels, Task, px};
 
 use super::Workspace;
-use crate::settings::{COLUMN, Settings, SettingsStore};
+use crate::settings::{COLUMN, PANEL_LEAST, SESSIONS_LEAST, Settings, SettingsStore};
 
 /// How long a dragged border rests before its width is saved.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -30,23 +30,40 @@ impl Workspace {
         if !shown {
             return 0.;
         }
-        match side {
-            Side::Sessions => self.dragged.sessions.unwrap_or(settings.sessions_width),
-            Side::Panel => self.dragged.panel.unwrap_or(settings.panel_width),
-        }
+        let (width, least) = match side {
+            Side::Sessions => (
+                self.dragged.sessions.unwrap_or(settings.sessions_width),
+                SESSIONS_LEAST,
+            ),
+            Side::Panel => (
+                self.dragged.panel.unwrap_or(settings.panel_width),
+                PANEL_LEAST,
+            ),
+        };
+        width.max(least)
     }
 
     /// Column `side`, as wide as it was dragged or saved.
     pub(super) fn side_column(&self, side: Side, cx: &Context<Self>) -> ShellColumn {
         let settings = SettingsStore::get(cx);
-        let (id, dragged, saved) = match side {
-            Side::Sessions => ("sessions", self.dragged.sessions, settings.sessions_width),
-            Side::Panel => ("panel", self.dragged.panel, settings.panel_width),
+        let (id, dragged, saved, least) = match side {
+            Side::Sessions => (
+                "sessions",
+                self.dragged.sessions,
+                settings.sessions_width,
+                SESSIONS_LEAST,
+            ),
+            Side::Panel => (
+                "panel",
+                self.dragged.panel,
+                settings.panel_width,
+                PANEL_LEAST,
+            ),
         };
         let workspace = cx.entity();
         ShellColumn::new(id).resizable(
-            px(dragged.unwrap_or(saved)),
-            px(*COLUMN.start()),
+            px(dragged.unwrap_or(saved).max(least)),
+            px(least),
             px(*COLUMN.end()),
             move |width, _, cx| workspace.update(cx, |this, cx| this.drag(side, width, cx)),
         )
@@ -54,7 +71,11 @@ impl Workspace {
 
     /// Shows `width` at once and saves it once the drag rests.
     fn drag(&mut self, side: Side, width: Pixels, cx: &mut Context<Self>) {
-        let width = f32::from(width).round();
+        let least = match side {
+            Side::Sessions => SESSIONS_LEAST,
+            Side::Panel => PANEL_LEAST,
+        };
+        let width = f32::from(width).round().max(least);
         match side {
             Side::Sessions => self.dragged.sessions = Some(width),
             Side::Panel => self.dragged.panel = Some(width),
