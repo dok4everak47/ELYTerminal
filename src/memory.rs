@@ -79,6 +79,11 @@ impl Default for Memory {
 impl Memory {
     /// Shows the folder's notes, read off the main thread; an older read never overwrites a newer folder's.
     pub fn show(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        // A folder reports itself at every prompt: the note being written stays open until the folder changes.
+        let same = self.folder.as_deref() == Some(folder);
+        if same && self.editing.is_some() {
+            return;
+        }
         let folder = folder.to_path_buf();
         self.folder = Some(folder.clone());
         self.close(cx);

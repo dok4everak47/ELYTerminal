@@ -11,8 +11,10 @@ pub(crate) mod view;
 /// One session as the overview shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
-    /// Its place in the workspace, which a press shows.
+    /// Its place in the workspace, for the card's own words.
     pub place: usize,
+    /// The process that runs it, which a press follows: an index would follow a session that closed.
+    pub pid: usize,
     pub title: String,
     /// The folder's last part, empty while it names none.
     pub folder: String,

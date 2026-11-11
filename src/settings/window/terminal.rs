@@ -16,12 +16,13 @@ use super::{OpenSettings, SettingsWindow, choice, set, switch};
 use crate::{
     agents,
     menus::{Bigger, Minimize, Quit, ResetSize, Smaller},
+    palette::TogglePalette,
     settings::{CopyOnSelect, MiddleClick, OptionAsAlt, Pet, SCROLLBACK, SettingsStore, StartIn},
     term::input::{self, Find, NextPrompt, PreviousPrompt},
     updates::{self, Updates, VERSION},
     workspace::{
         self, CloseSession, LastSession, NewSession, NextSession, PreviousSession, SelectSession,
-        TogglePanel, ToggleSessions,
+        ToggleMission, TogglePanel, ToggleQuick, ToggleSessions,
     },
 };
 
@@ -394,6 +395,9 @@ pub(crate) fn listed() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Edit", "Find", Find.boxed_clone()),
         ("View", "Previous prompt", PreviousPrompt.boxed_clone()),
         ("View", "Next prompt", NextPrompt.boxed_clone()),
+        ("View", "Command palette", TogglePalette.boxed_clone()),
+        ("View", "Mission Control", ToggleMission.boxed_clone()),
+        ("View", "Quick terminal", ToggleQuick.boxed_clone()),
         ("View", "Toggle sessions", ToggleSessions.boxed_clone()),
         ("View", "Toggle right panel", TogglePanel.boxed_clone()),
         ("View", "Bigger", Bigger.boxed_clone()),

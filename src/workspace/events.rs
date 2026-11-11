@@ -27,7 +27,7 @@ impl Workspace {
             .iter()
             .position(|session| session.terminal.entity_id() == id)
         else {
-            self.quick_event(id, event, cx);
+            self.quick_event(id, event, window, cx);
             return;
         };
         let session = &mut self.sessions[index];

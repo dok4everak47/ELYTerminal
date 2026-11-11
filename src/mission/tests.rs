@@ -9,6 +9,7 @@ use super::{Card, ago, ordered};
 fn card(place: usize, look: Option<Look>) -> Card {
     Card {
         place,
+        pid: 9000 + place,
         title: format!("session {place}"),
         folder: "shop".to_string(),
         look,

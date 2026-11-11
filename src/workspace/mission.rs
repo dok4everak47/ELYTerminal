@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{Context, IntoElement};
+use gpui::{Context, Focusable, IntoElement, Window};
 
 use crate::mission::{
     Card,
@@ -30,6 +30,7 @@ impl Workspace {
                 let look = session.looks(cx);
                 Card {
                     place,
+                    pid: session.terminal.read(cx).pid() as usize,
                     title: session.display_title(cx).to_string(),
                     folder: Card::folder_name(&session.folder),
                     progress: match look {
@@ -47,9 +48,28 @@ impl Workspace {
     }
 
     /// Shows or hides Mission Control.
-    pub(super) fn toggle_mission(&mut self, cx: &mut Context<Self>) {
-        self.mission = !self.mission;
-        log::info!("app: Mission Control is {}", self.mission);
+    pub(super) fn toggle_mission(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mission {
+            self.close_mission(window, cx);
+            return;
+        }
+        self.mission = true;
+        window.focus(&self.mission_focus, cx);
+        log::info!("app: Mission Control is open");
+        cx.notify();
+    }
+
+    /// Closes Mission Control and gives the keys back to the session shown.
+    pub(super) fn close_mission(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.mission {
+            return;
+        }
+        self.mission = false;
+        if let Some(shown) = self.sessions.get(self.active) {
+            let handle = shown.terminal.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+        log::info!("app: Mission Control is closed");
         cx.notify();
     }
 
@@ -58,20 +78,20 @@ impl Workspace {
         let cards = self.mission_cards(cx);
         let this = cx.entity();
         let picking = this.clone();
-        let pick: Pick = Rc::new(move |place, window, cx| {
+        let pick: Pick = Rc::new(move |pid, window, cx| {
             picking.update(cx, |workspace: &mut Workspace, cx| {
+                let Some(index) = workspace.index_of(pid, cx) else {
+                    return;
+                };
                 workspace.mission = false;
-                if place < workspace.sessions.len() {
-                    workspace.select(place, window, cx);
-                }
+                workspace.select(index, window, cx);
             });
         });
-        let close: Close = Rc::new(move |cx| {
+        let close: Close = Rc::new(move |window, cx| {
             this.update(cx, |workspace: &mut Workspace, cx| {
-                workspace.mission = false;
-                cx.notify();
+                workspace.close_mission(window, cx)
             });
         });
-        overlay(cards, pick, close, cx)
+        overlay(cards, self.mission_focus.clone(), pick, close, cx)
     }
 }

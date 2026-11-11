@@ -240,5 +240,15 @@ pub(crate) fn panel_body(this: &Workspace, tab: PanelTab) -> Vec<AnyElement> {
             .child(this.review.clone())
             .into_any_element(),
     );
+    children.push(
+        body(tab == PanelTab::Memory)
+            .child(this.memory.clone())
+            .into_any_element(),
+    );
+    children.push(
+        body(tab == PanelTab::Environment)
+            .child(this.environment.clone())
+            .into_any_element(),
+    );
     children
 }

@@ -126,7 +126,7 @@ impl Render for Review {
 impl Review {
     /// The question a restore asks, naming what it rewrites and what it leaves.
     fn restore_dialog(&self, cx: &Context<Self>) -> Option<ConfirmDialog> {
-        let (tree, plan) = self.plan.clone()?;
+        let (_, tree, plan) = self.plan.clone()?;
         let (close, confirm) = (cx.entity(), cx.entity());
         let title = format!("Restore {}?", &tree[..7.min(tree.len())]);
         let body = format!("{}\n\n{}", plan::question(&plan), plan::preview(&plan, 12));

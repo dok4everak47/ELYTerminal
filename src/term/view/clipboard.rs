@@ -1,7 +1,6 @@
 //! The clipboard write a program asks for through OSC 52, and the question it answers.
 
-use ely_gpui_component::overlays::ConfirmDialog;
-use gpui::{App, Context, SharedString, Window};
+use gpui::Context;
 
 use super::TerminalView;
 use crate::settings::{ClipboardWrite, SettingsStore};
@@ -50,41 +49,23 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// The question a program's clipboard write answers, shown while one is asked.
-    pub(super) fn store_dialog(&self, cx: &Context<Self>) -> Option<ConfirmDialog> {
-        let asked = self.clipboard.as_ref()?;
-        let body: SharedString = format!(
-            "{}\n\n{}",
-            if asked.selection {
-                "A program wants to replace the selection."
-            } else {
-                "A program wants to replace the clipboard."
-            },
-            preview(&asked.text, 3)
-        )
-        .into();
-        let view = cx.entity();
-        let closing = view.clone();
-        let dialog = ConfirmDialog::new(
-            "clipboard-write",
-            "Replace the clipboard?",
-            body,
-            move |_, cx| {
-                closing.update(cx, |view, cx| {
-                    view.clipboard = None;
-                    cx.notify();
-                });
-            },
-        );
-        let asked = asked.clone();
-        let confirmed = move |_: &mut Window, cx: &mut App| {
-            view.update(cx, |view, cx| {
-                view.clipboard = None;
-                log::info!("terminal {}: the clipboard write is allowed", view.pty.pid);
-                view.copy_text(asked.text.clone(), asked.selection, cx);
-            });
+    /// What a program waits to write, while it waits.
+    pub(crate) fn clipboard_ask(&self) -> Option<&Asked> {
+        self.clipboard.as_ref()
+    }
+
+    /// Answers a program's clipboard write: copies it, or drops it.
+    pub(crate) fn answer_clipboard(&mut self, allow: bool, cx: &mut Context<Self>) {
+        let Some(asked) = self.clipboard.take() else {
+            return;
         };
-        Some(dialog.confirm("Copy").destructive().on_confirm(confirmed))
+        if allow {
+            log::info!("terminal {}: the clipboard write is allowed", self.pty.pid);
+            self.copy_text(asked.text, asked.selection, cx);
+        } else {
+            log::info!("terminal {}: the clipboard write is refused", self.pty.pid);
+        }
+        cx.notify();
     }
 }
 

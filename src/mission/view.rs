@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use ely_gpui_component::theme::{ActiveTheme, Palette, Radius};
 use gpui::{
-    AnyElement, App, Hsla, InteractiveElement, IntoElement, ParentElement, Rems,
+    AnyElement, App, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Rems,
     StatefulInteractiveElement, Styled, Window, div, rems,
 };
 
@@ -15,8 +15,8 @@ use super::{Card, ago};
 /// A press on a card, showing the session at that place.
 pub(crate) type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A press outside every card, which closes the overview.
-pub(crate) type Close = Rc<dyn Fn(&mut App)>;
+/// A press outside every card, or Escape, which closes the overview.
+pub(crate) type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The colour a mark wears, from the theme's semantic four.
 fn colour(look: Option<Look>, colors: &Palette) -> Hsla {
@@ -30,7 +30,13 @@ fn colour(look: Option<Look>, colors: &Palette) -> Hsla {
 }
 
 /// The overview over the window: every card, in the order the overview keeps.
-pub(crate) fn overlay(cards: Vec<Card>, pick: Pick, close: Close, cx: &App) -> impl IntoElement {
+pub(crate) fn overlay(
+    cards: Vec<Card>,
+    focus: FocusHandle,
+    pick: Pick,
+    close: Close,
+    cx: &App,
+) -> impl IntoElement {
     let colors = cx.theme().colors.clone();
     let radius = cx.theme().radius(Radius::Lg);
     let count = cards.len();
@@ -38,8 +44,11 @@ pub(crate) fn overlay(cards: Vec<Card>, pick: Pick, close: Close, cx: &App) -> i
     for card in super::ordered(&cards) {
         boxes.push(tile(card, pick.clone(), &colors, radius).into_any_element());
     }
+    // It holds the keys while it stands, so what the user types never reaches the shell under it.
     div()
         .id("mission")
+        .track_focus(&focus)
+        .key_context("Mission")
         .absolute()
         .inset_0()
         .flex()
@@ -47,7 +56,7 @@ pub(crate) fn overlay(cards: Vec<Card>, pick: Pick, close: Close, cx: &App) -> i
         .gap_3()
         .p_6()
         .bg(colors.backdrop)
-        .on_click(move |_, _, cx| close(cx))
+        .on_click(move |_, window, cx| close(window, cx))
         .child(
             div()
                 .flex_none()
@@ -81,6 +90,7 @@ pub(crate) fn overlay(cards: Vec<Card>, pick: Pick, close: Close, cx: &App) -> i
 /// One session's card: its mark, its title, what it says it does, and how long.
 fn tile(card: Card, pick: Pick, colors: &Palette, radius: Rems) -> impl IntoElement {
     let place = card.place;
+    let pid = card.pid;
     let doing = match (card.doing.as_str(), card.progress) {
         ("", Some(progress)) => format!("{} · {progress}%", card.state_word()),
         ("", None) => card.state_word().to_string(),
@@ -95,7 +105,7 @@ fn tile(card: Card, pick: Pick, colors: &Palette, radius: Rems) -> impl IntoElem
     let mark = colour(card.look, colors);
     let held = card.held.map(ago);
     div()
-        .id(("mission-card", place))
+        .id(("mission-card", pid))
         .flex()
         .flex_col()
         .gap_2()
@@ -107,7 +117,7 @@ fn tile(card: Card, pick: Pick, colors: &Palette, radius: Rems) -> impl IntoElem
         .border_1()
         .border_color(colors.border)
         .hover(|style| style.bg(colors.hover))
-        .on_click(move |_, window, cx| pick(place, window, cx))
+        .on_click(move |_, window, cx| pick(pid, window, cx))
         .child(
             div()
                 .flex()

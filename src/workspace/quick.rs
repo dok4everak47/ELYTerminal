@@ -44,7 +44,10 @@ impl Workspace {
 
     /// Starts the quick session in home or the shown session's folder, as `Start in` says.
     fn start_quick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Session> {
-        let home = dirs::home_dir()?;
+        let Some(home) = dirs::home_dir() else {
+            log::error!("app: no home folder, so no quick terminal");
+            return None;
+        };
         let settings = SettingsStore::get(cx);
         let folder = match settings.start_in {
             StartIn::Home => home,
@@ -71,6 +74,7 @@ impl Workspace {
         &mut self,
         id: gpui::EntityId,
         event: &TerminalEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(session) = self
@@ -89,6 +93,11 @@ impl Workspace {
                 log::info!("app: the quick terminal's program ended, {status}");
                 self.quick = None;
                 self.quick_open = false;
+                // Its view held the keys: they go back to the session still drawn under it.
+                if let Some(shown) = self.sessions.get(self.active) {
+                    let handle = shown.terminal.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                }
             }
             _ => {}
         }
@@ -97,13 +106,12 @@ impl Workspace {
 
     /// The panels over the content: Mission Control, and the quick terminal.
     pub(super) fn overlays(&self, cx: &Context<Self>) -> Vec<gpui::AnyElement> {
-        let mut panels = Vec::new();
+        // The overview covers the window: the quick terminal keeps running, but stops drawing under it.
         if self.mission {
-            panels.push(self.mission_overlay(cx).into_any_element());
+            return vec![self.mission_overlay(cx).into_any_element()];
         }
-        if let Some(panel) = panel(self, cx) {
-            panels.push(panel);
-        }
+        let mut panels: Vec<gpui::AnyElement> = panel(self, cx).into_iter().collect();
+        panels.extend(self.clipboard_ask(cx));
         panels
     }
 }

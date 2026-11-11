@@ -31,7 +31,7 @@ use super::{
     tap::{self, Flags},
     zoom,
 };
-mod clipboard;
+pub(crate) mod clipboard;
 mod consent;
 mod paste;
 mod presence;
@@ -484,7 +484,6 @@ impl Render for TerminalView {
             .child(root)
             .children(scrollbar::bar(span, window, cx))
             .children(self.paste_dialog(cx))
-            .children(self.store_dialog(cx))
             .children(
                 self.find_box(cx)
                     .map(|found| div().absolute().top_2().right_4().child(found)),

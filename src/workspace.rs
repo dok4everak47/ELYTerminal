@@ -36,6 +36,7 @@ use crate::{
     wallpaper::{self, Wallpaper},
 };
 
+mod asks;
 mod column;
 mod events;
 pub(crate) mod kept;
@@ -63,6 +64,7 @@ actions!(
         PreviousSession,
         LastSession,
         ToggleMission,
+        CloseMission,
         ToggleQuick
     ]
 );
@@ -115,8 +117,9 @@ pub struct Workspace {
     rename: Option<Renaming>,
     /// True while the quit confirmation is showing, so a press quits.
     quit_requested: bool,
-    /// Mission Control shows over the window, which the key toggles.
+    /// Mission Control shows over the window, which the key toggles, and holds the keys while it does.
     mission: bool,
+    mission_focus: FocusHandle,
     /// The quick terminal's own session, which no column lists, and whether it shows.
     quick: Option<Session>,
     quick_open: bool,
@@ -165,6 +168,7 @@ impl Workspace {
             rename: None,
             quit_requested: false,
             mission: false,
+            mission_focus: cx.focus_handle(),
             quick: None,
             quick_open: false,
             ticking: None,
@@ -445,7 +449,8 @@ impl Render for Workspace {
                     .update(cx, |palette, cx| palette.toggle(window, cx))
             }))
             .on_action(cx.listener(|this, _: &ToggleQuick, w, cx| this.toggle_quick(w, cx)))
-            .on_action(cx.listener(|this, _: &ToggleMission, _, cx| this.toggle_mission(cx)))
+            .on_action(cx.listener(|this, _: &ToggleMission, w, cx| this.toggle_mission(w, cx)))
+            .on_action(cx.listener(|this, _: &CloseMission, w, cx| this.close_mission(w, cx)))
             .when(self.quit_requested, |root| {
                 root.on_key_down(cx.listener(Self::quit_on_enter))
             })

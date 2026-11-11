@@ -3,8 +3,8 @@
 use gpui::{App, KeyBinding};
 
 use super::{
-    CONTEXT, CloseSession, LastSession, NewSession, NextSession, PreviousSession, SelectSession,
-    ToggleMission, TogglePanel, ToggleQuick, ToggleSessions,
+    CONTEXT, CloseMission, CloseSession, LastSession, NewSession, NextSession, PreviousSession,
+    SelectSession, ToggleMission, TogglePanel, ToggleQuick, ToggleSessions,
 };
 use crate::quick::KEY;
 
@@ -40,6 +40,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextSession, context),
         KeyBinding::new("ctrl-shift-tab", PreviousSession, context),
         KeyBinding::new(mission, ToggleMission, context),
+        KeyBinding::new("escape", CloseMission, Some("Mission")),
         KeyBinding::new(quick, ToggleQuick, context),
         KeyBinding::new(&format!("{digit}-9"), LastSession, context),
     ]);

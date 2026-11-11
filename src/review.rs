@@ -45,7 +45,8 @@ pub struct Review {
     /// The open diff, its lines or why there are none.
     diff: Option<Diff>,
     /// The restore awaiting its question, and the one under way.
-    plan: Option<(String, plan::Plan)>,
+    /// The checkpoint asked about: the folder it was asked in, its tree and what differs.
+    plan: Option<(PathBuf, String, plan::Plan)>,
     restoring: Option<Task<()>>,
     /// What the last restore did, or why it did not.
     notice: Option<String>,
@@ -153,9 +154,10 @@ impl Review {
 
     /// Reads what putting the working tree back to `tree` would change, and asks.
     pub fn ask_restore(&mut self, tree: String, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
+        let Some(asked) = self.folder.clone() else {
             return;
         };
+        let folder = asked.clone();
         if self.restoring.is_some() || self.plan.is_some() {
             return;
         }
@@ -181,7 +183,7 @@ impl Review {
                             review.notice =
                                 Some("The folder already matches this checkpoint.".into());
                         }
-                        Ok(plan) => review.plan = Some((tree, plan)),
+                        Ok(plan) => review.plan = Some((asked, tree, plan)),
                         Err(error) => review.notice = Some(format!("{error:#}")),
                     }
                     cx.notify();
@@ -199,11 +201,11 @@ impl Review {
 
     /// Puts the working tree back to the asked checkpoint, a snapshot of it taken first.
     pub fn confirm_restore(&mut self, cx: &mut Context<Self>) {
-        let (Some((tree, plan)), Some(folder)) = (self.plan.take(), self.folder.clone()) else {
+        let Some((folder, tree, plan)) = self.plan.take() else {
             return;
         };
         if self.restoring.is_some() {
-            self.plan = Some((tree, plan));
+            self.plan = Some((folder, tree, plan));
             return;
         }
         log::info!(
@@ -283,13 +285,11 @@ fn push(kept: &mut Vec<(PathBuf, Checkpoint)>, folder: &Path, checkpoint: Checkp
         .iter()
         .filter(|(kept_folder, _)| kept_folder == folder)
         .count();
-    if mine > MAX {
-        let over = mine - MAX;
-        let at = kept
-            .iter()
-            .position(|(kept_folder, _)| kept_folder == folder)
-            .unwrap_or(0);
-        kept.drain(at..at + over);
+    // This folder's oldest go, chosen by index: a range could take another folder's with them.
+    for _ in 0..mine.saturating_sub(MAX) {
+        if let Some(at) = kept.iter().position(|(kept, _)| kept == folder) {
+            kept.remove(at);
+        }
     }
 }
 

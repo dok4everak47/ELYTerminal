@@ -32,7 +32,7 @@ pub(crate) mod status;
 mod tap;
 mod titles;
 mod unix;
-mod view;
+pub(crate) mod view;
 pub mod zoom;
 
 pub use agent::Agent;

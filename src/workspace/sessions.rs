@@ -123,6 +123,8 @@ impl Workspace {
         let folder = session.folder.clone();
         self.files.update(cx, |files, cx| files.show(&folder, cx));
         self.git.update(cx, |git, cx| git.show(&folder, cx));
+        // Choosing a session closes the quick terminal's panel, which would otherwise keep the top of the window.
+        self.quick_open = false;
         let terminal = self.sessions[index].terminal.clone();
         let id = terminal.entity_id();
         self.blocks
