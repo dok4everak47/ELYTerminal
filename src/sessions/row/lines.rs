@@ -85,7 +85,7 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
             .min_w_0()
             .child(
                 Icon::new(IconName::GitBranch)
-                    .size(IconSize::Sm)
+                    .size(IconSize::Xs)
                     .color(theme.colors.info),
             )
             .child(
@@ -104,7 +104,7 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
                 .items_center()
                 .gap_0p5()
                 .text_color(color)
-                .child(Icon::new(icon).size(IconSize::Sm).color(color))
+                .child(Icon::new(icon).size(IconSize::Xs).color(color))
                 .child(at.to_string())
         };
         div()
@@ -121,13 +121,13 @@ fn git(facts: &Facts<'_>, cx: &App) -> AnyElement {
                     .then(|| count(IconName::ArrowDown, facts.behind, theme.colors.danger)),
             )
     });
-    // One line, the branch giving way: a wrap would push the counts out of the card, where none shows them.
+    // One line at the small size it had: a wrap, or a bigger size, pushes the last of it out of the card.
     div()
         .flex()
         .items_center()
-        .gap_1()
+        .gap_1p5()
         .min_w_0()
-        .text_size(theme.text_size(TextSize::Md))
+        .text_size(theme.text_size(TextSize::Xs))
         .children(branch)
         .children(lead)
         .children(diff(facts.added, facts.removed, cx))
