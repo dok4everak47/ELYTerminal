@@ -44,9 +44,9 @@ pub struct Review {
     opening: Option<Task<()>>,
     /// The open diff, its lines or why there are none.
     diff: Option<Diff>,
-    /// The restore awaiting its question, and the one under way.
     /// The checkpoint asked about: the folder it was asked in, its tree and what differs.
     plan: Option<(PathBuf, String, plan::Plan)>,
+    /// The restore under way.
     restoring: Option<Task<()>>,
     /// What the last restore did, or why it did not.
     notice: Option<String>,
