@@ -259,12 +259,30 @@ fn a_script_it_cannot_read_fails_the_install() {
     fs::remove_dir_all(dir).expect("cleanup");
 }
 
+/// The zsh to test, or none after saying why: a system rc that takes `ZDOTDIR` back leaves the hooks to the user's own `~/.zshrc`, which the session's shell never reads for us.
+fn zsh() -> Option<String> {
+    for path in ["/etc/zshenv", "/etc/zshrc"] {
+        let takes = std::fs::read_to_string(path)
+            .is_ok_and(|text| text.lines().any(|line| line.contains("ZDOTDIR")));
+        if takes {
+            eprintln!(
+                "term::shell: {path} takes ZDOTDIR back, so the zsh hooks ride ~/.zshrc here: skipped"
+            );
+            return None;
+        }
+    }
+    Some(installed("zsh"))
+}
+
 #[test]
 fn zsh_reports_its_folder_byte_for_byte_and_its_titles() {
+    let Some(shell) = zsh() else {
+        return;
+    };
     // A theme that sets PS1 in its own hook, which runs after ours.
     let theme =
         "autoload -Uz add-zsh-hook\n_theme() { PS1='THEME %? > ' }\nadd-zsh-hook precmd _theme";
-    let mut run = Run::start(&installed("zsh"), &[(".zshrc", theme)]);
+    let mut run = Run::start(&shell, &[(".zshrc", theme)]);
     run.walk("(( $+functions[_terminai_precmd] )) && echo ELY-LOAD''ED");
     run.until("title", |run| {
         run.titles.iter().any(|title| title == "in ner%xy")
@@ -286,7 +304,10 @@ fn zsh_reports_its_folder_byte_for_byte_and_its_titles() {
 
 #[test]
 fn zsh_says_why_it_marks_no_prompt_without_prompt_percent() {
-    let mut run = Run::start(&installed("zsh"), &[(".zshrc", "unsetopt prompt_percent")]);
+    let Some(shell) = zsh() else {
+        return;
+    };
+    let mut run = Run::start(&shell, &[(".zshrc", "unsetopt prompt_percent")]);
     run.until("the warning", |run| {
         run.shows("TermiNai: zsh marks no prompt while prompt_percent is off")
     });
