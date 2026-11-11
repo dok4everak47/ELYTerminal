@@ -105,6 +105,106 @@ Ghostty is the bar for what the terminal does. TermiNai owns its engine on `alac
 - Double press: a folder opens, a file opens in the system's default app.
 - It reloads when the session reports a new directory and at each prompt.
 
+## 8a. Right panel: Blocks
+
+- The switch also offers Blocks: the shown session's recent commands, newest first, each with its exit status, its prompt's number and how long ago it ended, from the marks OSC 133 already sends.
+- A search field filters by the line typed; All and Failed switch the list; Clear drops the session's commands.
+- A failed command puts a banner over the list whose Show scrolls the terminal to the prompt it was typed at.
+
+## 8b. Right panel: Ports
+
+- The switch also offers Ports: what of the user's is listening on TCP, `lsof`'s answer, each with its port, process and whether a container or VM forwards it.
+- A press on a row opens `http://localhost:PORT`. Refresh scans again; showing the tab or a folder report while it shows reads it, a burst reading once.
+- Nothing listening, or a failed scan, says so.
+
+## 8c. Right panel: Review
+
+- The switch also offers Review: a checkpoint at the start of every agent turn, taken when the session's state turns to working — a git tree object written through a copy of the index, so no commit, branch, ref or stash entry, and the real index untouched.
+- Each checkpoint names the folder, the session's title and when it was taken; a folder keeps its last 30, and a turn where nothing changed stands in.
+- A press on a checkpoint opens, fullscreen, what changed in the folder since it, as `git diff` reads it; the same viewer the Git panel wears.
+
+## 8d. Right panel: Memory
+
+- The switch also offers Memory: what the agents remember about the shown folder — `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md`, and Claude Code's notes under `~/.claude/projects/<folder>/memory/*.md`, one fact per file with a name/description/type header.
+- Each note shows its title, kind and summary under its group's heading; a press opens the whole file in Ely's code editor, fullscreen, with Save writing it back and Close leaving it. A read of a folder since left is dropped.
+
+## 8e. About window
+
+- TermiNai › About TermiNai opens one About window, or brings the open one forward; it has no key, so no terminal loses one.
+- It names the version and what the app is, shows six pieces in two columns and the open-source pieces each with its license, and offers Source and, for a stable version, Release notes.
+
+## 8f. Agent Activity window
+
+- View › Agent Activity opens one dashboard, or brings the open one forward: agent activity over time, counted from the terminal events the app already hears.
+- It shows six counts — turns, commands, failed commands and bells in figures, plus folder reports and exits in the recent list — a bar chart per hour or per day, and the last twenty events with how long ago each was.
+- A switch looks back 24 hours, 7 days, 30 days or all it has seen. Nothing is read from disk or sent away; the counts live in memory while the app runs.
+
+## 8g. Right panel: Environment
+
+- The switch also offers Environment: what the shown folder sets up, read from its files, with no tool run.
+- It lists the tools eight version files and the mise/asdf config files ask for, with the version each requests and the file that named it; the first file to name a tool wins.
+- It lists the names a `.envrc` or `.env` exports, never their values, and says when a folder sets nothing up. Refresh reads again; a read of a folder since left is dropped.
+
+## 8h. Skills window
+
+- View › Skills opens one window, or brings the open one forward: every skill installed for the agents, read from their folders, with no tool run and nothing fetched.
+- It scans the home folders of five agents and the last folder's project folders for `SKILL.md`, takes each file's YAML frontmatter for its name and description, and groups them by agent, in rank order.
+- A search filters by name or description; a press opens the `SKILL.md` in the system's default app; Refresh reads again. No skill is installed, updated or removed.
+
+## 8i. Background window
+
+- View › Background opens one window, or brings the open one forward: everything left running, read from `ps`, grouped by what it does.
+- It lists agent sessions, dev servers, databases, browser automation, log followers, watchers, virtual machines and login services, each with its pid and command; the system, this app and ordinary GUI apps are left out.
+- A search filters by command; Refresh reads again. Nothing is closed: the window only shows.
+
+## 8j. Layout window
+
+- View › Layout opens one window, or brings the open one forward: a map of the terminal window and which parts it shows.
+- It shows the sessions column, the terminal and the right panel; the switches show and hide the two side parts, through the same settings the keys toggle, and every window follows.
+- Reset puts both back; the standard layout. Nothing reorders: the terminal stays the centre.
+
+## 8k. Design window
+
+- View › Design opens one window, or brings the open one forward: the bundled themes as templates that apply as you click.
+- Each card previews its theme and marks the one in use; the change goes through the same setting the Appearance page writes, so the terminal and the chrome follow at once, and every window follows.
+- Reset goes back to the shipped theme. No template is added, removed or edited; the logo and the window's custom look belong to other screens.
+
+## 8l. Local Models window
+
+- View › Local Models opens one window, or brings the open one forward: the models this Mac has, read from ollama's own tables.
+- It lists what is loaded first with its processor and how long it stays, then what is installed with its size and when it changed; a name already loaded does not show twice.
+- Refresh runs `ollama list` and `ollama ps` again. Nothing is pulled, sent or deleted, and no credential is read; a missing ollama says so.
+
+## 8m. Localhost window
+
+- View › Localhost opens one window, or brings the open one forward: what is listening on a local port, grouped by the project it runs in.
+- It reads the same listening table the Ports panel reads, then names every listening process's folder in one more `lsof`; a project shows its folder's name and path, then its servers by port, each with its command.
+- A press opens `http://localhost:PORT` in the browser; Refresh reads again. Nothing is started, stopped or proxied, and no page is previewed inside the window.
+
+## 8n. Review restore
+
+- A checkpoint's row offers Restore: it puts the working tree back to that checkpoint, which is a change that cannot be taken back by itself.
+- It asks first, naming how many files go back and how many newer files stay, with the first twelve paths. Files added since the checkpoint are never deleted, so a restore is a rewrite of the files the checkpoint holds and nothing more.
+- Before it writes anything it snapshots the folder as it stands, so the state it replaced is its own checkpoint, titled Before restore. Afterwards it checks that only the newer files still differ, and says what it did or why it could not.
+
+## 8o. Clipboard writes
+
+- A program writes the clipboard through OSC 52; Terminal's Clipboard writes row says what that does, Allow or Ask, and Allow is the default.
+- Under Ask, the write waits on Ely's `ConfirmDialog`, which names whether the clipboard or the selection is replaced and shows the first three lines of what it would hold, each cut at 120 characters, with the count of what is left out. Copy replaces it; dismissing drops the write, and a second write while one is asked is dropped and logged.
+- Reads stay off: a program cannot read the clipboard through OSC 52.
+
+## 8p. Mission Control
+
+- View › Mission Control, or Cmd-Shift-M (Ctrl-Shift-M elsewhere), shows every session as a card over the window: what its row shows, its title, the folder's name, its task and its progress.
+- The cards stand in the order that matters: what waits on you first, then what works, then what failed or ended, then what rests, then what reports nothing; one rank keeps the sessions' own order.
+- A press shows that session and closes the overview; a press anywhere else closes it. Nothing is started, stopped or rearranged.
+
+## 8q. Quick terminal
+
+- View › Quick Terminal, or Cmd-` (Ctrl-` elsewhere), shows a panel over the top of the window holding one scratch session of its own, which no column lists and no setting keeps; the same key hides it again, and the session keeps running between openings.
+- It starts in the folder Terminal's Start in names, runs the Shell setting, names the program's title in its header, and closes itself when its program ends.
+- The key is the app's own, not a system-wide hotkey: it works while TermiNai is the front app, which is what GPUI offers without a new platform dependency.
+
 ## 9. Right panel: Git
 
 - Through the `git` command line. No libgit2.
@@ -149,6 +249,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
 
 - macOS menu bar: TermiNai (Settings, Quit), Shell (New Session, Close Session), Edit (Copy, Paste, Select All, Find), View (Toggle Sessions, Toggle Right Panel, Bigger, Smaller, Reset Size), Window.
 - The same shortcuts on Linux with Ctrl-Shift for terminal-colliding keys.
+- Cmd-Shift-P (Ctrl-Shift-P off macOS) opens a command palette over the main window: a search field, the shortcuts' own commands under their group headings, a filter that matches a name by its letters in order, the arrow keys to move, Enter to run, Escape or a press outside to close. It runs the same actions as the menus and hands focus back to what held it before opening.
 
 ## 13. Acceptance
 
