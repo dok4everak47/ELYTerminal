@@ -47,6 +47,13 @@ pub(crate) struct Placement {
 /// How many kitty graphics images a session keeps before it drops its oldest; a program that keeps sending would else grow the cache without bound.
 const IMAGE_LIMIT: usize = 256;
 
+/// How many bytes of decoded image a session holds before the oldest go: 256 small images fit, one 4K preview does not crowd out the rest.
+const BYTE_LIMIT: usize = 64 << 20;
+
+/// How many bytes one image's chunks may gather, and how many images may be half-sent at once: a program that never finishes one grows neither.
+const CHUNK_LIMIT: usize = 32 << 20;
+const CHUNKS_LIMIT: usize = 8;
+
 /// How many placements a session keeps; the oldest goes past it, as the oldest image does.
 const PLACEMENT_LIMIT: usize = 256;
 
@@ -155,7 +162,23 @@ impl Graphics {
                 if let Some(size) = size {
                     self.sizes.insert(id, size);
                 }
+                // A program that never finishes a transmission must not grow either map without bound.
+                if !self.chunks.contains_key(&id) && self.chunks.len() >= CHUNKS_LIMIT {
+                    log::warn!(
+                        "terminal: kitty graphics holds {CHUNKS_LIMIT} half-sent images; {id} is refused"
+                    );
+                    self.sizes.remove(&id);
+                    return Some((named, quiet, "EINVAL: too many images half sent"));
+                }
                 let buffer = self.chunks.entry(id).or_default();
+                if buffer.len() + data.len() > CHUNK_LIMIT {
+                    log::warn!(
+                        "terminal: kitty graphics image {id} passes {CHUNK_LIMIT} bytes; it is dropped"
+                    );
+                    self.chunks.remove(&id);
+                    self.sizes.remove(&id);
+                    return Some((named, quiet, "EINVAL: the image is too large"));
+                }
                 buffer.extend_from_slice(&data);
                 if more {
                     return None;
@@ -319,11 +342,11 @@ impl Graphics {
         self.placements.retain(|placement| placement.image != id);
     }
 
-    /// Notes `id` as the newest image and drops the oldest past the limit.
+    /// Notes `id` as the newest image and drops the oldest past a limit, by count or by the bytes the images hold.
     fn push(&mut self, id: u32) {
         self.seen.retain(|seen| *seen != id);
         self.seen.push_back(id);
-        while self.images.len() > IMAGE_LIMIT {
+        while self.images.len() > IMAGE_LIMIT || self.bytes() > BYTE_LIMIT {
             let Some(old) = self.seen.pop_front() else {
                 break;
             };
@@ -334,8 +357,19 @@ impl Graphics {
             self.images.remove(&old);
             self.chunks.remove(&old);
             self.placements.retain(|placement| placement.image != old);
-            log::debug!("terminal: kitty graphics dropped oldest image {old} at the limit");
+            log::debug!(
+                "terminal: kitty graphics dropped oldest image {old} at {} bytes",
+                self.bytes()
+            );
         }
+    }
+
+    /// The bytes the images it holds take: their pixels, four to a pixel.
+    fn bytes(&self) -> usize {
+        self.images
+            .values()
+            .map(|shown| shown.size.0 as usize * shown.size.1 as usize * 4)
+            .sum()
     }
 
     /// How many images it holds, for the log.

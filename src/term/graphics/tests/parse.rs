@@ -403,3 +403,32 @@ fn a_new_transmission_keeps_no_quiet_from_the_one_before_it() {
         "\x1b_Gi=7;OK\x1b\\"
     );
 }
+
+#[test]
+fn a_program_holds_no_more_than_eight_images_half_sent() {
+    let mut graphics = Graphics::default();
+    let pixels = STANDARD.encode([0u8; 12]);
+    // Eight transmissions open and never finished, each under its own id.
+    for id in 1..=8u32 {
+        let said = apply(
+            &mut graphics,
+            read(format!("i={id},a=t,f=32,s=1,v=1,m=1;{pixels}").as_bytes()),
+            0,
+            (0, 0),
+        );
+        assert!(said.is_none(), "a half-sent image answers nothing");
+    }
+    // The ninth is refused rather than kept beside them.
+    let said = apply(
+        &mut graphics,
+        read(format!("i=9,a=t,f=32,s=1,v=1,m=1;{pixels}").as_bytes()),
+        0,
+        (0, 0),
+    );
+    assert_eq!(
+        String::from_utf8(said.expect("it answers")).expect("utf-8"),
+        "\x1b_Gi=9;EINVAL: too many images half sent\x1b\\",
+        "the ninth says why it cannot start"
+    );
+    assert!(images(&graphics).is_empty(), "none of the nine is held");
+}
