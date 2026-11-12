@@ -21,7 +21,7 @@ pub struct Summary {
     pub behind: u32,
 }
 
-/// Reads `folder`'s work tree, branch and the lines it changed against HEAD; none outside a work tree.
+/// Reads `folder`'s work tree, the branch and the lines it changed against HEAD; none outside a work tree.
 pub fn summary(folder: &Path) -> anyhow::Result<Option<Summary>> {
     let inside = git(folder, &["rev-parse", "--is-inside-work-tree"], &[])?;
     if !inside.status.success() {

@@ -40,14 +40,15 @@ pub struct Renaming {
 pub struct Spec<'a> {
     pub workspace: &'a Entity<Workspace>,
     pub index: usize,
+    /// Its place in its work tree, from 1, which its shortcut names.
+    pub place: usize,
+    /// How many sessions its work tree holds.
     pub count: usize,
     pub session: &'a Session,
     pub active: bool,
     pub home: Option<&'a Path>,
     pub now: Instant,
     pub condensed: bool,
-    /// Whether the row stands under a group header, which carries the ahead/behind count.
-    pub grouped: bool,
     /// Whether it edits a file another session of its work tree edits too.
     pub clash: bool,
     /// The program that opens a folder, when the settings name one.
@@ -63,13 +64,13 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let Spec {
         workspace,
         index,
+        place,
         count,
         session,
         active,
         home,
         now,
         condensed,
-        grouped,
         clash,
         editor,
     } = spec;
@@ -82,10 +83,6 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
     let clock = look.map(|(_, elapsed)| title::elapsed(elapsed));
     let path = shown(&session.folder, home);
     let theme = cx.theme();
-    let (ahead, behind) = match (grouped, session.summary.as_ref()) {
-        (false, Some(summary)) => (summary.ahead, summary.behind),
-        _ => (0, 0),
-    };
     let facts = lines::Facts {
         path: &path,
         title: session.display_title(cx),
@@ -93,8 +90,8 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
             .summary
             .as_ref()
             .map(|summary| summary.branch.as_str()),
-        ahead,
-        behind,
+        ahead: session.summary.as_ref().map_or(0, |summary| summary.ahead),
+        behind: session.summary.as_ref().map_or(0, |summary| summary.behind),
         added: session.summary.as_ref().map_or(0, |summary| summary.added),
         removed: session
             .summary
@@ -103,7 +100,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         clock: clock.as_deref(),
         action: action.as_deref(),
         agent: status::agent(session, cx).map(|agent| agent.name()),
-        shortcut: shortcut(index, count).is_some(),
+        shortcut: shortcut(place, count).is_some(),
         strong: session.bell || session.waiting,
     };
     let group = SharedString::from(format!("session-row-{pid}"));
@@ -190,7 +187,7 @@ pub fn row(spec: Spec<'_>, renaming: Option<&Renaming>, cx: &App) -> AnyElement 
         } else {
             lines::body(facts, cx)
         })
-        .child(trailing(index, count, &group, cx));
+        .child(trailing(place, count, &group, cx));
     let mut body = div().flex_1().min_w_0().flex_col().child(card);
     if !condensed && let Some(bar) = activity(look, reduced(cx), cx) {
         body = body.child(bar);
@@ -261,11 +258,11 @@ fn unseen(lit: bool, cx: &App) -> AnyElement {
 }
 
 /// The row's trailing: the shortcut badge, hidden under the pointer so the chip may cover it.
-fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyElement {
-    let place = shortcut(index, count);
-    let badge = place.map(|place| {
+fn trailing(place: usize, count: usize, group: &SharedString, cx: &App) -> AnyElement {
+    let keys = shortcut(place, count);
+    let badge = keys.map(|keys| {
         let theme = cx.theme();
-        let place = SharedString::from(place);
+        let keys = SharedString::from(keys);
         div()
             .flex_none()
             .px_1p5()
@@ -276,7 +273,7 @@ fn trailing(index: usize, count: usize, group: &SharedString, cx: &App) -> AnyEl
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.colors.fg_muted)
             .group_hover(group.clone(), |style| style.opacity(0.))
-            .child(place)
+            .child(keys)
     });
     div()
         .absolute()
@@ -351,9 +348,8 @@ fn hover_chip(
     )
 }
 
-/// The shortcut Cmd-N (Alt-N off macOS) names session `index` of `count` by, if a key names it.
-pub fn shortcut(index: usize, count: usize) -> Option<String> {
-    let place = index + 1;
+/// The shortcut Cmd-N (Alt-N off macOS) names the session at `place` of `count` in its work tree by, if a key names it.
+pub fn shortcut(place: usize, count: usize) -> Option<String> {
     let mark = if cfg!(target_os = "macos") {
         "⌘"
     } else {
@@ -440,12 +436,16 @@ mod tests {
         } else {
             "⌥"
         };
-        let shown = |index, count| shortcut(index, count).unwrap_or_default();
-        assert_eq!(shown(0, 3), format!("{mark}1"));
-        assert_eq!(shown(7, 9), format!("{mark}8"));
-        assert_eq!(shown(8, 9), format!("{mark}9"));
-        assert_eq!(shown(8, 10), "", "the ninth is no last");
-        assert_eq!(shown(9, 10), format!("{mark}9"), "the last");
-        assert_eq!(shown(10, 12), "");
+        let shown = |place, count| shortcut(place, count).unwrap_or_default();
+        assert_eq!(
+            shown(1, 3),
+            format!("{mark}1"),
+            "a work tree numbers from 1"
+        );
+        assert_eq!(shown(8, 9), format!("{mark}8"));
+        assert_eq!(shown(9, 9), format!("{mark}9"));
+        assert_eq!(shown(9, 10), "", "the ninth is no last");
+        assert_eq!(shown(10, 10), format!("{mark}9"), "the last");
+        assert_eq!(shown(11, 12), "");
     }
 }

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -47,6 +48,7 @@ mod quit;
 mod sessions;
 pub(crate) mod sigil;
 mod ticking;
+mod trees;
 mod widths;
 
 use column::column_toggle;
@@ -65,14 +67,21 @@ actions!(
         LastSession,
         ToggleMission,
         CloseMission,
-        ToggleQuick
+        ToggleQuick,
+        NextWorktree,
+        PreviousWorktree
     ]
 );
 
-/// Shows the session at this place, from 0; past the last one, the key goes on to the program.
+/// Shows the session at this place of the shown work tree, from 0; a work tree with no such place keeps the one it shows.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = terminai, no_json)]
 pub struct SelectSession(pub usize);
+
+/// Shows the work tree at this place of the column's order, from 0.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = terminai, no_json)]
+pub struct SelectWorktree(pub usize);
 
 /// The key context of the main window's content.
 pub const CONTEXT: &str = "Workspace";
@@ -86,6 +95,8 @@ pub struct Workspace {
     sessions: Vec<Session>,
     /// The session shown.
     active: usize,
+    /// The session each work tree showed last, by its pid, so a work tree comes back to it.
+    shown: HashMap<PathBuf, usize>,
     /// The folder a closed session ran in, so a new one may start there.
     last_closed: Option<PathBuf>,
     /// The task that keeps the shown folder once it rests.
@@ -149,6 +160,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             sessions: Vec::new(),
             active: 0,
+            shown: HashMap::new(),
             last_closed: None,
             keeping: None,
             files: cx.new(|_| Files::new(root)),
@@ -201,11 +213,7 @@ impl Workspace {
         };
         if self.folded.has(root) {
             for session in &mut self.sessions {
-                if session
-                    .summary
-                    .as_ref()
-                    .is_some_and(|summary| summary.root == root)
-                {
+                if session.worktree() == root {
                     session.hovered = false;
                 }
             }
@@ -434,15 +442,20 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &PreviousSession, window, cx| this.step(false, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &LastSession, window, cx| {
-                this.select(this.sessions.len().saturating_sub(1), window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &LastSession, window, cx| this.select_last(window, cx)),
+            )
             .on_action(cx.listener(|this, select: &SelectSession, window, cx| {
-                if select.0 < this.sessions.len() {
-                    this.select(select.0, window, cx);
-                } else {
-                    cx.propagate();
-                }
+                this.select_slot(select.0, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &NextWorktree, window, cx| this.step_worktree(1, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &PreviousWorktree, window, cx| {
+                this.step_worktree(-1, window, cx)
+            }))
+            .on_action(cx.listener(|this, tree: &SelectWorktree, window, cx| {
+                this.select_worktree(tree.0, window, cx)
             }))
             .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
                 this.palette

@@ -5,10 +5,7 @@ use std::time::{Duration, Instant};
 use gpui::Context;
 
 use super::Workspace;
-use crate::{
-    sessions::groups::{self, Row},
-    settings::SettingsStore,
-};
+use crate::{sessions::groups, settings::SettingsStore};
 
 /// The system's wish about motion: known on macOS, where AppKit answers.
 pub(super) fn reduced_motion() -> Option<bool> {
@@ -27,26 +24,12 @@ impl Workspace {
     pub(super) fn tick(&mut self, now: Instant, sigil_shown: bool, cx: &mut Context<Self>) {
         // What the column draws: a group's rows only while the group is open, as `column::list` decides.
         let visible: Vec<bool> = {
-            let roots: Vec<Option<&std::path::Path>> = self
-                .sessions
-                .iter()
-                .map(|session| {
-                    session
-                        .summary
-                        .as_ref()
-                        .map(|summary| summary.root.as_path())
-                })
-                .collect();
+            let keys: Vec<groups::Key> = self.sessions.iter().map(groups::Key::from).collect();
             let mut visible = vec![false; self.sessions.len()];
-            for row in groups::rows(&roots) {
-                match row {
-                    Row::Session(index) => visible[index] = true,
-                    Row::Group(group) => {
-                        if !self.folded.has(&group.root) {
-                            for &index in &group.sessions {
-                                visible[index] = true;
-                            }
-                        }
+            for group in groups::groups(&keys) {
+                if !self.folded.has(&group.root) {
+                    for &index in &group.sessions {
+                        visible[index] = true;
                     }
                 }
             }

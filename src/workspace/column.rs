@@ -16,7 +16,7 @@ use super::Workspace;
 use crate::{
     sessions::{
         Session,
-        groups::{self, Folded, Row},
+        groups::{self, Folded},
         row::{self, Renaming},
     },
     settings::{PanelTab, Settings, SettingsStore},
@@ -63,31 +63,18 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
         editor,
         renaming,
     } = listing;
-    let roots: Vec<Option<&Path>> = sessions
+    let keys: Vec<groups::Key> = sessions.iter().map(groups::Key::from).collect();
+    let clashing: HashSet<usize> = groups::groups(&keys)
         .iter()
-        .map(|session| {
-            session
-                .summary
-                .as_ref()
-                .map(|summary| summary.root.as_path())
-        })
+        .flat_map(|group| groups::clashing(sessions, group))
         .collect();
-    let count = sessions.len();
-    let clashing: HashSet<usize> = groups::rows(&roots)
-        .into_iter()
-        .filter_map(|row| match row {
-            groups::Row::Group(group) => Some(groups::clashing(sessions, &group)),
-            groups::Row::Session(_) => None,
-        })
-        .fold(HashSet::new(), |mut all, clash| {
-            all.extend(clash);
-            all
-        });
-    let line = |index: usize, grouped: bool| {
+    let shown = sessions.get(active).map(Session::worktree);
+    let line = |index: usize, place: usize, count: usize| {
         row::row(
             row::Spec {
                 workspace,
                 index,
+                place,
                 count,
                 session: &sessions[index],
                 active: index == active,
@@ -95,28 +82,31 @@ pub fn list(listing: Listing<'_>, cx: &App) -> List {
                 now,
                 condensed,
                 editor,
-                grouped,
                 clash: clashing.contains(&index),
             },
             renaming,
             cx,
         )
     };
-    let rows = [label(count, cx)].into_iter().chain(
-        groups::rows(&roots)
+    let rows = [label(sessions.len(), cx)].into_iter().chain(
+        groups::groups(&keys)
             .into_iter()
             .enumerate()
-            .flat_map(|(at, row)| {
-                let mut lines = Vec::new();
-                match row {
-                    Row::Session(index) => lines.push(line(index, false)),
-                    Row::Group(group) => {
-                        let folded = folded.has(&group.root);
-                        lines.push(groups::header(workspace, &group, at, folded, sessions, cx));
-                        if !folded {
-                            lines.extend(group.sessions.iter().map(|&index| line(index, true)));
-                        }
-                    }
+            .flat_map(|(at, group)| {
+                let folded = folded.has(&group.root);
+                let current = shown == Some(group.root.as_path());
+                let count = group.sessions.len();
+                let mut lines = vec![groups::header(
+                    workspace, &group, at, folded, current, sessions, cx,
+                )];
+                if !folded {
+                    lines.extend(
+                        group
+                            .sessions
+                            .iter()
+                            .enumerate()
+                            .map(|(place, &index)| line(index, place + 1, count)),
+                    );
                 }
                 lines
             }),

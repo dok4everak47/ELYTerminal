@@ -15,7 +15,10 @@ use crate::{
     term::{input::Find, zoom},
     workspace::ToggleMission,
     workspace::ToggleQuick,
-    workspace::{CloseSession, NewSession, TogglePanel, ToggleSessions, Workspace},
+    workspace::{
+        CloseSession, NewSession, NextWorktree, PreviousWorktree, TogglePanel, ToggleSessions,
+        Workspace,
+    },
 };
 
 actions!(terminai, [Quit, Bigger, Smaller, ResetSize, Minimize, Zoom]);
@@ -59,6 +62,8 @@ pub fn menus() -> Vec<Menu> {
             vec![
                 MenuItem::action("Toggle Sessions", ToggleSessions),
                 MenuItem::action("Toggle Right Panel", TogglePanel),
+                MenuItem::action("Next Work Tree", NextWorktree),
+                MenuItem::action("Previous Work Tree", PreviousWorktree),
                 MenuItem::action("Command Palette", TogglePalette),
                 MenuItem::action("Mission Control", ToggleMission),
                 MenuItem::action("Quick Terminal", ToggleQuick),

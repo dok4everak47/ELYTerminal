@@ -79,6 +79,13 @@ impl Session {
         )
     }
 
+    /// The work tree it stands in: its repository's own work tree, or its folder outside Git, which its frame holds it in.
+    pub fn worktree(&self) -> &Path {
+        self.summary
+            .as_ref()
+            .map_or(self.folder.as_path(), |summary| summary.root.as_path())
+    }
+
     /// Notes that it finished while another session was shown, so its dot blinks until it is.
     pub fn mark_unseen(&mut self, now: Instant) {
         self.unseen = true;

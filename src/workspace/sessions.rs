@@ -1,6 +1,6 @@
 //! A workspace's sessions: opening one, showing it, closing it, ordering them, and renaming one.
 
-use std::{path::Path, time::Instant};
+use std::time::Instant;
 
 use ely_gpui_component::forms::{InputEvent, TextInput};
 use gpui::{App, AppContext as _, Context, Focusable as _, Pixels, Point, Task, Window};
@@ -132,6 +132,10 @@ impl Workspace {
         self.review
             .update(cx, |review, cx| review.show(&folder, cx));
         self.active = index;
+        let pid = self.sessions[index].terminal.read(cx).pid() as usize;
+        let root = self.sessions[index].worktree().to_path_buf();
+        self.folded.unfold(&root);
+        self.shown.insert(root, pid);
         self.menu = None;
         self.keep_sessions(cx);
         log::debug!("app: session {} shown", index + 1);
@@ -148,8 +152,10 @@ impl Workspace {
             self.finish_rename(true, false, window, cx);
         }
         let session = self.sessions.remove(index);
+        let pid = session.terminal.read(cx).pid() as usize;
         self.last_closed = Some(session.folder.clone());
-        log::info!("app: session {} closes", session.terminal.read(cx).pid());
+        self.shown.retain(|_, shown| *shown != pid);
+        log::info!("app: session {pid} closes");
         self.menu = None;
         if self.sessions.is_empty() {
             log::info!("app: no session left; the window closes");
@@ -181,22 +187,14 @@ impl Workspace {
             .position(|session| session.terminal.read(cx).pid() as usize == pid)
     }
 
-    /// The roots its sessions' folders lie in, each `None` while unread.
-    fn roots(&self) -> Vec<Option<&Path>> {
-        self.sessions
-            .iter()
-            .map(|session| {
-                session
-                    .summary
-                    .as_ref()
-                    .map(|summary| summary.root.as_path())
-            })
-            .collect()
+    /// What its sessions group by: the work tree each stands in, and its branch.
+    pub(super) fn keys(&self) -> Vec<groups::Key<'_>> {
+        self.sessions.iter().map(groups::Key::from).collect()
     }
 
     /// Whether the line session `index` stands on has a line `by` steps away in its own block.
     pub(super) fn movable(&self, index: usize, by: isize) -> bool {
-        groups::neighbour(&self.roots(), index, by).is_some()
+        groups::neighbour(&self.keys(), index, by).is_some()
     }
 
     /// Moves session `pid` one line up or down among the lines of its own block.
@@ -210,7 +208,7 @@ impl Workspace {
         let Some(index) = self.index_of(pid, cx) else {
             return;
         };
-        let Some(target) = groups::neighbour(&self.roots(), index, by) else {
+        let Some(target) = groups::neighbour(&self.keys(), index, by) else {
             return;
         };
         if self.rename.is_some() {

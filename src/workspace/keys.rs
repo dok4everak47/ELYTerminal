@@ -3,8 +3,9 @@
 use gpui::{App, KeyBinding};
 
 use super::{
-    CONTEXT, CloseMission, CloseSession, LastSession, NewSession, NextSession, PreviousSession,
-    SelectSession, ToggleMission, TogglePanel, ToggleQuick, ToggleSessions,
+    CONTEXT, CloseMission, CloseSession, LastSession, NewSession, NextSession, NextWorktree,
+    PreviousSession, PreviousWorktree, SelectSession, SelectWorktree, ToggleMission, TogglePanel,
+    ToggleQuick, ToggleSessions,
 };
 use crate::quick::KEY;
 
@@ -31,6 +32,12 @@ pub fn bind_keys(cx: &mut App) {
     } else {
         KEY.1
     };
+    // A work tree's keys: Cmd-Alt on macOS, where Cmd-N names a session; Ctrl-Alt off it, where Alt-N does.
+    let (tree_previous, tree_next, tree_digit) = if cfg!(target_os = "macos") {
+        ("cmd-alt-[", "cmd-alt-]", "cmd-alt")
+    } else {
+        ("ctrl-alt-[", "ctrl-alt-]", "ctrl-alt")
+    };
     let context = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new(sessions, ToggleSessions, context),
@@ -43,8 +50,29 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", CloseMission, Some("Mission")),
         KeyBinding::new(quick, ToggleQuick, context),
         KeyBinding::new(&format!("{digit}-9"), LastSession, context),
+        KeyBinding::new(tree_previous, PreviousWorktree, context),
+        KeyBinding::new(tree_next, NextWorktree, context),
     ]);
     cx.bind_keys(
         (1..=8).map(|n| KeyBinding::new(&format!("{digit}-{n}"), SelectSession(n - 1), context)),
     );
+    cx.bind_keys(
+        (1..=9)
+            .map(|n| KeyBinding::new(&format!("{tree_digit}-{n}"), SelectWorktree(n - 1), context)),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::Keystroke;
+
+    #[test]
+    fn a_work_tree_s_keys_parse_with_their_modifiers() {
+        let previous = Keystroke::parse("cmd-alt-[").expect("the previous work tree's key");
+        assert_eq!(previous.key, "[");
+        assert!(previous.modifiers.alt && previous.modifiers.platform);
+        let named = Keystroke::parse("cmd-alt-9").expect("the ninth work tree's key");
+        assert_eq!(named.key, "9");
+        assert!(named.modifiers.alt && named.modifiers.platform);
+    }
 }

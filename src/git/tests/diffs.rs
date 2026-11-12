@@ -272,3 +272,20 @@ fn a_summary_is_none_outside_a_work_tree() {
     let loose = folder("summary-outside");
     assert_eq!(summary(&loose).expect("summary"), None);
 }
+
+#[test]
+fn a_linked_work_tree_reads_its_own_root() {
+    let root = repository("worktree");
+    prepare(&root, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let linked = folder("worktree-linked");
+    let at = linked.to_str().expect("a path in UTF-8");
+    prepare(&root, &["worktree", "add", "-q", at, "-b", "topic"]);
+    let main = summary(&root).expect("summary").expect("a work tree");
+    let tree = summary(&linked).expect("summary").expect("a work tree");
+    assert_eq!(tree.branch, "topic");
+    assert_eq!(main.branch, "main");
+    assert_ne!(
+        tree.root, main.root,
+        "one repository's work trees are told apart by their roots"
+    );
+}
