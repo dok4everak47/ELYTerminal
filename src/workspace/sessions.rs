@@ -133,9 +133,8 @@ impl Workspace {
             .update(cx, |review, cx| review.show(&folder, cx));
         self.active = index;
         let pid = self.sessions[index].terminal.read(cx).pid() as usize;
-        let root = self.sessions[index].worktree().to_path_buf();
-        self.folded.unfold(&root);
-        self.shown.insert(root, pid);
+        self.folded.unfold(self.sessions[index].worktree());
+        self.remember(index, pid);
         self.menu = None;
         self.keep_sessions(cx);
         log::debug!("app: session {} shown", index + 1);
@@ -175,9 +174,14 @@ impl Workspace {
 
     /// Shows the next session, or the one before, round the ends.
     pub(super) fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.sessions.len();
+        // The column's order, which a work tree's rows keep together, not the array's.
+        let order = groups::flattened(&self.keys());
+        let Some(place) = order.iter().position(|&index| index == self.active) else {
+            return;
+        };
+        let count = order.len();
         let by = if forward { 1 } else { count - 1 };
-        self.select((self.active + by) % count, window, cx);
+        self.select(order[(place + by) % count], window, cx);
     }
 
     /// The line session `pid` stands on now.
@@ -255,6 +259,9 @@ impl Workspace {
         self.active = 0;
         self.menu = None;
         log::info!("app: {} sessions close; session {pid} stays", closed.len());
+        // A work tree's memory goes with the session that held it.
+        self.shown
+            .retain(|_, shown| !closed.iter().any(|closed| *closed as usize == *shown));
         self.select(0, window, cx);
         self.save_sessions(cx);
     }

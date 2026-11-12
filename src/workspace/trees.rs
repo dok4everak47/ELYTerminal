@@ -37,6 +37,14 @@ pub fn remembered(group: &Group, shown: Option<usize>, pids: &[usize]) -> Option
 }
 
 impl Workspace {
+    /// Notes that session `index` is what its work tree shows, under the work tree it stands in now.
+    pub(super) fn remember(&mut self, index: usize, pid: usize) {
+        let root = self.sessions[index].worktree().to_path_buf();
+        // One entry a session: a session that moved leaves its old work tree's key with the move.
+        self.shown.retain(|_, shown| *shown != pid);
+        self.shown.insert(root, pid);
+    }
+
     /// The work tree the shown session stands in.
     fn shown_worktree(&self) -> Option<PathBuf> {
         self.sessions

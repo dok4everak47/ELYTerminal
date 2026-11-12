@@ -181,6 +181,15 @@ impl Workspace {
         }
         session.summary = summary;
         session.files = files;
+        // A summary that lands after the session was shown moves its work tree's memory to the root it names.
+        if self
+            .sessions
+            .get(self.active)
+            .is_some_and(|session| session.terminal.entity_id() == id)
+        {
+            let pid = self.sessions[self.active].terminal.read(cx).pid() as usize;
+            self.remember(self.active, pid);
+        }
         cx.notify();
     }
 

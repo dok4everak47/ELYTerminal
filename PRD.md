@@ -248,7 +248,7 @@ Cmd-, opens it; on Linux, which has no menu bar, so does a gear in the title bar
 
 ## 12. Menus and shortcuts
 
-- macOS menu bar: TermiNai (Settings, Quit), Shell (New Session, Close Session), Edit (Copy, Paste, Select All, Find), View (Toggle Sessions, Toggle Right Panel, Bigger, Smaller, Reset Size), Window.
+- macOS menu bar: TermiNai (Settings, Quit), Shell (New Session, Close Session), Edit (Copy, Paste, Select All, Find), View (Toggle Sessions, Toggle Right Panel, Next Work Tree, Previous Work Tree, Bigger, Smaller, Reset Size), Window.
 - The same shortcuts on Linux with Ctrl-Shift for terminal-colliding keys.
 - Cmd-Shift-P (Ctrl-Shift-P off macOS) opens a command palette over the main window: a search field, the shortcuts' own commands under their group headings, a filter that matches a name by its letters in order, the arrow keys to move, Enter to run, Escape or a press outside to close. It runs the same actions as the menus and hands focus back to what held it before opening.
 

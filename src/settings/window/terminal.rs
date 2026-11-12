@@ -21,8 +21,9 @@ use crate::{
     term::input::{self, Find, NextPrompt, PreviousPrompt},
     updates::{self, Updates, VERSION},
     workspace::{
-        self, CloseSession, LastSession, NewSession, NextSession, PreviousSession, SelectSession,
-        ToggleMission, TogglePanel, ToggleQuick, ToggleSessions,
+        self, CloseSession, LastSession, NewSession, NextSession, NextWorktree, PreviousSession,
+        PreviousWorktree, SelectSession, SelectWorktree, ToggleMission, TogglePanel, ToggleQuick,
+        ToggleSessions,
     },
 };
 
@@ -57,6 +58,19 @@ const MIDDLE: [(MiddleClick, &str, &str); 3] = [
 
 /// The pets the Pet choice offers, its key and its name.
 const PETS: [(Pet, &str, &str); 2] = [(Pet::Ely, "ely", "Ely"), (Pet::Nai, "nai", "Nai")];
+
+/// The names of the work trees Cmd-Alt and the digits show.
+const WORKTREES: [&str; 9] = [
+    "Work tree 1",
+    "Work tree 2",
+    "Work tree 3",
+    "Work tree 4",
+    "Work tree 5",
+    "Work tree 6",
+    "Work tree 7",
+    "Work tree 8",
+    "Work tree 9",
+];
 
 /// The names of the sessions a digit shows.
 const PLACES: [&str; 8] = [
@@ -389,6 +403,20 @@ pub(crate) fn listed() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     listed.extend(places.map(|(ix, name)| ("Sessions", *name, SelectSession(ix).boxed_clone())));
     listed.extend([
         ("Sessions", "Last session", LastSession.boxed_clone()),
+        ("Sessions", "Next work tree", NextWorktree.boxed_clone()),
+        (
+            "Sessions",
+            "Previous work tree",
+            PreviousWorktree.boxed_clone(),
+        ),
+    ]);
+    listed.extend(
+        WORKTREES
+            .iter()
+            .enumerate()
+            .map(|(ix, name)| ("Sessions", *name, SelectWorktree(ix).boxed_clone())),
+    );
+    listed.extend([
         ("Edit", "Copy", Copy.boxed_clone()),
         ("Edit", "Paste", Paste.boxed_clone()),
         ("Edit", "Select all", SelectAll.boxed_clone()),

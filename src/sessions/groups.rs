@@ -270,7 +270,7 @@ pub fn header(
                         }))
                         .children(
                             (!said.is_empty())
-                                .then(|| div().flex_none().text_color(subtle).child(said)),
+                                .then(|| div().min_w_0().truncate().text_color(subtle).child(said)),
                         )
                 })),
         )
