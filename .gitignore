@@ -2,3 +2,5 @@
 /Otty.app
 .DS_Store
 .vscode/
+.envrc
+.direnv/
