@@ -11,7 +11,11 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock, mpsc},
+    sync::{
+        Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -30,6 +34,21 @@ const ANSWER: Duration = Duration::from_secs(1);
 
 /// How long a caller's line may be.
 const LINE: u64 = 4096;
+
+/// How many callers may be answered at once; past this a caller is closed rather than given a thread.
+const CALLERS: usize = 8;
+
+/// The callers being answered now.
+static ANSWERING: AtomicUsize = AtomicUsize::new(0);
+
+/// Holds one caller's place, given back as the answer ends.
+struct Place;
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        ANSWERING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// One request waiting on the window, and where its answer goes.
 struct Ask {
@@ -102,7 +121,7 @@ fn listen_at(path: PathBuf, asks: UnboundedSender<Ask>) -> io::Result<()> {
     };
     private(&dir)?;
     let listener = bind(&path)?;
-    // The folder is this user's alone, which is what keeps another user's connect out; the mode says so too.
+    // The folder and the kernel's peer check keep another user's connect out; the mode says so too.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     thread::Builder::new()
         .name("focus".into())
@@ -178,10 +197,17 @@ fn accept(listener: UnixListener, asks: UnboundedSender<Ask>) {
             log::warn!("focus: a caller is not this user; dropped");
             continue;
         }
+        if ANSWERING.fetch_add(1, Ordering::Relaxed) >= CALLERS {
+            ANSWERING.fetch_sub(1, Ordering::Relaxed);
+            log::warn!("focus: {CALLERS} callers are this app's limit; one turned away");
+            continue;
+        }
+        let place = Place;
         let asked = asks.clone();
         let spawned = thread::Builder::new()
             .name("focus-call".into())
             .spawn(move || {
+                let _place = place;
                 if let Err(error) = answer(stream, &asked) {
                     log::debug!("focus: a caller went unanswered: {error}");
                 }
@@ -202,6 +228,10 @@ fn ours(stream: &UnixStream) -> bool {
     }
 }
 
+/// Linux's `SO_PEERCRED`, which libc carries for other systems but not for Linux.
+#[cfg(target_os = "linux")]
+const SO_PEERCRED: libc::c_int = 17;
+
 /// Whether the caller on `stream` is this user, as the kernel names it.
 #[cfg(target_os = "linux")]
 fn ours(stream: &UnixStream) -> bool {
@@ -216,7 +246,7 @@ fn ours(stream: &UnixStream) -> bool {
         libc::getsockopt(
             stream.as_raw_fd(),
             libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
+            SO_PEERCRED,
             &mut peer as *mut libc::ucred as *mut libc::c_void,
             &mut size,
         )
@@ -348,6 +378,41 @@ mod tests {
         listen_at(scratch.socket(), asks).expect("a socket in its place");
         assert!(UnixStream::connect(scratch.socket()).is_ok());
     }
+    #[test]
+    fn a_stalled_caller_holds_nobody_up() {
+        let scratch = Scratch::new("stalled");
+        let (asks, _queue) = unbounded::<Ask>();
+        listen_at(scratch.socket(), asks).expect("a socket");
+        // One caller connects and never writes a line.
+        let _stalled = UnixStream::connect(scratch.socket()).expect("a caller");
+        let mut stream = UnixStream::connect(scratch.socket()).expect("a caller");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("a timeout");
+        stream.write_all(b"not a request\n").expect("a line");
+        let mut said = String::new();
+        std::io::BufReader::new(stream)
+            .read_line(&mut said)
+            .expect("an answer");
+        assert_eq!(said.trim(), r#"{"ok":false,"why":"bad-json"}"#);
+    }
+
+    #[test]
+    fn a_caller_of_this_process_is_ours() {
+        let (one, _two) = UnixStream::pair().expect("a pair");
+        assert!(ours(&one));
+    }
+
+    #[test]
+    fn closing_removes_the_socket() {
+        let scratch = Scratch::new("close");
+        let (asks, _queue) = unbounded::<Ask>();
+        listen_at(scratch.socket(), asks).expect("a socket");
+        *open() = Some(scratch.socket());
+        close();
+        assert!(!scratch.socket().exists());
+    }
+
     #[test]
     fn a_folder_this_user_already_has_keeps_its_mode() {
         let scratch = Scratch::new("kept");

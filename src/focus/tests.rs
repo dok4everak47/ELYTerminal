@@ -240,3 +240,13 @@ fn another_folder_is_refused() {
     };
     assert_eq!(pick(&request, &seats(), &system()), Err(Why::NoSession));
 }
+
+#[test]
+fn a_terminal_and_an_impossible_pid_are_refused() {
+    let request = Request {
+        tty: Some("/dev/ttys001".into()),
+        pid: Some(0),
+        ..Default::default()
+    };
+    assert_eq!(pick(&request, &seats(), &system()), Err(Why::BadJson));
+}

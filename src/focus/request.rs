@@ -60,6 +60,9 @@ pub trait Terminals {
 
 /// Picks the session `request` names; anything ambiguous is a refusal, since a wrong jump is worse than none.
 pub fn pick(request: &Request, seats: &[Seat], system: &dyn Terminals) -> Result<usize, Why> {
+    if request.pid.is_some_and(|pid| !runs(pid)) {
+        return Err(Why::BadJson);
+    }
     if let Some(tty) = &request.tty {
         let Some(index) = seats
             .iter()
@@ -81,9 +84,6 @@ pub fn pick(request: &Request, seats: &[Seat], system: &dyn Terminals) -> Result
         return Ok(index);
     }
     if let Some(pid) = request.pid {
-        if !runs(pid) {
-            return Err(Why::BadJson);
-        }
         if let Some(index) = seats.iter().position(|seat| seat.pid == pid) {
             return Ok(index);
         }
@@ -182,10 +182,8 @@ impl Reply {
 }
 
 /// The system's answers, from libc.
-#[cfg(unix)]
 pub struct System;
 
-#[cfg(unix)]
 impl Terminals for System {
     fn alive(&self, pid: u32) -> bool {
         // SAFETY: signal 0 asks of a pid without sending anything; another user's process answers EPERM.

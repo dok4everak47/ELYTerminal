@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, BufRead as _, BufReader, Write as _},
-    os::unix::net::UnixStream,
+    os::unix::{fs::MetadataExt as _, net::UnixStream},
     time::Duration,
 };
 
@@ -121,7 +121,7 @@ fn parse_focus(args: impl Iterator<Item = OsString>) -> Result<Request, String> 
         };
         match flag {
             "--tty" => request.tty = Some(value(&mut args, flag)?),
-            "--folder" => request.folder = Some(value(&mut args, flag)?),
+            "--folder" => request.folder = Some(absolute(&value(&mut args, flag)?)?),
             "--pid" => {
                 let given = value(&mut args, flag)?;
                 let pid: u32 = given
@@ -154,6 +154,16 @@ fn parse_list(args: impl Iterator<Item = OsString>) -> Result<bool, String> {
     Ok(json)
 }
 
+/// The folder as an absolute path, links followed, so the app reads the same one wherever the
+/// call was made from.
+fn absolute(given: &str) -> Result<String, String> {
+    let full =
+        std::fs::canonicalize(given).map_err(|error| format!("--folder {given}: {error}"))?;
+    full.into_os_string()
+        .into_string()
+        .map_err(|_| format!("--folder {given} is not text"))
+}
+
 fn value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<String, String> {
     match args.next() {
         Some(value) => value
@@ -166,6 +176,18 @@ fn value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<String
 /// Sends the request and reads the answer, one line each way.
 fn ask(request: &Request) -> io::Result<Reply> {
     let path = socket_path();
+    // The kernel's peer check is the app's side; this is the caller's, so it never talks to
+    // a socket another user planted.
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        // SAFETY: geteuid reads the process's own credentials.
+        let mine = unsafe { libc::geteuid() };
+        if meta.uid() != mine {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} belongs to another user", path.display()),
+            ));
+        }
+    }
     let mut stream = UnixStream::connect(&path).map_err(|error| {
         io::Error::new(
             error.kind(),
@@ -207,6 +229,14 @@ mod tests {
             focused: true,
         };
         assert_eq!(super::line(&listed), "*  /dev/ttys004  /x/y  a␛[2Jb");
+    }
+
+    #[test]
+    fn a_folder_is_read_absolutely() {
+        let at = std::env::temp_dir();
+        let said = super::absolute(at.to_str().expect("a folder")).expect("a path");
+        assert!(said.starts_with('/'), "{said}");
+        assert!(super::absolute("/no/such/folder/at/all").is_err());
     }
 
     #[test]
