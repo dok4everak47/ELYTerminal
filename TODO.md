@@ -173,16 +173,17 @@ that the CLI can only report "written", never "shown". Plan B, not plan A.
 
 Do not start this before the CLI ships.
 
-- [ ] `TerminalActivator`'s TermiNai branch calls the CLI with `session.ttyPath` and
+- [x] `TerminalActivator`'s TermiNai branch calls the CLI with `session.ttyPath` and
       `session.cliPid`, and falls back to the current app-level raise on a non-zero exit.
-      Written, but not applied: this Mac's sandbox keeps CodeIsland read-only here, so it
-      travels as `target/codeisland/terminai-focus.patch` — `git apply` it there.
+      Applied in CodeIsland from `target/codeisland/terminai-focus.patch` (this Mac's sandbox
+      keeps that repository read-only here), and `swift test --filter TermiNaiSupportTests`
+      passes.
 - [x] Add `TERMINAI_TTY` to `HookIntake.environmentKeys`, so sessions whose hook daemon
       lost its terminal still come back with a tty. TermiNai now exports it for every
       program (`src/term/unix.rs`); CodeIsland's half is in the patch this file names.
-- [ ] Test: TermiNai is a known terminal, and the branch passes the tty through.
-      `Tests/CodeIslandTests/TermiNaiSupportTests.swift` is in the same patch; it parses,
-      but neither `swift test` nor a build has run it yet.
+- [x] Test: TermiNai is a known terminal, and the branch passes the tty through.
+      `Tests/CodeIslandTests/TermiNaiSupportTests.swift` carries the four argument cases and
+      runs green beside the three that were there.
 
 
 ## Built
@@ -191,4 +192,5 @@ Do not start this before the CLI ships.
 - `tests/focus.rs`: the built binary against a stub listener, exits 0/1/2/3 for a jump, the line it sends, and the list as lines and as JSON.
 - `src/workspace/focus.rs`: `Workspace::focus_request`, which lists the seats or shows one.
 - `Pty` records its slave (`ptsname`), `TerminalView::tty()` names it, and the pty's log line carries it.
+- End to end on the installed pair, 2026-11-13: a Claude Code session opened inside TermiNai reported `termApp` `terminai`, `termBundleId` `com.zacharyzhang.terminai` and `ttyPath` `/dev/ttys015` to CodeIsland; the window was moved to `ttys012` with `focus --tty`, the card was clicked, and the window showed `ttys015` again. Two fixes came out of that run: the pty now names this app in `__CFBundleIdentifier`, or a session started from another terminal reports that terminal, and `focus` grew `list`, as the upstream ask puts it.
 - Shown live on macOS: under a temp `HOME`, `focus` and `list --json` named the session on `/dev/ttys010` and `focus --tty /dev/ttys010` exited 0 with `focus: session 1 shown from outside`; on the installed app with five sessions, `list --json` named each, `--tty` and `--pid` exited 0, a tty nobody held exited 1, and a folder two sessions share refused. A tty no session held exits 1, and with no app running the call exits 2 — a stale socket beside it reads `Connection refused`. The 14 pty tests of `term::pty` and the 4 shell tests fail on this machine only because its sandbox refuses a pty; the same run outside it opened one.
