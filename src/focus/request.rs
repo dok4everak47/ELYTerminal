@@ -47,7 +47,7 @@ pub struct Seat {
     /// The program's pid, which is also its terminal's session leader.
     pub pid: u32,
     pub tty: Option<String>,
-    pub folder: String,
+    pub folder: std::path::PathBuf,
 }
 
 /// What the resolver asks the system, which a test answers for itself.
@@ -81,6 +81,9 @@ pub fn pick(request: &Request, seats: &[Seat], system: &dyn Terminals) -> Result
         return Ok(index);
     }
     if let Some(pid) = request.pid {
+        if !runs(pid) {
+            return Err(Why::BadJson);
+        }
         if let Some(index) = seats.iter().position(|seat| seat.pid == pid) {
             return Ok(index);
         }
@@ -93,10 +96,11 @@ pub fn pick(request: &Request, seats: &[Seat], system: &dyn Terminals) -> Result
         return Err(Why::NoSession);
     }
     if let Some(folder) = &request.folder {
+        let asked = std::path::Path::new(folder);
         let mut found = seats
             .iter()
             .enumerate()
-            .filter(|(_, seat)| &seat.folder == folder)
+            .filter(|(_, seat)| same(&seat.folder, asked))
             .map(|(index, _)| index);
         return match (found.next(), found.next()) {
             (Some(index), None) => Ok(index),
@@ -109,6 +113,20 @@ pub fn pick(request: &Request, seats: &[Seat], system: &dyn Terminals) -> Result
 /// Whether `pid` still belongs to the session `seat` names, rather than to a terminal number it kept after a restart.
 fn owns(pid: u32, seat: &Seat, system: &dyn Terminals) -> bool {
     system.alive(pid) && system.session_of(pid) == Some(seat.pid)
+}
+
+/// Whether `pid` can name a process at all: the system calls take a signed one.
+pub fn runs(pid: u32) -> bool {
+    pid > 0 && pid <= i32::MAX as u32
+}
+
+/// Whether `seat` is the folder `asked` names: by its path and, where both exist, its real one.
+fn same(seat: &std::path::Path, asked: &std::path::Path) -> bool {
+    seat == asked
+        || matches!(
+            (seat.canonicalize(), asked.canonicalize()),
+            (Ok(one), Ok(two)) if one == two
+        )
 }
 
 /// One row of `terminai list`.

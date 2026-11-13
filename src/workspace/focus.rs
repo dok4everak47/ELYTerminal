@@ -55,7 +55,7 @@ impl Workspace {
                 Seat {
                     pid: view.pid(),
                     tty: view.tty().map(str::to_owned),
-                    folder: session.folder.to_string_lossy().into_owned(),
+                    folder: session.folder.clone(),
                 }
             })
             .collect()

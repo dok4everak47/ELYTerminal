@@ -100,6 +100,8 @@ pub fn start(cx: &mut App) -> anyhow::Result<()> {
             .any(|window| window.downcast::<Workspace>().is_some())
         {
             log::info!("app: no terminal window left; quitting");
+            // The last session went with the window, so nothing is left to name.
+            crate::focus::close();
             cx.quit();
         }
     })

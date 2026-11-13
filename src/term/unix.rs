@@ -87,10 +87,12 @@ pub(crate) fn spawn(
     command.envs(env);
     command.env_remove("XDG_ACTIVATION_TOKEN");
     command.env_remove("DESKTOP_STARTUP_ID");
-    // The session's own terminal, so a hook whose daemon lost its controlling tty still names it.
-    if let Some(at) = &tty {
-        command.env("TERMINAI_TTY", at);
-    }
+    // The session's own terminal, so a hook whose daemon lost its controlling tty still names it;
+    // an outer session's path is no path of this program's.
+    match &tty {
+        Some(at) => command.env("TERMINAI_TTY", at),
+        None => command.env_remove("TERMINAI_TTY"),
+    };
     let folder = CString::new(cwd.as_os_str().as_bytes())?;
     let (master_fd, slave_fd) = (master.as_raw_fd(), slave.as_raw_fd());
     // SAFETY: the hook calls only async-signal-safe libc functions.

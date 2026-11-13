@@ -1,11 +1,14 @@
 //! The control socket: a thread of its own accepts, the window answers, one line each way.
 
 use std::{
-    fs, io,
-    io::{BufRead as _, BufReader, Write as _},
-    os::unix::{
-        fs::{DirBuilderExt as _, PermissionsExt as _},
-        net::{UnixListener, UnixStream},
+    fs,
+    io::{self, BufRead as _, BufReader, Write as _},
+    os::{
+        fd::AsRawFd as _,
+        unix::{
+            fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _},
+            net::{UnixListener, UnixStream},
+        },
     },
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, OnceLock, mpsc},
@@ -107,25 +110,31 @@ fn listen_at(path: PathBuf, asks: UnboundedSender<Ask>) -> io::Result<()> {
     Ok(())
 }
 
-/// `dir` at 0700, made if it is not there; a link or a file in its place is refused, never followed.
+/// `dir` at 0700, made if it is not there; a link, a file or another user's folder is refused,
+/// and a folder this user already has keeps the mode they gave it.
 fn private(dir: &Path) -> io::Result<()> {
     match fs::symlink_metadata(dir) {
-        Ok(meta) if meta.is_dir() => {}
-        Ok(_) => {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("focus: {} is no folder", dir.display()),
-            ));
+        Ok(meta) if meta.is_dir() => {
+            // SAFETY: geteuid reads the process's own credentials.
+            let mine = unsafe { libc::geteuid() };
+            if meta.uid() != mine {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("focus: {} belongs to another user", dir.display()),
+                ));
+            }
+            Ok(())
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)?;
-        }
-        Err(error) => return Err(error),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("focus: {} is no folder", dir.display()),
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir),
+        Err(error) => Err(error),
     }
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
 }
 
 /// Binds `path`, clearing a socket a crash left behind; one that still answers is another app, left alone.
@@ -155,18 +164,64 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
     }
 }
 
-/// Answers every caller in turn: one line in, one line out, then the connection closes.
+/// Answers each caller on a thread of its own, so one that never writes holds nothing else up.
 fn accept(listener: UnixListener, asks: UnboundedSender<Ask>) {
     for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                if let Err(error) = answer(stream, &asks) {
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                log::error!("focus: cannot accept: {error}");
+                continue;
+            }
+        };
+        if !ours(&stream) {
+            log::warn!("focus: a caller is not this user; dropped");
+            continue;
+        }
+        let asked = asks.clone();
+        let spawned = thread::Builder::new()
+            .name("focus-call".into())
+            .spawn(move || {
+                if let Err(error) = answer(stream, &asked) {
                     log::debug!("focus: a caller went unanswered: {error}");
                 }
-            }
-            Err(error) => log::error!("focus: cannot accept: {error}"),
+            });
+        if let Err(error) = spawned {
+            log::error!("focus: cannot answer a caller: {error}");
         }
     }
+}
+
+/// Whether the caller on `stream` is this user, as the kernel names it.
+#[cfg(target_os = "macos")]
+fn ours(stream: &UnixStream) -> bool {
+    let (mut uid, mut gid) = (0 as libc::uid_t, 0 as libc::gid_t);
+    // SAFETY: getpeereid writes the peer's credentials of a connected socket into these.
+    unsafe {
+        libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) == 0 && uid == libc::geteuid()
+    }
+}
+
+/// Whether the caller on `stream` is this user, as the kernel names it.
+#[cfg(target_os = "linux")]
+fn ours(stream: &UnixStream) -> bool {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: SO_PEERCRED fills a ucred this call gives the length of.
+    let asked = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut peer as *mut libc::ucred as *mut libc::c_void,
+            &mut size,
+        )
+    };
+    asked == 0 && peer.uid == unsafe { libc::geteuid() }
 }
 
 fn answer(mut stream: UnixStream, asks: &UnboundedSender<Ask>) -> io::Result<()> {
@@ -292,5 +347,16 @@ mod tests {
         let (asks, _queue) = unbounded::<Ask>();
         listen_at(scratch.socket(), asks).expect("a socket in its place");
         assert!(UnixStream::connect(scratch.socket()).is_ok());
+    }
+    #[test]
+    fn a_folder_this_user_already_has_keeps_its_mode() {
+        let scratch = Scratch::new("kept");
+        fs::create_dir_all(&scratch.0).expect("a folder");
+        fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o750)).expect("a mode");
+        let (asks, _queue) = unbounded::<Ask>();
+        listen_at(scratch.socket(), asks).expect("a socket");
+        // Another program's folder is not this app's to tighten, and 0750 still keeps strangers out.
+        assert_eq!(mode(&scratch.0), 0o750);
+        assert_eq!(mode(&scratch.socket()), 0o600);
     }
 }

@@ -9,6 +9,7 @@ use std::{
 };
 
 use super::{Listed, Reply, Request, Why, socket_path};
+use crate::sessions::one_line;
 
 /// How long the caller waits for the app's answer.
 const ANSWER: Duration = Duration::from_secs(1);
@@ -94,15 +95,20 @@ fn print_list(sessions: &[Listed], json: bool) -> io::Result<()> {
         return Ok(());
     }
     for session in sessions {
-        println!(
-            "{}  {}  {}  {}",
-            if session.focused { "*" } else { "-" },
-            session.tty.as_deref().unwrap_or("-"),
-            session.folder,
-            session.title
-        );
+        println!("{}", line(session));
     }
     Ok(())
+}
+
+/// A session as one line, its labels on one line each so no name reaches the caller's terminal as an escape.
+fn line(session: &Listed) -> String {
+    format!(
+        "{}  {}  {}  {}",
+        if session.focused { "*" } else { "-" },
+        session.tty.as_deref().unwrap_or("-"),
+        one_line(&session.folder),
+        one_line(&session.title)
+    )
 }
 
 /// Reads the arguments a jump names.
@@ -118,9 +124,12 @@ fn parse_focus(args: impl Iterator<Item = OsString>) -> Result<Request, String> 
             "--folder" => request.folder = Some(value(&mut args, flag)?),
             "--pid" => {
                 let given = value(&mut args, flag)?;
-                let pid = given
+                let pid: u32 = given
                     .parse()
                     .map_err(|_| format!("--pid takes a number, not {given}"))?;
+                if !super::runs(pid) {
+                    return Err(format!("--pid takes a running process's id, not {pid}"));
+                }
                 request.pid = Some(pid);
             }
             other => return Err(format!("{other} names nothing to do")),
@@ -183,4 +192,31 @@ fn ask(request: &Request) -> io::Result<Reply> {
             format!("the app's answer does not read: {error}"),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_keeps_each_label_on_one_line() {
+        let listed = Listed {
+            tty: Some("/dev/ttys004".into()),
+            folder: "/x/y".into(),
+            title: "a\u{1b}[2Jb".into(),
+            focused: true,
+        };
+        assert_eq!(super::line(&listed), "*  /dev/ttys004  /x/y  a␛[2Jb");
+    }
+
+    #[test]
+    fn a_session_without_a_terminal_shows_a_dash() {
+        let listed = Listed {
+            tty: None,
+            folder: "/z".into(),
+            title: "vim".into(),
+            focused: false,
+        };
+        assert_eq!(super::line(&listed), "-  -  /z  vim");
+    }
 }

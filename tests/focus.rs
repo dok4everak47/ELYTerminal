@@ -104,6 +104,16 @@ fn naming_nothing_exits_three_without_asking() {
 }
 
 #[test]
+fn a_pid_that_names_no_process_exits_three() {
+    let scratch = Scratch::new("pid");
+    // Nothing listens here, so a request the CLI refused would have exited 2 if it were sent.
+    for pid in ["0", "4294967295"] {
+        let output = run("focus", &scratch.socket(), &["--pid", pid]);
+        assert_eq!(code(&output), 3, "pid {pid}");
+    }
+}
+
+#[test]
 fn the_list_flag_is_no_jump() {
     let scratch = Scratch::new("flag");
     // `--list` names no session, and a connection attempt would answer 2 instead.

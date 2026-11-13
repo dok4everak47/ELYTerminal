@@ -1,7 +1,7 @@
 //! What a request means for the sessions open, against a table and a system a test answers for.
 
 use super::Request;
-use super::request::{Seat, Terminals, Why, pick};
+use super::request::{Seat, Terminals, Why, pick, runs};
 
 /// A system of this test's own: the processes that run, and the session each belongs to.
 struct Fake {
@@ -192,4 +192,51 @@ fn a_jump_is_written_as_the_line_a_caller_sends() {
         serde_json::to_string(&request).expect("a line"),
         r#"{"tty":"/dev/ttys004","pid":4711}"#
     );
+}
+
+#[test]
+fn a_pid_that_names_no_process_is_a_bad_request() {
+    for pid in [0, u32::MAX, i32::MAX as u32 + 1] {
+        let request = Request {
+            pid: Some(pid),
+            ..Default::default()
+        };
+        assert_eq!(
+            pick(&request, &seats(), &system()),
+            Err(Why::BadJson),
+            "pid {pid}"
+        );
+    }
+    assert!(runs(1) && runs(i32::MAX as u32));
+}
+
+#[test]
+fn a_folder_matches_its_real_path() {
+    let root = std::env::temp_dir().join(format!("terminai-focus-folder-{}", std::process::id()));
+    let at = root.join("one");
+    std::fs::create_dir_all(&at).expect("a folder");
+    let one = vec![Seat {
+        pid: 100,
+        tty: None,
+        folder: at.clone(),
+    }];
+    // The same folder, named through the folder above it.
+    let roundabout = format!("{}/./one", root.display());
+    for named in [at.display().to_string(), roundabout] {
+        let request = Request {
+            folder: Some(named.clone()),
+            ..Default::default()
+        };
+        assert_eq!(pick(&request, &one, &system()), Ok(0), "{named}");
+    }
+    std::fs::remove_dir_all(&root).expect("the folder goes");
+}
+
+#[test]
+fn another_folder_is_refused() {
+    let request = Request {
+        folder: Some("/somewhere/else".into()),
+        ..Default::default()
+    };
+    assert_eq!(pick(&request, &seats(), &system()), Err(Why::NoSession));
 }
