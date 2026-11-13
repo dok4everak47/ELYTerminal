@@ -175,9 +175,14 @@ Do not start this before the CLI ships.
 
 - [ ] `TerminalActivator`'s TermiNai branch calls the CLI with `session.ttyPath` and
       `session.cliPid`, and falls back to the current app-level raise on a non-zero exit.
-- [ ] Add `TERMINAI_TTY` to `HookIntake.environmentKeys`, so sessions whose hook daemon
-      lost its terminal still come back with a tty.
+      Written, but not applied: this Mac's sandbox keeps CodeIsland read-only here, so it
+      travels as `target/codeisland/terminai-focus.patch` — `git apply` it there.
+- [x] Add `TERMINAI_TTY` to `HookIntake.environmentKeys`, so sessions whose hook daemon
+      lost its terminal still come back with a tty. TermiNai now exports it for every
+      program (`src/term/unix.rs`); CodeIsland's half is in the patch this file names.
 - [ ] Test: TermiNai is a known terminal, and the branch passes the tty through.
+      `Tests/CodeIslandTests/TermiNaiSupportTests.swift` is in the same patch; it parses,
+      but neither `swift test` nor a build has run it yet.
 
 
 ## Built

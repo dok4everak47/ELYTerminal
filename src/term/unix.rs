@@ -38,6 +38,8 @@ pub(crate) struct Pty {
     file: ManuallyDrop<File>,
     signals: UnixStream,
     sig: SigId,
+    /// The slave's path, as `tty` prints it.
+    tty: Option<String>,
 }
 
 impl Pty {
@@ -48,6 +50,11 @@ impl Pty {
     /// A copy of the master, which reads the foreground and, in tests, the modes.
     pub fn master(&self) -> io::Result<File> {
         self.file.try_clone()
+    }
+
+    /// The slave's path, which names this session to `terminai focus` and to its hooks.
+    pub fn tty(&self) -> Option<&str> {
+        self.tty.as_deref()
     }
 }
 
@@ -60,6 +67,7 @@ pub(crate) fn spawn(
 ) -> io::Result<Pty> {
     let pair = openpty(None, Some(&size.to_winsize()))?;
     let (master, slave) = (pair.controller, pair.user);
+    let tty = slave_path(master.as_raw_fd());
     let mut modes = termios::tcgetattr(&master)?;
     modes.input_modes.set(InputModes::IUTF8, true);
     termios::tcsetattr(&master, OptionalActions::Now, &modes)?;
@@ -79,8 +87,10 @@ pub(crate) fn spawn(
     command.envs(env);
     command.env_remove("XDG_ACTIVATION_TOKEN");
     command.env_remove("DESKTOP_STARTUP_ID");
-    // An outer session's terminal path is no path of this program's.
-    command.env_remove("TERMINAI_TTY");
+    // The session's own terminal, so a hook whose daemon lost its controlling tty still names it.
+    if let Some(at) = &tty {
+        command.env("TERMINAI_TTY", at);
+    }
     let folder = CString::new(cwd.as_os_str().as_bytes())?;
     let (master_fd, slave_fd) = (master.as_raw_fd(), slave.as_raw_fd());
     // SAFETY: the hook calls only async-signal-safe libc functions.
@@ -129,7 +139,27 @@ pub(crate) fn spawn(
         file: ManuallyDrop::new(File::from(master)),
         signals,
         sig,
+        tty,
     })
+}
+
+/// The slave's path, read off the master: the name `tty` prints, which `terminai focus --tty` asks for.
+pub(crate) fn slave_path(fd: impl AsRawFd) -> Option<String> {
+    // SAFETY: ptsname takes an open master and answers its slave in a buffer of its own.
+    let name = unsafe { libc::ptsname(fd.as_raw_fd()) };
+    if name.is_null() {
+        log::warn!(
+            "pty: the master names no slave: {}",
+            io::Error::last_os_error()
+        );
+        return None;
+    }
+    // SAFETY: the answer stays a NUL-terminated string until ptsname is called again.
+    Some(
+        unsafe { CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 /// The user's login shell: SHELL, else the password entry's.

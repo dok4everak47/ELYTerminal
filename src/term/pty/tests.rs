@@ -26,6 +26,8 @@ struct Ran {
     prompt: Vec<usize>,
     success: bool,
     pid: u32,
+    /// The slave's path, as the session's own programs see it.
+    tty: Option<String>,
     columns: usize,
 }
 
@@ -95,6 +97,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
         prompt: prompt.collect(),
         success,
         pid: pty.pid,
+        tty: pty.tty.clone(),
         columns: term.columns(),
     }
 }
@@ -408,11 +411,16 @@ fn sizes_hold_at_least_two_by_one_and_cap_at_the_kernel() {
 }
 
 #[test]
-fn a_session_starts_without_an_outer_terminal() {
-    // SAFETY: this process's own variable, set for one test; the pty command removes it.
+fn a_session_starts_with_its_own_terminal() {
+    // SAFETY: this process's own variable, set for one test; the pty command replaces it.
     unsafe { std::env::set_var("TERMINAI_TTY", "/dev/null") };
     let ran = run("printf %s \"${TERMINAI_TTY-unset}\"", (80, 24));
     // SAFETY: the same variable, put back as it was.
     unsafe { std::env::remove_var("TERMINAI_TTY") };
-    assert!(ran.text.contains("unset"), "{:?}", ran.text);
+    let tty = ran.tty.expect("a pty names its slave");
+    assert_eq!(
+        ran.text, tty,
+        "the program hears its own terminal, not the outer one"
+    );
+    assert!(!tty.is_empty() && tty != "/dev/null", "{tty}");
 }
