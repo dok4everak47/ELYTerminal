@@ -127,6 +127,12 @@ pub fn spawn(
         // The agents' hooks stay quiet outside this app's sessions.
         ("TERMINAI_HOOK".to_string(), "1".to_string()),
     ]);
+    // macOS names the app that owns a terminal here; a session started from another one inherits that app's name.
+    #[cfg(target_os = "macos")]
+    env.insert(
+        "__CFBundleIdentifier".to_string(),
+        crate::app::APP_ID.to_string(),
+    );
     if std::env::var_os("LANG").is_none() {
         env.insert("LANG".into(), "en_US.UTF-8".into());
     }

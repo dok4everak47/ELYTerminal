@@ -424,3 +424,15 @@ fn a_session_starts_with_its_own_terminal() {
     );
     assert!(!tty.is_empty() && tty != "/dev/null", "{tty}");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_session_names_this_app_to_its_programs() {
+    // A program started from another terminal inherits that app's name, which a hook would report.
+    // SAFETY: this process's own variable, set for one test; the pty command replaces it.
+    unsafe { std::env::set_var("__CFBundleIdentifier", "com.example.other") };
+    let ran = run("printf %s \"${__CFBundleIdentifier-unset}\"", (80, 24));
+    // SAFETY: the same variable, put back as it was.
+    unsafe { std::env::remove_var("__CFBundleIdentifier") };
+    assert_eq!(ran.text, crate::app::APP_ID);
+}
