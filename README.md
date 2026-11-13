@@ -78,7 +78,7 @@ Settings › Terminal lists them all, as this platform binds them.
 
 ## From another program
 
-`terminai focus --tty /dev/ttys004` shows the session holding that terminal and raises the app; `--pid` names a program and `--folder` a folder instead, and `terminai focus --list [--json]` names every open session with its terminal, program and folder. A caller reads the exit code: 0 when the session showed, 1 when no session holds what it named, 2 when no app answers, 3 when the request is malformed. The app answers on a socket this user alone may use, `$TMPDIR/terminai-control-<uid>/control.sock`, which `TERMINAI_CONTROL` moves elsewhere. It is what lets a menu-bar companion, CodeIsland among them, open the session an agent's card names.
+`terminai focus --tty /dev/ttys004` shows the session holding that terminal and raises the app; `--pid` names a program and `--folder` a folder instead, and `terminai list [--json]` names every open session: its terminal, its folder, the title its row wears and whether the window shows it. A caller reads the exit code: 0 when the session showed, 1 when no session holds what it named, 2 when no app answers, 3 when the request is malformed. The app answers on a socket this user alone may use, `$TMPDIR/terminai-control-<uid>/control.sock`, which `TERMINAI_CONTROL` moves elsewhere. It is what lets a menu-bar companion, CodeIsland among them, open the session an agent's card names.
 
 ## Settings
 

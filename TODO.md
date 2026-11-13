@@ -97,7 +97,7 @@ that the CLI can only report "written", never "shown". Plan B, not plan A.
 
 - [x] In `src/main.rs`, match `focus` beside `hook`, before `env_logger` and before any
       window: `terminai focus --tty <path> [--pid <pid>] [--folder <dir>]`, and
-      `terminai focus --list [--json]`.
+      `terminai list [--json]`.
 - [x] Never fall through to the GUI. No socket means exit 2, not a new window.
 - [x] Timeout on the reply (250 ms is plenty for a local socket; give up at 1 s) so a
       hung app cannot wedge the caller's click handler.
@@ -157,7 +157,7 @@ that the CLI can only report "written", never "shown". Plan B, not plan A.
       pid guard rather than focused. Unit tests: `focus::tests`.
 - [x] Two sessions in the same folder: `--folder` refuses; `--tty` still works. Unit
       tests: `focus::tests`.
-- [x] `terminai focus --list --json | jq '.[].tty'` names every open session once.
+- [x] `terminai list --json | jq '.[].tty'` names every open session once.
 
 ## Not in scope
 
@@ -188,7 +188,7 @@ Do not start this before the CLI ships.
 ## Built
 
 - `src/focus`: `request` (the line, the resolver over a `Seat` table and the system's answers), `server` (the socket, its thread, the ask channel to the window), `client` (`terminai focus`, its exit codes), `tests` (14 cases), `server::tests` (privacy, bad-json, silence, a live socket left alone, a stale one replaced).
-- `tests/focus.rs`: the built binary against a stub listener, exits 0/1/2/3 and the line it sends.
+- `tests/focus.rs`: the built binary against a stub listener, exits 0/1/2/3 for a jump, the line it sends, and the list as lines and as JSON.
 - `src/workspace/focus.rs`: `Workspace::focus_request`, which lists the seats or shows one.
 - `Pty` records its slave (`ptsname`), `TerminalView::tty()` names it, and the pty's log line carries it.
-- Shown live on macOS: under a temp `HOME`, `focus --list --json` named the session on `/dev/ttys010` and `focus --tty /dev/ttys010` exited 0 with `focus: session 1 shown from outside`; on the installed app with five sessions, `--list --json` named each, `--tty` and `--pid` exited 0, a tty nobody held exited 1, and a folder two sessions share refused. A tty no session held exits 1, and with no app running the call exits 2 — a stale socket beside it reads `Connection refused`. The 14 pty tests of `term::pty` and the 4 shell tests fail on this machine only because its sandbox refuses a pty; the same run outside it opened one.
+- Shown live on macOS: under a temp `HOME`, `focus` and `list --json` named the session on `/dev/ttys010` and `focus --tty /dev/ttys010` exited 0 with `focus: session 1 shown from outside`; on the installed app with five sessions, `list --json` named each, `--tty` and `--pid` exited 0, a tty nobody held exited 1, and a folder two sessions share refused. A tty no session held exits 1, and with no app running the call exits 2 — a stale socket beside it reads `Connection refused`. The 14 pty tests of `term::pty` and the 4 shell tests fail on this machine only because its sandbox refuses a pty; the same run outside it opened one.

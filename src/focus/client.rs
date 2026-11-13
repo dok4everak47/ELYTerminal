@@ -1,4 +1,4 @@
-//! `terminai focus`: the caller's side, which says what happened in its exit code.
+//! `terminai focus` and `terminai list`: the caller's side, which says what happened in its exit code.
 
 use std::{
     env,
@@ -8,67 +8,106 @@ use std::{
     time::Duration,
 };
 
-use super::{Reply, Request, Why, socket_path};
+use super::{Listed, Reply, Request, Why, socket_path};
 
 /// How long the caller waits for the app's answer.
 const ANSWER: Duration = Duration::from_secs(1);
 
-/// Runs `terminai focus …`; None opens the app.
+/// Runs `terminai focus …` or `terminai list …`; None opens the app.
 pub fn run() -> Option<i32> {
     let mut args = env::args_os().skip(1);
-    if args.next().as_deref() != Some(OsStr::new("focus")) {
-        return None;
+    let mode = args.next()?;
+    if mode == OsStr::new("focus") {
+        return Some(focus(args));
     }
-    let (request, json) = match parse(args) {
-        Ok(parsed) => parsed,
+    if mode == OsStr::new("list") {
+        return Some(list(args));
+    }
+    None
+}
+
+/// Shows the session the arguments name: 0 when it showed, 1 when none holds it, 2 when no
+/// app answers, and 3 when the request is the caller's own mistake.
+fn focus(args: impl Iterator<Item = OsString>) -> i32 {
+    let request = match parse_focus(args) {
+        Ok(request) => request,
         Err(said) => {
             eprintln!("terminai focus: {said}");
-            return Some(3);
+            return 3;
         }
     };
     let reply = match ask(&request) {
         Ok(reply) => reply,
         Err(error) => {
             eprintln!("terminai focus: {error}");
-            return Some(2);
+            return 2;
         }
     };
-    if let Some(sessions) = &reply.sessions {
-        if json {
-            match serde_json::to_string_pretty(sessions) {
-                Ok(body) => println!("{body}"),
-                Err(error) => {
-                    eprintln!("terminai focus: cannot write the list: {error}");
-                    return Some(2);
-                }
-            }
-        } else {
-            for session in sessions {
-                println!(
-                    "{}  {}  {}  {}",
-                    session.index,
-                    session.tty.as_deref().unwrap_or("-"),
-                    session.pid,
-                    session.folder
-                );
-            }
-        }
-        return Some(0);
-    }
     if reply.ok {
-        return Some(0);
+        return 0;
     }
     // A malformed request is the caller's bug; a session the app cannot name is a fallback, not a fault.
-    Some(match reply.why {
+    match reply.why {
         Some(Why::BadJson) => 3,
         _ => 1,
-    })
+    }
 }
 
-/// Reads the arguments into the request they name and whether the list is to be JSON.
-fn parse(args: impl Iterator<Item = OsString>) -> Result<(Request, bool), String> {
+/// Names every open session, as lines or as JSON: 0 when the app answered, 2 when it did not.
+fn list(args: impl Iterator<Item = OsString>) -> i32 {
+    let json = match parse_list(args) {
+        Ok(json) => json,
+        Err(said) => {
+            eprintln!("terminai list: {said}");
+            return 3;
+        }
+    };
+    let request = Request {
+        list: true,
+        ..Default::default()
+    };
+    let reply = match ask(&request) {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("terminai list: {error}");
+            return 2;
+        }
+    };
+    let Some(sessions) = reply.sessions else {
+        eprintln!("terminai list: the app answered with a jump, not a list");
+        return 2;
+    };
+    match print_list(&sessions, json) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("terminai list: cannot write the list: {error}");
+            2
+        }
+    }
+}
+
+fn print_list(sessions: &[Listed], json: bool) -> io::Result<()> {
+    if json {
+        let body = serde_json::to_string_pretty(sessions)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        println!("{body}");
+        return Ok(());
+    }
+    for session in sessions {
+        println!(
+            "{}  {}  {}  {}",
+            if session.focused { "*" } else { "-" },
+            session.tty.as_deref().unwrap_or("-"),
+            session.folder,
+            session.title
+        );
+    }
+    Ok(())
+}
+
+/// Reads the arguments a jump names.
+fn parse_focus(args: impl Iterator<Item = OsString>) -> Result<Request, String> {
     let mut request = Request::default();
-    let mut json = false;
     let mut args = args;
     while let Some(arg) = args.next() {
         let Some(flag) = arg.to_str() else {
@@ -84,18 +123,26 @@ fn parse(args: impl Iterator<Item = OsString>) -> Result<(Request, bool), String
                     .map_err(|_| format!("--pid takes a number, not {given}"))?;
                 request.pid = Some(pid);
             }
-            "--list" => request.list = true,
-            "--json" => {
-                request.list = true;
-                json = true;
-            }
             other => return Err(format!("{other} names nothing to do")),
         }
     }
     if request.empty() {
-        return Err("name a session: --tty, --pid or --folder, or ask --list".into());
+        return Err("name a session: --tty, --pid or --folder".into());
     }
-    Ok((request, json))
+    Ok(request)
+}
+
+/// Reads `--json`, which the list alone takes.
+fn parse_list(args: impl Iterator<Item = OsString>) -> Result<bool, String> {
+    let mut json = false;
+    for arg in args {
+        match arg.to_str() {
+            Some("--json") => json = true,
+            Some(other) => return Err(format!("{other} names nothing to do")),
+            None => return Err(format!("{arg:?} is not text")),
+        }
+    }
+    Ok(json)
 }
 
 fn value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<String, String> {

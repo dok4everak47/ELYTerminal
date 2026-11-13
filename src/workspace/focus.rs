@@ -13,20 +13,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Reply {
-        let seats = self.seats(cx);
         if request.list {
-            let listed = seats
-                .into_iter()
-                .enumerate()
-                .map(|(index, seat)| Listed {
-                    index,
-                    pid: seat.pid,
-                    tty: seat.tty,
-                    folder: seat.folder,
-                })
-                .collect();
-            return Reply::listed(listed);
+            return Reply::listed(self.listed(cx));
         }
+        let seats = self.seats(cx);
         let index = match pick(request, &seats, &System) {
             Ok(index) => index,
             Err(why) => {
@@ -39,6 +29,21 @@ impl Workspace {
         self.select(index, window, cx);
         log::info!("focus: session {} shown from outside", index + 1);
         Reply::shown(index)
+    }
+
+    /// Every open session, as `terminai list` names it: its terminal, its folder, the title its
+    /// row wears and whether the window shows it.
+    fn listed(&self, cx: &App) -> Vec<Listed> {
+        self.sessions
+            .iter()
+            .enumerate()
+            .map(|(index, session)| Listed {
+                tty: session.terminal.read(cx).tty().map(str::to_owned),
+                folder: session.folder.to_string_lossy().into_owned(),
+                title: session.display_title(cx).to_owned(),
+                focused: index == self.active,
+            })
+            .collect()
     }
 
     /// Every open session, as a caller names it: its program, its terminal and its folder.

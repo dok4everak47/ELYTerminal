@@ -111,14 +111,15 @@ fn owns(pid: u32, seat: &Seat, system: &dyn Terminals) -> bool {
     system.alive(pid) && system.session_of(pid) == Some(seat.pid)
 }
 
-/// One row of `--list`.
+/// One row of `terminai list`.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Listed {
-    pub index: usize,
-    pub pid: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tty: Option<String>,
     pub folder: String,
+    pub title: String,
+    /// The session the window shows.
+    pub focused: bool,
 }
 
 /// The app's answer: one line, then the connection closes.
