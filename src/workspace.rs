@@ -40,6 +40,7 @@ use crate::{
 mod asks;
 mod column;
 mod events;
+mod focus;
 pub(crate) mod kept;
 mod keys;
 mod mission;

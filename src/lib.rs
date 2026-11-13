@@ -11,6 +11,7 @@ pub mod blur;
 pub mod design;
 pub mod environment;
 pub mod files;
+pub mod focus;
 pub mod git;
 pub mod housekeeping;
 pub mod layout;

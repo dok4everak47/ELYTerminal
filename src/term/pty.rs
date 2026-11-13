@@ -79,6 +79,8 @@ pub struct Launch {
 pub struct Pty {
     pub term: Arc<FairMutex<Term<Listener>>>,
     pub pid: u32,
+    /// The slave's path, as the OS names it: what `terminai focus --tty` asks for.
+    pub tty: Option<String>,
     pub quote: Quote,
     notifier: Notifier,
     master: std::fs::File,
@@ -141,10 +143,12 @@ pub fn spawn(
     let master = raw
         .master()
         .map_err(|error| anyhow::anyhow!("pty {pid}: no copy of the master: {error}"))?;
+    let tty = slave(&master);
     log::info!(
-        "pty {pid}: started {:?} in {}",
+        "pty {pid}: started {:?} in {} on {}",
         launch.program,
-        launch.cwd.display()
+        launch.cwd.display(),
+        tty.as_deref().unwrap_or("no tty")
     );
     let (sender, events) = unbounded();
     let listener = Listener {
@@ -166,6 +170,7 @@ pub fn spawn(
         Pty {
             term,
             pid,
+            tty,
             quote: launch.quote,
             notifier,
             master,
@@ -176,6 +181,32 @@ pub fn spawn(
 
 fn start(launch: &Launch, env: HashMap<String, String>, size: WindowSize) -> std::io::Result<Raw> {
     super::unix::spawn(launch.program.as_ref(), &launch.cwd, &env, size)
+}
+
+/// The slave's path, read off the master once: the name `tty` prints, and `terminai focus --tty` asks for.
+#[cfg(unix)]
+fn slave(master: &std::fs::File) -> Option<String> {
+    // SAFETY: ptsname takes an open master and answers its slave in a buffer of its own.
+    let name = unsafe { libc::ptsname(master.as_raw_fd()) };
+    if name.is_null() {
+        log::warn!(
+            "pty: the master names no slave: {}",
+            std::io::Error::last_os_error()
+        );
+        return None;
+    }
+    // SAFETY: the answer stays a NUL-terminated string until ptsname is called again.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// Windows' pseudoconsole has no path a caller could name.
+#[cfg(not(unix))]
+fn slave(_: &std::fs::File) -> Option<String> {
+    None
 }
 
 impl Pty {

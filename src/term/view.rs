@@ -196,6 +196,11 @@ impl TerminalView {
         self.pty.pid
     }
 
+    /// The terminal's slave, as the OS names it: what another program names this session by.
+    pub fn tty(&self) -> Option<&str> {
+        self.pty.tty.as_deref()
+    }
+
     /// What programs in this terminal say they are doing.
     pub fn records(&self) -> &Records {
         &self.records

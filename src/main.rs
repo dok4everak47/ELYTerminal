@@ -25,6 +25,10 @@ fn main() {
     if let Some(code) = agents::hook::run() {
         std::process::exit(code);
     }
+    // So does a caller asking to show a session.
+    if let Some(code) = terminai::focus::run() {
+        std::process::exit(code);
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("terminai=info"))
         .init();
     application().with_assets(Assets).run(|cx: &mut App| {

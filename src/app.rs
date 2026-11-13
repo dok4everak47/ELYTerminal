@@ -202,6 +202,8 @@ fn main_window(
     })?;
     crate::pet::follow(window, cx);
     crate::badge::follow(cx);
+    // Another program may show a session, as CodeIsland's cards do.
+    crate::focus::serve(window, cx);
     log::info!(
         "app: main window open at {} by {}, blur: {background:?} on {}",
         f32::from(bounds_size.width),

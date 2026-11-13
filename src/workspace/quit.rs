@@ -14,6 +14,8 @@ use crate::workspace::Workspace;
 /// Ends the app, logged, whichever way the dialog was answered.
 fn quit(cx: &mut App) {
     log::info!("app: quit confirmed");
+    // The socket goes with the app, so the next start binds without a stale one.
+    crate::focus::close();
     cx.quit();
 }
 
