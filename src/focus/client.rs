@@ -154,11 +154,9 @@ fn parse_list(args: impl Iterator<Item = OsString>) -> Result<bool, String> {
     Ok(json)
 }
 
-/// The folder as an absolute path, links followed, so the app reads the same one wherever the
-/// call was made from.
+/// The folder as an absolute path, so the app reads the one the caller meant.
 fn absolute(given: &str) -> Result<String, String> {
-    let full =
-        std::fs::canonicalize(given).map_err(|error| format!("--folder {given}: {error}"))?;
+    let full = std::path::absolute(given).map_err(|error| format!("--folder {given}: {error}"))?;
     full.into_os_string()
         .into_string()
         .map_err(|_| format!("--folder {given} is not text"))
@@ -176,8 +174,7 @@ fn value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<String
 /// Sends the request and reads the answer, one line each way.
 fn ask(request: &Request) -> io::Result<Reply> {
     let path = socket_path();
-    // The kernel's peer check is the app's side; this is the caller's, so it never talks to
-    // a socket another user planted.
+    // A socket another user planted is no app of this user's to ask.
     if let Ok(meta) = std::fs::symlink_metadata(&path) {
         // SAFETY: geteuid reads the process's own credentials.
         let mine = unsafe { libc::geteuid() };
@@ -233,10 +230,14 @@ mod tests {
 
     #[test]
     fn a_folder_is_read_absolutely() {
-        let at = std::env::temp_dir();
-        let said = super::absolute(at.to_str().expect("a folder")).expect("a path");
-        assert!(said.starts_with('/'), "{said}");
-        assert!(super::absolute("/no/such/folder/at/all").is_err());
+        // A folder that is not there still names itself, so the app answers no session, not the CLI a refusal.
+        let said = super::absolute("/no/such/folder/at/all").expect("a path");
+        assert_eq!(said, "/no/such/folder/at/all");
+        let here = super::absolute(".").expect("a path");
+        assert_eq!(
+            std::path::Path::new(&here),
+            std::env::current_dir().expect("a folder")
+        );
     }
 
     #[test]
