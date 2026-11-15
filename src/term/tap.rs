@@ -147,6 +147,7 @@ fn report(
         Found::Version => PtyEvent::Version,
         Found::ScreenChars => PtyEvent::ScreenChars,
         Found::CursorPage => PtyEvent::CursorPage,
+        Found::ResizeWindow { rows, columns } => PtyEvent::ResizeWindow(rows, columns),
         Found::Reset => {
             log::debug!("pty {pid}: a full reset");
             titles.reset();

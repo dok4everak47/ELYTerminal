@@ -30,6 +30,11 @@ pub(crate) enum Found<'a> {
     ScreenChars,
     /// CSI ? 6 n (DECXCPR) asks for the cursor and the page it stands on.
     CursorPage,
+    /// CSI 8 ; rows ; cols t asks the window to take that grid.
+    ResizeWindow {
+        rows: u16,
+        columns: u16,
+    },
 }
 
 /// Finds each OSC body across reads, ended as vte ends it: at BEL, ESC, CAN or SUB, each full reset, and CSI 22 t and 23 t.
@@ -42,6 +47,9 @@ pub(crate) struct Osc {
     overflow: bool,
     /// A CSI's first parameter while it reads as a plain number, and its fields so far.
     first: Option<u32>,
+    /// The second and third parameters of a CSI that names more than one, as `CSI 8 ; rows ; cols t`.
+    second: Option<u32>,
+    third: Option<u32>,
     fields: usize,
     /// The CSI's private marker, `<`, `=`, `>` or `?`.
     private: Option<u8>,
@@ -85,6 +93,8 @@ impl Osc {
                 }
                 (State::Escape, b'[') => {
                     self.first = Some(0);
+                    self.second = Some(0);
+                    self.third = Some(0);
                     self.fields = 1;
                     self.private = None;
                     self.intermediate = false;
@@ -143,12 +153,15 @@ impl Osc {
                 (State::Csi, 0x1b) => State::Escape,
                 (State::Csi, 0x00..=0x1f | 0x7f..=0xff) => State::Csi,
                 (State::Csi, b'0'..=b'9') => {
-                    if self.fields == 1 {
-                        self.first = self.first.map(|first| {
-                            first
-                                .saturating_mul(10)
-                                .saturating_add(u32::from(byte - b'0'))
-                        });
+                    let digit = u32::from(byte - b'0');
+                    let add = |at: &mut Option<u32>| {
+                        *at = at.map(|one| one.saturating_mul(10).saturating_add(digit));
+                    };
+                    match self.fields {
+                        1 => add(&mut self.first),
+                        2 => add(&mut self.second),
+                        3 => add(&mut self.third),
+                        _ => {}
                     }
                     State::Csi
                 }
@@ -166,6 +179,18 @@ impl Osc {
                         }
                         Some(19) if self.private.is_none() && !self.intermediate => {
                             found(Found::ScreenChars)
+                        }
+                        // 8 t asks the window to take a grid of rows by columns; a program may not always.
+                        Some(8) if self.private.is_none() && !self.intermediate => {
+                            match (self.second, self.third) {
+                                (Some(rows), Some(columns)) if rows > 0 && columns > 0 => {
+                                    found(Found::ResizeWindow {
+                                        rows: rows.min(u32::from(u16::MAX)) as u16,
+                                        columns: columns.min(u32::from(u16::MAX)) as u16,
+                                    })
+                                }
+                                _ => {}
+                            }
                         }
                         _ => {}
                     }

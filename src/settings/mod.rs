@@ -229,6 +229,8 @@ pub struct Settings {
     /// What a program's OSC 52 write does.
     pub clipboard_write: ClipboardWrite,
     pub middle_click: MiddleClick,
+    /// A program may resize the window to the grid it names, by `CSI 8 ; rows ; cols t`.
+    pub window_resize: bool,
     /// Ely peeks over the main window's top edge.
     pub ely: bool,
     /// Who peeks while `ely` is on.
@@ -282,6 +284,7 @@ impl Default for Settings {
             pet: Pet::Ely,
             check_updates: true,
             show_sessions: true,
+            window_resize: false,
             show_panel: true,
             sessions_condensed: false,
             panel: PanelTab::Git,

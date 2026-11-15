@@ -446,3 +446,16 @@ fn a_file_without_sessions_keeps_none() {
     assert!(read.sessions.is_empty());
     assert_eq!(read.active_session, 0);
 }
+
+#[test]
+fn a_program_may_resize_the_window_only_when_the_settings_say() {
+    let settings = Settings::default();
+    assert!(
+        !settings.window_resize,
+        "off, as Ghostty's vt-window-resize-allowed"
+    );
+    let mut file = serde_json::to_value(&settings).expect("a settings file");
+    file["window_resize"] = serde_json::json!(true);
+    let read: Settings = serde_json::from_value(file).expect("a settings file");
+    assert!(read.window_resize);
+}

@@ -70,6 +70,8 @@ pub struct TerminalView {
     pub(super) focus: FocusHandle,
     /// Text an input method is composing, drawn at the cursor.
     pub(super) marked: Option<String>,
+    /// A grid a program asked the window to take, applied at the next frame.
+    pub(super) resize_to: Option<(u16, u16)>,
     /// The cursor's cell in the window, from the last layout.
     pub(super) caret: Bounds<Pixels>,
     pub(super) pointer: Pointer,
@@ -158,6 +160,7 @@ impl TerminalView {
             ],
             focus,
             marked: None,
+            resize_to: None,
             caret: Bounds::default(),
             pointer: Pointer::default(),
             modes: Flags::default(),
@@ -242,6 +245,50 @@ impl TerminalView {
         })
     }
 
+    /// Asks the window to take the grid a program named, when the settings allow it and the window
+    /// owns its size; the window manager owns it while the window is full screen or maximized.
+    fn resize_window(
+        &mut self,
+        rows: u16,
+        columns: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = crate::settings::SettingsStore::get(cx);
+        if !settings.window_resize {
+            log::debug!(
+                "terminal {}: a program asked for {columns} by {rows} cells, and the settings say no",
+                self.pty.pid
+            );
+            return;
+        }
+        if window.is_fullscreen() || window.is_maximized() {
+            log::debug!(
+                "terminal {}: a program asked for {columns} by {rows} cells while the window manager owns the size",
+                self.pty.pid
+            );
+            return;
+        }
+        let (cell_w, cell_h) = (f32::from(self.cell.0), f32::from(self.cell.1));
+        // The grid is the terminal column, and the window holds the side columns beside it.
+        let sides = if settings.show_sessions {
+            settings.sessions_width
+        } else {
+            0.0
+        } + if settings.show_panel {
+            settings.panel_width
+        } else {
+            0.0
+        };
+        let width = f32::from(columns) * cell_w + 2.0 * settings.padding_x + sides;
+        let height = f32::from(rows) * cell_h + 2.0 * settings.padding_y;
+        log::info!(
+            "terminal {}: a program asks for {columns} by {rows} cells, the window taking {width} by {height}",
+            self.pty.pid
+        );
+        window.resize(gpui::size(px(width), px(height)));
+    }
+
     /// Fits the grid to `columns` by `lines`; true when the size changed.
     pub(super) fn fit(&mut self, columns: usize, lines: usize, cx: &mut Context<Self>) -> bool {
         let fitted = fit(columns, lines, self.cell);
@@ -306,6 +353,10 @@ impl TerminalView {
                 }
                 PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
                 PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
+                PtyEvent::ResizeWindow(rows, columns) => {
+                    self.resize_to = Some((rows, columns));
+                    cx.notify();
+                }
                 PtyEvent::ScreenChars => {
                     let (rows, columns) = {
                         let term = self.pty.term.lock();
@@ -395,6 +446,9 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((rows, columns)) = self.resize_to.take() {
+            self.resize_window(rows, columns, window, cx);
+        }
         // The settings' values render needs, copied out so cx may be borrowed mutably below.
         let settings = SettingsStore::get(cx);
         let theme = themes::active(settings, window.appearance(), cx);

@@ -175,6 +175,12 @@ impl SettingsWindow {
             settings.middle_click,
             |settings, click| settings.middle_click = click,
         );
+        let resize = switch(
+            &this,
+            "window_resize",
+            settings.window_resize,
+            |settings, on| settings.window_resize = on,
+        );
         let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
         let pet = choice(&this, "pet", &PETS, settings.pet, |settings, pet| {
             settings.pet = pet
@@ -196,6 +202,11 @@ impl SettingsWindow {
                 SettingsRow::new("Middle click")
                     .description("What the middle button pastes")
                     .control(middle),
+            )
+            .row(
+                SettingsRow::new("Resize the window from a program")
+                    .description("A program's `CSI 8 ; rows ; cols t` sets the window's cell grid")
+                    .control(resize),
             )
             .row(
                 SettingsRow::new("Compact sessions")

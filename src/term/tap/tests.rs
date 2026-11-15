@@ -19,6 +19,7 @@ fn scan(chunks: &[&[u8]]) -> Vec<String> {
                 Found::Version => "VERSION".into(),
                 Found::ScreenChars => "SCREENCHARS".into(),
                 Found::CursorPage => "CURSORPAGE".into(),
+                Found::ResizeWindow { rows, columns } => format!("RESIZE {rows} {columns}"),
             })
         });
     }
@@ -257,7 +258,8 @@ fn yazi_transmits_and_the_terminal_anchors_it() {
         | Found::CellSize
         | Found::Version
         | Found::ScreenChars
-        | Found::CursorPage => {
+        | Found::CursorPage
+        | Found::ResizeWindow { .. } => {
             panic!("the tap claimed what the grid needs")
         }
     });
@@ -298,6 +300,15 @@ fn a_program_asking_the_screen_or_the_cursor_page_is_heard() {
     assert!(scan(&[b"\x1b[?19t"]).is_empty());
     assert!(scan(&[b"\x1b[6n"]).is_empty());
     assert!(scan(&[b"\x1b[?16n"]).is_empty());
+}
+
+#[test]
+fn a_program_asking_for_a_window_size_is_heard_with_its_grid() {
+    assert_eq!(scan(&[b"\x1b[8;24;80t"]), ["RESIZE 24 80"]);
+    // A grid of no cells, a missing column and a private 8 t are none of them a request.
+    assert!(scan(&[b"\x1b[8;0;80t"]).is_empty());
+    assert!(scan(&[b"\x1b[8;24t"]).is_empty());
+    assert!(scan(&[b"\x1b[?8;24;80t"]).is_empty());
 }
 
 #[test]

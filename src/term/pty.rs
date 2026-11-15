@@ -48,6 +48,8 @@ pub enum PtyEvent {
     CursorPage,
     /// CSI Ps $ p: a program asks whether an ANSI mode stands set.
     Decrqm(u32),
+    /// CSI 8 ; rows ; cols t: a program asks the window to take that grid.
+    ResizeWindow(u16, u16),
     /// CSI ? 998 n: a program asks whether the view stands visible.
     Visible,
     /// CSI ? 2026 $ p: a program asks whether the terminal holds a batch of updates.
