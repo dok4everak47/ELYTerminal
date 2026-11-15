@@ -26,6 +26,10 @@ pub(crate) enum Found<'a> {
     CellSize,
     /// CSI > q asks the terminal's name and version.
     Version,
+    /// CSI 19 t asks for the screen's size in characters.
+    ScreenChars,
+    /// CSI ? 6 n (DECXCPR) asks for the cursor and the page it stands on.
+    CursorPage,
 }
 
 /// Finds each OSC body across reads, ended as vte ends it: at BEL, ESC, CAN or SUB, each full reset, and CSI 22 t and 23 t.
@@ -154,13 +158,23 @@ impl Osc {
                 }
                 (State::Csi, b't') => {
                     match self.first.filter(|_| self.fields <= PARAMS) {
-                        Some(22) => found(Found::Push),
-                        Some(23) => found(Found::Pop),
-                        // 16 t asks the cell's size in pixels.
+                        Some(22) if self.private.is_none() => found(Found::Push),
+                        Some(23) if self.private.is_none() => found(Found::Pop),
+                        // 16 t asks the cell's size in pixels, 19 t the screen's size in characters.
                         Some(16) if self.private.is_none() && !self.intermediate => {
                             found(Found::CellSize)
                         }
+                        Some(19) if self.private.is_none() && !self.intermediate => {
+                            found(Found::ScreenChars)
+                        }
                         _ => {}
+                    }
+                    State::Ground
+                }
+                // `CSI ? 6 n` asks for the cursor page and where on it the cursor stands.
+                (State::Csi, b'n') => {
+                    if self.private == Some(b'?') && self.first == Some(6) && self.fields == 1 {
+                        found(Found::CursorPage);
                     }
                     State::Ground
                 }
@@ -170,9 +184,9 @@ impl Osc {
                     State::Ground
                 }
                 (State::Csi, 0x40..=0x7e) => State::Ground,
-                // A private marker or an intermediate makes another sequence.
+                // A private marker or an intermediate makes another sequence; its number counts too.
                 (State::Csi, b'<' | b'=' | b'>' | b'?') => {
-                    self.first = None;
+                    self.first = Some(0);
                     self.private = Some(byte);
                     State::Csi
                 }

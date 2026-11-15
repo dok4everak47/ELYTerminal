@@ -42,6 +42,12 @@ pub enum PtyEvent {
     CellSize,
     /// CSI > q: a program asks the terminal's name and version.
     Version,
+    /// CSI 19 t: a program asks the screen's size in characters.
+    ScreenChars,
+    /// CSI ? 6 n (DECXCPR): a program asks where the cursor stands, and on which page.
+    CursorPage,
+    /// CSI Ps $ p: a program asks whether an ANSI mode stands set.
+    Decrqm(u32),
     /// CSI ? 998 n: a program asks whether the view stands visible.
     Visible,
     /// CSI ? 2026 $ p: a program asks whether the terminal holds a batch of updates.

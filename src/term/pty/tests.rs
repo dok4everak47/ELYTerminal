@@ -76,7 +76,10 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 | PtyEvent::CellSize
                 | PtyEvent::Visible
                 | PtyEvent::SyncQuery
-                | PtyEvent::Version => {}
+                | PtyEvent::Version
+                | PtyEvent::ScreenChars
+                | PtyEvent::CursorPage
+                | PtyEvent::Decrqm(_) => {}
             }
         }
         (folders, marks, statuses, asks, said, success)

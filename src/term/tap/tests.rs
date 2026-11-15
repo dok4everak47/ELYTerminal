@@ -17,6 +17,8 @@ fn scan(chunks: &[&[u8]]) -> Vec<String> {
                 Found::Graphics(_) => "GRAPHICS".into(),
                 Found::CellSize => "CELLSIZE".into(),
                 Found::Version => "VERSION".into(),
+                Found::ScreenChars => "SCREENCHARS".into(),
+                Found::CursorPage => "CURSORPAGE".into(),
             })
         });
     }
@@ -253,7 +255,9 @@ fn yazi_transmits_and_the_terminal_anchors_it() {
         | Found::Push
         | Found::Pop
         | Found::CellSize
-        | Found::Version => {
+        | Found::Version
+        | Found::ScreenChars
+        | Found::CursorPage => {
             panic!("the tap claimed what the grid needs")
         }
     });
@@ -284,6 +288,28 @@ fn a_program_asking_the_cell_size_or_the_version_gets_a_reply() {
     // A plain `q` and a private 16 t are neither.
     assert!(scan(&[b"\x1b[q"]).is_empty());
     assert!(scan(&[b"\x1b[>16t"]).is_empty());
+}
+
+#[test]
+fn a_program_asking_the_screen_or_the_cursor_page_is_heard() {
+    assert_eq!(scan(&[b"\x1b[19t"]), ["SCREENCHARS"]);
+    assert_eq!(scan(&[b"\x1b[?6n"]), ["CURSORPAGE"]);
+    // A private 19 t is no screen size, and a plain 6 n asks for the cursor alone, which alacritty answers.
+    assert!(scan(&[b"\x1b[?19t"]).is_empty());
+    assert!(scan(&[b"\x1b[6n"]).is_empty());
+    assert!(scan(&[b"\x1b[?16n"]).is_empty());
+}
+
+#[test]
+fn reports_read_as_xterm_writes_them() {
+    assert_eq!(screen_chars(24, 80), b"\x1b[9;24;80t");
+    assert_eq!(cursor_page(2, 5), b"\x1b[?3;6;1R");
+    // A cursor scrolled above the screen names the first row.
+    assert_eq!(cursor_page(-4, 0), b"\x1b[?1;1;1R");
+    assert_eq!(decrqm(4, Some(true)), b"\x1b[4;1$y");
+    assert_eq!(decrqm(20, Some(false)), b"\x1b[20;2$y");
+    // A mode the terminal does not track reads as xterm's permanently reset.
+    assert_eq!(decrqm(7, None), b"\x1b[7;2$y");
 }
 
 /// DECSCUSR's space is an intermediate, so it is no version query: answering typed "nalnal".

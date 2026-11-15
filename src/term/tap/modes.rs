@@ -13,6 +13,8 @@ enum Csi {
     Bracket,
     Private,
     Dollar,
+    /// After `CSI Ps $`, an ANSI mode rather than a private one.
+    AnsiDollar,
 }
 
 /// The private modes a program sets: which mouse it reports, whether Backspace sends BS, and whether it wants to hear when the view hides.
@@ -45,6 +47,8 @@ pub(crate) struct News {
     pub sync: Option<bool>,
     /// `CSI ? 998 n`: a program asks whether the view stands visible now.
     pub asked: bool,
+    /// `CSI Ps $ p`: a program asks whether an ANSI mode is set, its number here.
+    pub decrqm: Option<u32>,
     /// `CSI ? 2026 $ p`: a program asks whether the terminal holds a batch of updates.
     pub sync_asked: bool,
 }
@@ -57,6 +61,11 @@ impl News {
             if events.unbounded_send(PtyEvent::Modes(flags)).is_err() {
                 log::debug!("pty {pid}: a mode change after its session closed");
             }
+        }
+        if let Some(mode) = self.decrqm
+            && events.unbounded_send(PtyEvent::Decrqm(mode)).is_err()
+        {
+            log::debug!("pty {pid}: a mode question after its session closed");
         }
         if let Some(open) = self.sync
             && events.unbounded_send(PtyEvent::Sync(open)).is_err()
@@ -109,7 +118,12 @@ impl Scanner {
                 (_, 0x1b) => Csi::Escape,
                 // Mid-sequence, C0 runs and DEL is skipped, as in vte.
                 (state, 0x00..=0x1f | 0x7f..=0xff) => state,
-                (Csi::Escape, b'[') => Csi::Bracket,
+                (Csi::Escape, b'[') => {
+                    self.params = vec![0];
+                    self.fields = 1;
+                    self.sub = false;
+                    Csi::Bracket
+                }
                 (Csi::Escape, b'c') => {
                     self.flags = Flags::default();
                     self.sync = false;
@@ -120,6 +134,23 @@ impl Scanner {
                     self.fields = 1;
                     self.sub = false;
                     Csi::Private
+                }
+                (Csi::Bracket, b'0'..=b'9') => {
+                    if !self.sub {
+                        let last = self.params.last_mut().expect("a parameter in progress");
+                        *last = last
+                            .saturating_mul(10)
+                            .saturating_add(u32::from(byte - b'0'));
+                    }
+                    Csi::Bracket
+                }
+                (Csi::Bracket, b':' | b';') if self.fields < PARAMS => {
+                    self.fields += 1;
+                    self.sub = byte == b':';
+                    if !self.sub {
+                        self.params.push(0);
+                    }
+                    Csi::Bracket
                 }
                 (Csi::Private, b'0'..=b'9') => {
                     if !self.sub {
@@ -153,10 +184,16 @@ impl Scanner {
                     news.asked |= self.params == [998];
                     Csi::Ground
                 }
-                // DECRQM: `CSI ? 2026 $ p` asks whether the terminal honors a batch.
+                // DECRQM: `CSI ? 2026 $ p` asks whether the terminal honors a batch, and
+                // `CSI Ps $ p` whether an ANSI mode stands set.
                 (Csi::Private, b'$') => Csi::Dollar,
+                (Csi::Bracket, b'$') => Csi::AnsiDollar,
                 (Csi::Dollar, b'p') => {
                     news.sync_asked |= self.params == [2026];
+                    Csi::Ground
+                }
+                (Csi::AnsiDollar, b'p') => {
+                    news.decrqm = self.params.first().copied();
                     Csi::Ground
                 }
                 _ => Csi::Ground,
@@ -188,4 +225,14 @@ pub(crate) fn sync_report(open: bool) -> &'static [u8] {
     } else {
         b"\x1b[?2026;2$y"
     }
+}
+
+/// The answer to `CSI Ps $ p`: `Pv` is 1 for a mode set, 2 for one reset, and 2 for every mode the
+/// terminal does not track, which xterm calls permanently reset.
+pub(crate) fn decrqm(mode: u32, set: Option<bool>) -> Vec<u8> {
+    let value = match set {
+        Some(true) => 1,
+        Some(false) | None => 2,
+    };
+    format!("\x1b[{mode};{value}$y").into_bytes()
 }

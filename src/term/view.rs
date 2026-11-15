@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{event::Event, grid::Dimensions, vte::ansi::CursorShape};
+use alacritty_terminal::{event::Event, grid::Dimensions, term::TermMode, vte::ansi::CursorShape};
 use ely_gpui_component::{
     forms::{Copy, Paste, SelectAll},
     theme::ActiveTheme,
@@ -306,6 +306,33 @@ impl TerminalView {
                 }
                 PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
                 PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
+                PtyEvent::ScreenChars => {
+                    let (rows, columns) = {
+                        let term = self.pty.term.lock();
+                        (term.screen_lines(), term.columns())
+                    };
+                    self.pty.write(tap::screen_chars(rows, columns));
+                }
+                PtyEvent::CursorPage => {
+                    let (row, column) = {
+                        let term = self.pty.term.lock();
+                        let at = term.grid().cursor.point;
+                        (at.line.0, at.column.0)
+                    };
+                    self.pty.write(tap::cursor_page(row, column));
+                }
+                PtyEvent::Decrqm(mode) => {
+                    let set = {
+                        let term = self.pty.term.lock();
+                        let modes = term.mode();
+                        match mode {
+                            4 => Some(modes.contains(TermMode::INSERT)),
+                            20 => Some(modes.contains(TermMode::LINE_FEED_NEW_LINE)),
+                            _ => None,
+                        }
+                    };
+                    self.pty.write(tap::decrqm(mode, set));
+                }
                 PtyEvent::Visible => self.pty.write(tap::visibility(self.visible())),
                 PtyEvent::SyncQuery => self.answered_2026(),
                 PtyEvent::Reset => {

@@ -169,3 +169,23 @@ fn mouse_modes_read_through_controls_as_the_parser_does() {
         "32 values hold"
     );
 }
+
+#[test]
+fn an_ansi_mode_query_names_its_mode_and_a_private_one_stays_a_sync_query() {
+    let mut modes = Scanner::default();
+    assert_eq!(modes.feed(b"\x1b[4$p").decrqm, Some(4), "insert");
+    assert_eq!(modes.feed(b"\x1b[20$p").decrqm, Some(20), "line feed");
+    assert_eq!(
+        modes.feed(b"\x1b[255$p").decrqm,
+        Some(255),
+        "a mode it does not track"
+    );
+    assert!(
+        modes.feed(b"\x1b[?2026$p").decrqm.is_none(),
+        "a private query is the batch's, not an ANSI mode's"
+    );
+    assert!(
+        !modes.feed(b"\x1b[4$p").sync_asked,
+        "an ANSI query asks no batch"
+    );
+}

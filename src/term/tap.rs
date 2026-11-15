@@ -145,6 +145,8 @@ fn report(
         }
         Found::CellSize => PtyEvent::CellSize,
         Found::Version => PtyEvent::Version,
+        Found::ScreenChars => PtyEvent::ScreenChars,
+        Found::CursorPage => PtyEvent::CursorPage,
         Found::Reset => {
             log::debug!("pty {pid}: a full reset");
             titles.reset();
@@ -320,5 +322,15 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) use modes::Scanner;
-pub(crate) use modes::{Flags, sync_report, visibility};
+pub(crate) use modes::{Flags, decrqm, sync_report, visibility};
 pub(crate) use scanner::{Found, Osc};
+
+/// The answer to `CSI 19 t`: the screen's size in characters, as xterm writes `CSI 9 t`.
+pub(crate) fn screen_chars(rows: usize, columns: usize) -> Vec<u8> {
+    format!("\x1b[9;{rows};{columns}t").into_bytes()
+}
+
+/// The answer to `CSI ? 6 n`, DECXCPR: the cursor's row and column, one-based, and page one.
+pub(crate) fn cursor_page(row: i32, column: usize) -> Vec<u8> {
+    format!("\x1b[?{};{};1R", row.max(0) + 1, column + 1).into_bytes()
+}
