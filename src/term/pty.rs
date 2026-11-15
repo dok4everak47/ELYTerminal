@@ -25,6 +25,8 @@ pub enum PtyEvent {
     Folder(PathBuf),
     /// The private modes a program set, as the tap follows them.
     Modes(Flags),
+    /// Mode 2026: a program began a batch of synchronized screen updates, or ended one.
+    Sync(bool),
     Mark(Mark),
     /// A program's status, OSC 7501.
     Status(Status),
@@ -42,6 +44,8 @@ pub enum PtyEvent {
     Version,
     /// CSI ? 998 n: a program asks whether the view stands visible.
     Visible,
+    /// CSI ? 2026 $ p: a program asks whether the terminal holds a batch of updates.
+    SyncQuery,
 }
 
 /// Hands the grid's events to the session; `pid` names the program in logs.

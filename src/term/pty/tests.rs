@@ -71,9 +71,11 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 PtyEvent::Term(Event::Exit) => break,
                 PtyEvent::Term(_)
                 | PtyEvent::Modes(_)
+                | PtyEvent::Sync(_)
                 | PtyEvent::Graphics(_)
                 | PtyEvent::CellSize
                 | PtyEvent::Visible
+                | PtyEvent::SyncQuery
                 | PtyEvent::Version => {}
             }
         }

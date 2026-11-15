@@ -320,5 +320,5 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) use modes::Scanner;
-pub(crate) use modes::{Flags, visibility};
+pub(crate) use modes::{Flags, sync_report, visibility};
 pub(crate) use scanner::{Found, Osc};

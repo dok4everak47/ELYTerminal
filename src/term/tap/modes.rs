@@ -12,6 +12,7 @@ enum Csi {
     Escape,
     Bracket,
     Private,
+    Dollar,
 }
 
 /// The private modes a program sets: which mouse it reports, whether Backspace sends BS, and whether it wants to hear when the view hides.
@@ -40,12 +41,16 @@ impl Flags {
 pub(crate) struct News {
     /// The modes, when a sequence changed one.
     pub modes: Option<Flags>,
+    /// Mode 2026, when a program began a batch of synchronized updates or ended one.
+    pub sync: Option<bool>,
     /// `CSI ? 998 n`: a program asks whether the view stands visible now.
     pub asked: bool,
+    /// `CSI ? 2026 $ p`: a program asks whether the terminal holds a batch of updates.
+    pub sync_asked: bool,
 }
 
 impl News {
-    /// Tells the view what a read changed: the modes, and the query that asks for a report now.
+    /// Tells the view what a read changed: the modes, a batch of updates, and a report asked for now.
     pub(super) fn send(self, events: &UnboundedSender<PtyEvent>, pid: u32) {
         if let Some(flags) = self.modes {
             log::info!("pty {pid}: modes {flags:?}");
@@ -53,8 +58,16 @@ impl News {
                 log::debug!("pty {pid}: a mode change after its session closed");
             }
         }
+        if let Some(open) = self.sync
+            && events.unbounded_send(PtyEvent::Sync(open)).is_err()
+        {
+            log::debug!("pty {pid}: a batch change after its session closed");
+        }
         if self.asked && events.unbounded_send(PtyEvent::Visible).is_err() {
             log::debug!("pty {pid}: a visibility query after its session closed");
+        }
+        if self.sync_asked && events.unbounded_send(PtyEvent::SyncQuery).is_err() {
+            log::debug!("pty {pid}: a 2026 query after its session closed");
         }
     }
 }
@@ -68,6 +81,8 @@ pub(crate) struct Scanner {
     fields: usize,
     /// Past a `:`, whose subparameters the parser's mode sets skip.
     sub: bool,
+    /// Mode 2026: a program holds its screen updates for one batch.
+    sync: bool,
     pub(super) flags: Flags,
 }
 
@@ -75,6 +90,7 @@ impl Scanner {
     /// The modes after `bytes`, when a sequence changed one, and whether it asked for a report.
     pub fn feed(&mut self, bytes: &[u8]) -> News {
         let was = self.flags;
+        let open = self.sync;
         let mut news = News::default();
         let mut rest = bytes;
         while !rest.is_empty() {
@@ -96,6 +112,7 @@ impl Scanner {
                 (Csi::Escape, b'[') => Csi::Bracket,
                 (Csi::Escape, b'c') => {
                     self.flags = Flags::default();
+                    self.sync = false;
                     Csi::Ground
                 }
                 (Csi::Bracket, b'?') => {
@@ -123,7 +140,11 @@ impl Scanner {
                 }
                 (Csi::Private, b'h' | b'l') => {
                     for &mode in &self.params {
-                        self.flags.apply(mode, byte == b'h');
+                        if mode == 2026 {
+                            self.sync = byte == b'h';
+                        } else {
+                            self.flags.apply(mode, byte == b'h');
+                        }
                     }
                     Csi::Ground
                 }
@@ -132,11 +153,20 @@ impl Scanner {
                     news.asked |= self.params == [998];
                     Csi::Ground
                 }
+                // DECRQM: `CSI ? 2026 $ p` asks whether the terminal honors a batch.
+                (Csi::Private, b'$') => Csi::Dollar,
+                (Csi::Dollar, b'p') => {
+                    news.sync_asked |= self.params == [2026];
+                    Csi::Ground
+                }
                 _ => Csi::Ground,
             };
         }
         if self.flags != was {
             news.modes = Some(self.flags);
+        }
+        if self.sync != open {
+            news.sync = Some(self.sync);
         }
         news
     }
@@ -148,5 +178,14 @@ pub(crate) fn visibility(shown: bool) -> &'static [u8] {
         b"\x1b[?999;1n"
     } else {
         b"\x1b[?999;2n"
+    }
+}
+
+/// The answer to `CSI ? 2026 $ p`, as DECRQM reads it: 1 while a batch stands, 2 when none does.
+pub(crate) fn sync_report(open: bool) -> &'static [u8] {
+    if open {
+        b"\x1b[?2026;1$y"
+    } else {
+        b"\x1b[?2026;2$y"
     }
 }

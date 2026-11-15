@@ -1,4 +1,10 @@
-use std::{collections::HashSet, path::PathBuf, process::ExitStatus, rc::Rc, time::Duration};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    process::ExitStatus,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use alacritty_terminal::{event::Event, grid::Dimensions, vte::ansi::CursorShape};
 use ely_gpui_component::{
@@ -31,10 +37,12 @@ use super::{
     tap::{self, Flags},
     zoom,
 };
+mod blink;
 pub(crate) mod clipboard;
 mod consent;
 mod paste;
 mod presence;
+mod sync;
 
 use crate::{settings::SettingsStore, themes, wallpaper};
 
@@ -108,6 +116,8 @@ pub struct TerminalView {
     cell: (u16, u16),
     /// The last frame's buffer, reused when its paint is done to skip a fresh heap allocation.
     last_frame: Option<Rc<Frame>>,
+    /// Mode 2026: the moment the batch a program holds its screen updates for began.
+    batching: Option<Instant>,
     /// Focused in an active window, as the program last heard.
     focused: bool,
     blinking: bool,
@@ -173,6 +183,7 @@ impl TerminalView {
             reported: false,
             cell: (8, 16),
             last_frame: None,
+            batching: None,
             focused: false,
             blinking: false,
             shown: true,
@@ -231,23 +242,6 @@ impl TerminalView {
         })
     }
 
-    fn blink(cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |view, cx| {
-            loop {
-                cx.background_executor().timer(BLINK).await;
-                let ticked = view.update(cx, |view, cx| {
-                    if view.blinking {
-                        view.shown = !view.shown;
-                        cx.notify();
-                    }
-                });
-                if ticked.is_err() {
-                    break;
-                }
-            }
-        })
-    }
-
     /// Fits the grid to `columns` by `lines`; true when the size changed.
     pub(super) fn fit(&mut self, columns: usize, lines: usize, cx: &mut Context<Self>) -> bool {
         let fitted = fit(columns, lines, self.cell);
@@ -274,6 +268,7 @@ impl TerminalView {
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
                 PtyEvent::Modes(flags) => self.modes_changed(flags, cx),
+                PtyEvent::Sync(open) => self.batched(open, cx),
                 // D ends the command: the shell reads no line, though a shell sending no C never said it ran one.
                 PtyEvent::Mark(Mark::Done(status)) => {
                     self.shell = self.shell.done();
@@ -312,6 +307,7 @@ impl TerminalView {
                 PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
                 PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
                 PtyEvent::Visible => self.pty.write(tap::visibility(self.visible())),
+                PtyEvent::SyncQuery => self.answered_2026(),
                 PtyEvent::Reset => {
                     self.records.reset();
                     self.graphics.reset();
@@ -329,7 +325,10 @@ impl TerminalView {
         if drawn && self.finder.is_some() {
             self.search(false, cx);
         }
-        cx.notify();
+        // A batch holds the screen, mode 2026, until the program ends it.
+        if self.batching.is_none() {
+            cx.notify();
+        }
     }
 
     fn term_event(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -360,7 +359,7 @@ impl TerminalView {
                 let size = fit(self.size.0, self.size.1, self.cell);
                 self.pty.write(reply(size).into_bytes());
             }
-            Event::PtyWrite(text) => self.pty.write(text.into_bytes()),
+            Event::PtyWrite(text) => self.forward(text),
             Event::ChildExit(status) => cx.emit(TerminalEvent::Exited(status)),
             Event::Exit => log::debug!("terminal {}: the grid closed", self.pty.pid),
         }
@@ -378,15 +377,17 @@ impl Render for TerminalView {
         let lit = self.finder.as_ref().map_or_else(Vec::new, |finder| {
             finder.lit(&term, cx.theme().colors.warning)
         });
-        let shown = self
-            .last_frame
-            .take()
-            .and_then(|frame| Rc::try_unwrap(frame).ok())
-            .map(|mut frame| {
-                frame_into(&term, &ink, &lit, &mut frame);
-                Rc::new(frame)
-            })
-            .unwrap_or_else(|| Rc::new(frame(&term, &ink, &lit)));
+        // A batch of updates holds the last complete frame, mode 2026, until the program ends it.
+        let shown = match (self.batching.is_some(), self.last_frame.take()) {
+            (true, Some(held)) => held,
+            (_, buffered) => buffered
+                .and_then(|frame| Rc::try_unwrap(frame).ok())
+                .map(|mut frame| {
+                    frame_into(&term, &ink, &lit, &mut frame);
+                    Rc::new(frame)
+                })
+                .unwrap_or_else(|| Rc::new(frame(&term, &ink, &lit))),
+        };
         self.last_frame = Some(shown.clone());
         let blinks = term.cursor_style().blinking;
         let span = Span::of(&term);
