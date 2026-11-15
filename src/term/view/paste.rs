@@ -29,6 +29,14 @@ fn endings(text: &str) -> usize {
 impl TerminalView {
     /// Pastes `text`, or asks first when the program would read its line endings as commands.
     pub(crate) fn ask_paste(&mut self, text: &str, cx: &mut Context<Self>) {
+        // One question at a time: a second paste is dropped whether or not it would have needed one.
+        if self.paste.is_some() {
+            log::debug!(
+                "terminal {}: a paste asked over one already asked",
+                self.pty.pid
+            );
+            return;
+        }
         let bracketed = self
             .pty
             .term
@@ -39,13 +47,6 @@ impl TerminalView {
         let lines = endings(text);
         if bracketed || lines == 0 {
             self.paste_text(text, cx);
-            return;
-        }
-        if self.paste.is_some() {
-            log::debug!(
-                "terminal {}: a paste asked over one already asked",
-                self.pty.pid
-            );
             return;
         }
         log::info!(
