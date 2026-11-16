@@ -419,3 +419,7 @@ Each task gets at most three codex rounds. Each round: the commit, the verdict, 
 
 - Round 1, 85cc4b7: the board still called these eight open, and the code said otherwise for seven of them. Read against their entries, not built anew: T69 PASS, T74 PASS, T80 PASS, T81 PASS, T82 PASS, T83 FAIL, T84 PASS, T85 PASS. T83's finding: the guard against a paste already asked sat after the fast path a bracketed or line-less paste takes, so that second paste went to the program while the first one's question stood on the screen.
 - Round 2, 927e39b: PASS. The guard comes first, so one question at a time holds whatever the text is.
+
+## T88
+
+- Round 1, dc3c7b9: FAIL on the entry, not the code. The delete handling already reads every letter the entry lists, and more: `c`/`C` take the placements the cursor covers and `p`/`P`/`q`/`Q` the placement `p=` names, with tests at `src/term/graphics/tests/delete.rs:66,82,96`. The entry had called `c` and `p` letters the terminal cannot do, which is no longer true, so the entry says what the code does now. The refusal it does keep — `x`, `y`, `z`, `f` and a delete with no `d=` — was already tested.
