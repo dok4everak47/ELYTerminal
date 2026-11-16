@@ -262,7 +262,12 @@ impl TerminalView {
             );
             return;
         }
-        if window.is_fullscreen() || window.is_maximized() {
+        // Full screen and maximized are gpui's own answers; a window that fills the display is
+        // tiled or snapped, and its size is the window manager's too.
+        let fills = window
+            .display(cx)
+            .is_some_and(|display| display.visible_bounds().size == window.bounds().size);
+        if window.is_fullscreen() || window.is_maximized() || fills {
             log::debug!(
                 "terminal {}: a program asked for {columns} by {rows} cells while the window manager owns the size",
                 self.pty.pid
