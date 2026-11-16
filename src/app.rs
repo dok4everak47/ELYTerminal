@@ -66,6 +66,17 @@ pub fn start(cx: &mut App) -> anyhow::Result<()> {
     localhost::init(cx);
     updates::start(cx);
     ShellIntegration::init(cx)?;
+    // TermiNai's own terminfo, so a program that asks for it by name finds it.
+    if let Some(folder) = SettingsStore::folder(cx) {
+        match crate::term::terminfo::install(folder) {
+            Ok(terminfo) => {
+                // SAFETY: this runs before any thread of the app, and the variable is this process's.
+                unsafe { std::env::set_var("TERMINFO", &terminfo) };
+                log::info!("terminfo: {}", terminfo.display());
+            }
+            Err(error) => log::warn!("terminfo: no entry written: {error}"),
+        }
+    }
     input::bind_keys(cx);
     workspace::bind_keys(cx);
     about::init(cx);

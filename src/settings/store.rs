@@ -31,6 +31,11 @@ impl SettingsStore {
         Ok(())
     }
 
+    /// The folder the app keeps its files in, beside `settings.json`.
+    pub fn folder(cx: &App) -> Option<&std::path::Path> {
+        cx.global::<Self>().path.parent()
+    }
+
     pub fn get(cx: &App) -> &Settings {
         &cx.global::<Self>().settings
     }

@@ -30,6 +30,7 @@ mod scrollbar;
 pub mod shell;
 pub(crate) mod status;
 mod tap;
+pub(crate) mod terminfo;
 mod titles;
 mod unix;
 pub(crate) mod view;
