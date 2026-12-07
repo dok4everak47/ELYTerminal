@@ -15,6 +15,7 @@ use ely_gpui_component::{
 pub(crate) mod diff;
 pub mod panel;
 mod summary;
+pub(crate) mod worktree;
 
 pub use diff::diff;
 pub use summary::{Summary, summary};

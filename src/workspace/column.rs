@@ -3,6 +3,7 @@ use std::{collections::HashSet, path::Path, time::Instant};
 use ely_gpui_component::{
     buttons::{ButtonVariant, IconButton, SegmentedControl},
     lists::List,
+    menus::{Menu, MenuItem, OverflowMenu},
     primitives::IconName,
     theme::{ActiveTheme, ControlSize, TextSize},
     typography::Caption,
@@ -12,14 +13,16 @@ use gpui::{
     StyleRefinement, black, div, prelude::*,
 };
 
-use super::Workspace;
+use super::{NewSession, Workspace};
 use crate::{
     sessions::{
         Session,
         groups::{self, Folded},
         row::{self, Renaming},
     },
+    settings::window::OpenSettings,
     settings::{PanelTab, Settings, SettingsStore},
+    worktree::NewWorktree,
 };
 
 /// A header button that hides or shows a column, saved.
@@ -35,6 +38,56 @@ pub fn column_toggle(
         .size(ControlSize::Sm)
         .tooltip(tip)
         .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle(flip, cx)))
+}
+
+/// The header's new-session button and its menu of ways to open one.
+pub fn sessions_actions(workspace: &Entity<Workspace>) -> impl IntoElement {
+    let menu = Menu::new()
+        .item(
+            MenuItem::new("New Session")
+                .on_click(|window, cx| window.dispatch_action(Box::new(NewSession), cx)),
+        )
+        .item(
+            MenuItem::new("New Work Tree…")
+                .on_click(|window, cx| window.dispatch_action(Box::new(NewWorktree), cx)),
+        );
+    let more = OverflowMenu::new("sessions-menu", menu).tooltip("Sessions");
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(new_session(workspace))
+        .child(more)
+}
+
+/// The header's new-session button.
+fn new_session(workspace: &Entity<Workspace>) -> IconButton {
+    let workspace = workspace.clone();
+    IconButton::new("new-session", IconName::Plus)
+        .variant(ButtonVariant::Ghost)
+        .size(ControlSize::Sm)
+        .tooltip("New session")
+        .on_click(move |_, window, cx| {
+            workspace.update(cx, |this, cx| this.new_session(window, cx))
+        })
+}
+
+/// The header's last controls: the right column's toggle, then a gear where no menu bar opens Settings.
+pub fn header_end(right: IconButton) -> AnyElement {
+    let gear = (!cfg!(target_os = "macos")).then(|| {
+        IconButton::new("open-settings", IconName::Settings)
+            .variant(ButtonVariant::Ghost)
+            .size(ControlSize::Sm)
+            .tooltip("Settings")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(right)
+        .children(gear)
+        .into_any_element()
 }
 
 /// What the sessions column shows: the sessions, the one shown, and how their rows look.
@@ -241,4 +294,28 @@ pub(crate) fn panel_body(this: &Workspace, tab: PanelTab) -> Vec<AnyElement> {
             .into_any_element(),
     );
     children
+}
+
+impl Workspace {
+    /// Shows or hides a side column, as the settings keep it.
+    pub(super) fn toggle(&mut self, flip: fn(&mut Settings), cx: &mut Context<Self>) {
+        match SettingsStore::update(cx, flip) {
+            Ok(()) => {
+                let settings = SettingsStore::get(cx);
+                if !settings.show_sessions {
+                    // A row leaves the tree under the pointer; its chip goes with it.
+                    for session in &mut self.sessions {
+                        session.hovered = false;
+                    }
+                }
+                let shown = |on: bool| if on { "shown" } else { "hidden" };
+                log::info!(
+                    "app: sessions {}, right column {}",
+                    shown(settings.show_sessions),
+                    shown(settings.show_panel)
+                );
+            }
+            Err(error) => log::error!("app: the columns stay: {error:#}"),
+        }
+    }
 }

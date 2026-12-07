@@ -32,7 +32,10 @@ pub fn kind(event: &TerminalEvent) -> Option<Kind> {
             Kind::Command
         }),
         TerminalEvent::Exited(_) => Some(Kind::Exit),
-        TerminalEvent::Title(_) | TerminalEvent::Shows(_) | TerminalEvent::Agent(_) => None,
+        TerminalEvent::Title(_)
+        | TerminalEvent::Shows(_)
+        | TerminalEvent::Agent(_)
+        | TerminalEvent::Resume(_) => None,
     }
 }
 
@@ -134,7 +137,8 @@ impl ActivityWindow {
 }
 
 impl Render for ActivityWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        crate::ui::apply(window, cx);
         view::render(self.span, cx)
     }
 }

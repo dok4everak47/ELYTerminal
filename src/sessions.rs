@@ -41,6 +41,8 @@ pub struct Session {
     pub reports: bool,
     /// A bell rang while it was hidden.
     pub bell: bool,
+    /// The command a program asked to be resumed with, while it runs.
+    pub resume: Option<crate::term::resume::Report>,
     /// It finished while another session was shown.
     pub unseen: bool,
     /// When it finished unseen.

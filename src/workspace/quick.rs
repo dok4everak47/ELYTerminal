@@ -111,6 +111,7 @@ impl Workspace {
             return vec![self.mission_overlay(cx).into_any_element()];
         }
         let mut panels: Vec<gpui::AnyElement> = panel(self, cx).into_iter().collect();
+        panels.extend(super::peek::panel(self, cx));
         panels.extend(self.clipboard_ask(cx));
         panels
     }

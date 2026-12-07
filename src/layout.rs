@@ -88,7 +88,8 @@ fn set(cx: &mut App, change: String, edit: impl FnOnce(&mut Settings)) {
 }
 
 impl Render for LayoutWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        crate::ui::apply(window, cx);
         let this = cx.entity();
         let settings = SettingsStore::get(cx).clone();
         let sessions = Switch::new("layout-sessions", settings.show_sessions).on_change({

@@ -5,27 +5,27 @@ use std::{
 };
 
 use ely_gpui_component::{
-    buttons::{ButtonVariant, IconButton},
     menus::{ContextMenu, Menu},
     primitives::{FocusScope, IconName},
     shell::{ColumnShell, ResizeBorder, ShellColumn},
-    theme::{ActiveTheme, ControlSize, Theme},
+    theme::{ActiveTheme, Theme},
 };
 use gpui::{
-    Action, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled, Subscription, Task,
     Window, actions, div, prelude::FluentBuilder,
 };
 
 use crate::{
-    blocks::Blocks,
+    blocks::{Blocks, BlocksEvent},
     blur::Blur,
     environment::EnvironmentPanel,
     files::Files,
     git::panel::{Acted, GitPanel},
+    launcher::{Launcher, OpenFolder},
     memory::Memory,
     menus,
-    palette::{Palette, TogglePalette},
+    palette::{Palette, ShowSession, TogglePalette},
     ports::Ports,
     review::Review,
     sessions::{
@@ -33,24 +33,33 @@ use crate::{
         groups::Folded,
         row::{self, Renaming},
     },
-    settings::{Settings, SettingsStore, window::OpenSettings},
+    settings::SettingsStore,
     wallpaper::{self, Wallpaper},
+    worktree::{NewWorktree, Worktree, WorktreeEvent},
 };
 
 mod asks;
+mod blocks;
 mod column;
 mod events;
 mod focus;
+mod herdr;
 pub(crate) mod kept;
 mod keys;
 mod mission;
+mod open;
+mod palette;
+mod park;
+mod peek;
 mod quick;
 mod quit;
 mod sessions;
 pub(crate) mod sigil;
 mod ticking;
+mod title;
 mod trees;
 mod widths;
+mod worktree;
 
 use column::column_toggle;
 pub use keys::bind_keys;
@@ -68,6 +77,7 @@ actions!(
         LastSession,
         ToggleMission,
         CloseMission,
+        NextWaiting,
         ToggleQuick,
         NextWorktree,
         PreviousWorktree
@@ -105,6 +115,10 @@ pub struct Workspace {
     files: Entity<Files>,
     git: Entity<GitPanel>,
     palette: Entity<Palette>,
+    /// The overlay that opens a session where the owner says.
+    launcher: Entity<Launcher>,
+    /// The overlay that makes a work tree.
+    worktree: Entity<Worktree>,
     blocks: Entity<Blocks>,
     /// What of the user's is listening.
     ports: Entity<Ports>,
@@ -125,6 +139,9 @@ pub struct Workspace {
     /// The session whose menu the request opens, the request's number, and where it opens.
     menu: Option<(usize, u64, Point<Pixels>)>,
     menu_seq: u64,
+    /// The command block whose menu is open, the request's number, and where it opens.
+    block_menu: Option<(u64, crate::term::Block, u64, Point<Pixels>)>,
+    block_seq: u64,
     /// The session whose title a field stands in for, while it does.
     rename: Option<Renaming>,
     /// True while the quit confirmation is showing, so a press quits.
@@ -132,6 +149,12 @@ pub struct Workspace {
     /// Mission Control shows over the window, which the key toggles, and holds the keys while it does.
     mission: bool,
     mission_focus: FocusHandle,
+    /// The sessions taken out of the column, their programs still running.
+    parked: Vec<Session>,
+    /// The session a peek shows, and what redraws it, while one stands.
+    peeked: Option<peek::Peeked>,
+    /// The peek's own focus, so Escape closes it and the program behind hears nothing.
+    peek_focus: FocusHandle,
     /// The quick terminal's own session, which no column lists, and whether it shows.
     quick: Option<Session>,
     quick_open: bool,
@@ -139,6 +162,10 @@ pub struct Workspace {
     ticking: Option<(Duration, Task<()>)>,
     _settings: Subscription,
     _acted: Subscription,
+    _launched: Subscription,
+    _blocks: Subscription,
+    _worktree: Subscription,
+    worktree_task: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -152,6 +179,28 @@ impl Workspace {
         let root = kept::root(&started);
         let git = cx.new(|cx| GitPanel::new(root.clone(), window, cx));
         let palette = cx.new(|cx| Palette::new(window, cx));
+        let launcher = cx.new(|cx| Launcher::new(window, cx));
+        let blocks = cx.new(|cx| Blocks::new(window, cx));
+        let worktree = cx.new(|cx| Worktree::new(window, cx));
+        let made = cx.subscribe_in(
+            &worktree,
+            window,
+            |this, _, event: &WorktreeEvent, window, cx| {
+                let WorktreeEvent::Create {
+                    root,
+                    branch,
+                    folder,
+                } = event;
+                this.make_worktree(root.clone(), branch.clone(), folder.clone(), window, cx);
+            },
+        );
+        let blocks_menu = cx.subscribe(&blocks, |this, _, event: &BlocksEvent, cx| {
+            let BlocksEvent::Menu { session, block, at } = event;
+            this.block_seq += 1;
+            this.block_menu = Some((*session, block.clone(), this.block_seq, *at));
+            cx.notify();
+        });
+        let launched = Self::watch(&launcher, window, cx);
         // A change the Git panel made shows in Files' marks too.
         let acted = cx.subscribe(&git, |this, _, _: &Acted, cx| {
             let folder = this.sessions[this.active].folder.clone();
@@ -167,7 +216,9 @@ impl Workspace {
             files: cx.new(|_| Files::new(root)),
             git,
             palette,
-            blocks: cx.new(|cx| Blocks::new(window, cx)),
+            launcher,
+            blocks,
+            worktree,
             ports: cx.new(|cx| Ports::new(window, cx)),
             review: cx.new(|_| Review::default()),
             memory: cx.new(|_| Memory::default()),
@@ -178,10 +229,15 @@ impl Workspace {
             folded: Folded::default(),
             menu: None,
             menu_seq: 0,
+            block_menu: None,
+            block_seq: 0,
             rename: None,
             quit_requested: false,
             mission: false,
             mission_focus: cx.focus_handle(),
+            parked: Vec::new(),
+            peeked: None,
+            peek_focus: cx.focus_handle(),
             quick: None,
             quick_open: false,
             ticking: None,
@@ -192,6 +248,10 @@ impl Workspace {
                 cx.notify();
             }),
             _acted: acted,
+            _launched: launched,
+            _blocks: blocks_menu,
+            _worktree: made,
+            worktree_task: None,
         };
         workspace.open(started, window, cx);
         let active = active.min(workspace.sessions.len() - 1);
@@ -222,48 +282,12 @@ impl Workspace {
         log::info!("app: {}'s sessions {state}", root.display());
         cx.notify();
     }
-
-    /// The shown session's title, or the app's name while its program names none.
-    fn title(&self, cx: &App) -> String {
-        self.sessions.get(self.active).map_or_else(
-            || TITLE.to_string(),
-            |session| session.display_title(cx).to_string(),
-        )
-    }
-
-    fn retitle(&self, window: &mut Window, cx: &App) {
-        let title = self.title(cx);
-        if window.window_title() != title {
-            log::debug!("app: the title is {title:?}");
-            window.set_window_title(&title);
-        }
-    }
-
-    /// Shows or hides a side column, as the settings keep it.
-    fn toggle(&mut self, flip: fn(&mut Settings), cx: &mut Context<Self>) {
-        match SettingsStore::update(cx, flip) {
-            Ok(()) => {
-                let settings = SettingsStore::get(cx);
-                if !settings.show_sessions {
-                    // A row leaves the tree under the pointer; its chip goes with it.
-                    for session in &mut self.sessions {
-                        session.hovered = false;
-                    }
-                }
-                let shown = |on: bool| if on { "shown" } else { "hidden" };
-                log::info!(
-                    "app: sessions {}, right column {}",
-                    shown(settings.show_sessions),
-                    shown(settings.show_panel)
-                );
-            }
-            Err(error) => log::error!("app: the columns stay: {error:#}"),
-        }
-    }
 }
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::apply(window, cx);
+        self.forget_closed_peek(cx);
         self.background.fit(window);
         self.wallpaper.settle(window, cx);
         let now = Instant::now();
@@ -301,20 +325,7 @@ impl Render for Workspace {
             tip(settings.show_panel, "Git and Files"),
             |settings| settings.show_panel = !settings.show_panel,
         );
-        // No menu bar off macOS: a gear opens Settings. A narrow header clips its end, so the gear goes first.
-        let gear = (!cfg!(target_os = "macos")).then(|| {
-            IconButton::new("open-settings", IconName::Settings)
-                .variant(ButtonVariant::Ghost)
-                .size(ControlSize::Sm)
-                .tooltip("Settings")
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))
-        });
-        let end = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(right)
-            .children(gear);
+        let end = column::header_end(right);
         let mut shell = ColumnShell::new("workspace").glass();
         let shown = self
             .sessions
@@ -341,16 +352,7 @@ impl Render for Workspace {
                 },
                 cx,
             );
-            let new = IconButton::new("new-session", IconName::Plus)
-                .variant(ButtonVariant::Ghost)
-                .size(ControlSize::Sm)
-                .tooltip("New session")
-                .on_click({
-                    let workspace = workspace.clone();
-                    move |_, window, cx| {
-                        workspace.update(cx, |this, cx| this.new_session(window, cx))
-                    }
-                });
+            let new = column::sessions_actions(&workspace);
             // Narrow, the header keeps its toggle and action; the sigil needs room of its own.
             let leading = if sigil_shown {
                 div()
@@ -407,10 +409,12 @@ impl Render for Workspace {
                 self.sessions.len(),
                 self.movable(index, -1),
                 self.movable(index, 1),
+                herdr::shown(&self.sessions[index].terminal, cx),
             ),
             None => Menu::new(),
         };
         let request = self.menu.map(|(_, seq, at)| (seq, at));
+        let (block_request, block_choices) = self.block_choices(cx);
         let dark = cx.theme().is_dark();
         // The image lies under every column, clipped to the window, behind the grid's text too.
         let shell = div()
@@ -458,10 +462,21 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, tree: &SelectWorktree, window, cx| {
                 this.select_worktree(tree.0, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
-                this.palette
-                    .update(cx, |palette, cx| palette.toggle(window, cx))
+            .on_action(
+                cx.listener(|this, _: &TogglePalette, window, cx| this.open_palette(window, cx)),
+            )
+            .on_action(cx.listener(|this, shown: &ShowSession, window, cx| {
+                this.show_session(shown.0, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &NextWaiting, window, cx| this.next_waiting(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &OpenFolder, window, cx| this.open_launcher(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &NewWorktree, window, cx| this.open_worktree(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleQuick, w, cx| this.toggle_quick(w, cx)))
             .on_action(cx.listener(|this, _: &ToggleMission, w, cx| this.toggle_mission(w, cx)))
             .on_action(cx.listener(|this, _: &CloseMission, w, cx| this.close_mission(w, cx)))
@@ -474,14 +489,21 @@ impl Render for Workspace {
                     .when(self.background.see_through(), ResizeBorder::glass)
                     .child(
                         FocusScope::new(&self.focus).root().size_full().child(
-                            ContextMenu::new("session-menu", menu)
-                                .manual(request)
+                            ContextMenu::new("block-menu", block_choices)
+                                .manual(block_request)
                                 .size_full()
-                                .child(shell),
+                                .child(
+                                    ContextMenu::new("session-menu", menu)
+                                        .manual(request)
+                                        .size_full()
+                                        .child(shell),
+                                ),
                         ),
                     ),
             )
             .children(self.overlays(cx))
+            .child(self.launcher.clone())
+            .child(self.worktree.clone())
             .child(self.palette.clone())
     }
 }

@@ -17,6 +17,7 @@ pub fn menu(
     count: usize,
     up: bool,
     down: bool,
+    herdr: bool,
 ) -> Menu {
     let rename = workspace.clone();
     let upwards = workspace.clone();
@@ -24,6 +25,10 @@ pub fn menu(
     let others = workspace.clone();
     let close = workspace.clone();
     let pinner = workspace.clone();
+    let here = workspace.clone();
+    let folder = session.folder.clone();
+    let with = workspace.clone();
+    let with_folder = session.folder.clone();
     let mut colors = Menu::new().item(
         MenuItem::radio("None", session.accent.is_none()).on_click(wearing(workspace, pid, None)),
     );
@@ -37,7 +42,56 @@ pub fn menu(
         );
     }
     let pinned = session.pinned;
-    Menu::new()
+    let follower = workspace.clone();
+    let peeker = workspace.clone();
+    let parker = workspace.clone();
+    let mut menu = Menu::new().item(
+        MenuItem::new("New Session Here")
+            .icon(IconName::Plus)
+            .on_click(move |window, cx| {
+                let folder = folder.clone();
+                here.update(cx, |this, cx| this.new_session_here(folder, window, cx));
+            }),
+    );
+    let agents = crate::launcher::installed();
+    if !agents.is_empty() {
+        let mut open_with = Menu::new();
+        for &(name, program) in agents {
+            let this = with.clone();
+            let folder = with_folder.clone();
+            open_with = open_with.item(MenuItem::new(name).on_click(move |window, cx| {
+                this.update(cx, |this, cx| {
+                    this.open_agent(folder.clone(), program, window, cx)
+                });
+            }));
+        }
+        menu = menu.item(MenuItem::submenu("Open With", open_with).icon(IconName::Bot));
+    }
+    if herdr {
+        let follower = follower.clone();
+        menu = menu.item(
+            MenuItem::new("Show in herdr")
+                .icon(IconName::ExternalLink)
+                .on_click(move |_, cx| {
+                    follower.update(cx, |this, cx| this.focus_herdr(pid, cx));
+                }),
+        );
+    }
+    menu = menu.item(
+        MenuItem::new("Park")
+            .icon(IconName::Archive)
+            .on_click(move |window, cx| {
+                parker.update(cx, |this, cx| this.park(pid, window, cx));
+            }),
+    );
+    menu = menu.item(
+        MenuItem::new("Peek")
+            .icon(IconName::Eye)
+            .on_click(move |window, cx| {
+                peeker.update(cx, |this, cx| this.peek(pid, window, cx));
+            }),
+    );
+    menu.separator()
         .item(
             MenuItem::new(if pinned { "Unpin" } else { "Pin" })
                 .icon(if pinned {

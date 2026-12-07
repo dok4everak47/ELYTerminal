@@ -49,19 +49,37 @@ impl Workspace {
         {
             self.add(pty, events, launch, window, cx);
             if let Some(kept) = kept {
-                self.restore(kept);
+                self.restore(kept, cx);
             }
         }
     }
 
-    /// Gives the last session the name, accent and pin the settings kept.
-    fn restore(&mut self, kept: KeptSession) {
+    /// Gives the last session the name, accent and pin the settings kept, and resumes its program.
+    fn restore(&mut self, kept: KeptSession, cx: &mut Context<Self>) {
         let Some(session) = self.sessions.last_mut() else {
             return;
         };
         session.custom = kept.title;
         session.accent = kept.accent;
         session.pinned = kept.pinned;
+        let Some(report) = kept.resume else {
+            return;
+        };
+        if let Some(cwd) = &report.cwd
+            && !std::path::Path::new(cwd).is_dir()
+        {
+            log::warn!("app: {cwd} is no folder, so the resume command's cd will fail");
+        }
+        let command = crate::term::resume::command(&report, session.terminal.read(cx).quote());
+        log::info!(
+            "app: resumes {} arguments in {:?}",
+            report.argv.len(),
+            report.cwd
+        );
+        session
+            .terminal
+            .update(cx, |view, _| view.resume_with(report.clone(), command));
+        session.resume = Some(report);
     }
 
     /// Keeps the open sessions, the shown one and its folder once they rest.
@@ -94,6 +112,7 @@ impl Workspace {
                 title: session.custom.clone(),
                 accent: session.accent,
                 pinned: session.pinned,
+                resume: session.resume.clone(),
             });
         }
         let shown = self

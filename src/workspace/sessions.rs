@@ -9,11 +9,7 @@ use super::Workspace;
 use crate::{
     sessions::{Accent, Session, after_close, groups, row::Renaming},
     settings::{SettingsStore, StartIn},
-    term::{
-        Events, Launch, Pty, TerminalView, config,
-        shell::{ShellIntegration, launch},
-        spawn,
-    },
+    term::{Events, Launch, Pty, TerminalView},
 };
 
 impl Workspace {
@@ -54,6 +50,7 @@ impl Workspace {
             folder: launch.cwd,
             reports: launch.reports,
             bell: false,
+            resume: None,
             unseen: false,
             unseen_at: Instant::now(),
             waiting: false,
@@ -86,15 +83,8 @@ impl Workspace {
             StartIn::Closed => self.last_closed.clone().unwrap_or(home),
             StartIn::Last => settings.kept_folder(&home),
         };
-        let started = launch(&settings.shell, folder, &cx.global::<ShellIntegration>().0)
-            .and_then(|launch| Ok((spawn(&launch, (80, 24), (8, 16), config(settings))?, launch)));
-        match started {
-            Ok(((pty, events), launch)) => {
-                self.add(pty, events, launch, window, cx);
-                self.select(self.sessions.len() - 1, window, cx);
-                self.save_sessions(cx);
-            }
-            Err(error) => log::error!("app: no new session: {error:#}"),
+        if let Err(error) = self.open_session(folder, None, window, cx) {
+            log::error!("app: no new session: {error:#}");
         }
     }
 
@@ -136,6 +126,7 @@ impl Workspace {
         self.folded.unfold(self.sessions[index].worktree());
         self.remember(index, pid);
         self.menu = None;
+        self.block_menu = None;
         self.keep_sessions(cx);
         log::debug!("app: session {} shown", index + 1);
         self.retitle(window, cx);

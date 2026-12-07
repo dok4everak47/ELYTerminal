@@ -16,7 +16,8 @@ use gpui::{
 #[cfg(target_os = "macos")]
 use crate::term::mac;
 use crate::{
-    about, activity, blur, design, housekeeping, layout, localhost, menus, models, palette,
+    about, activity, blur, design, housekeeping, launcher, layout, localhost, menus, models,
+    palette,
     settings::{self, KeptSession, Settings, SettingsStore},
     skills,
     term::{
@@ -82,6 +83,7 @@ pub fn start(cx: &mut App) -> anyhow::Result<()> {
     about::init(cx);
     settings::window::bind_keys(cx);
     palette::bind_keys(cx);
+    launcher::bind_keys(cx);
     menus::init(cx);
     cx.set_app_identity(APP_ID, TITLE);
     // A press on a notification goes to the window whose session posted it, or to a newer release's page.
@@ -341,6 +343,7 @@ mod tests {
                     title: Some("build".into()),
                     accent: Some(Accent::Amber),
                     pinned: true,
+                    resume: None,
                 },
             ],
             active_session: 1,

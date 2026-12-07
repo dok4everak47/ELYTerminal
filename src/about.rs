@@ -59,7 +59,8 @@ fn open_window(cx: &mut App) {
 pub struct AboutWindow;
 
 impl Render for AboutWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        crate::ui::apply(window, cx);
         view::render(cx)
     }
 }

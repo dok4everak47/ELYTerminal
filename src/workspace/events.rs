@@ -27,6 +27,9 @@ impl Workspace {
             .iter()
             .position(|session| session.terminal.entity_id() == id)
         else {
+            if self.parked_event(id, event, window, cx) {
+                return;
+            }
             self.quick_event(id, event, window, cx);
             return;
         };
@@ -53,6 +56,16 @@ impl Workspace {
                         self.ports.update(cx, |ports, cx| ports.shown(cx));
                     }
                 }
+            }
+            TerminalEvent::Resume(report) => {
+                if session.resume != *report {
+                    log::info!(
+                        "app: session {} resumes with {} arguments",
+                        index + 1,
+                        report.as_ref().map_or(0, |report| report.argv.len())
+                    );
+                }
+                session.resume = report.clone();
             }
             TerminalEvent::Bell if index != self.active => {
                 if !session.bell {
@@ -109,6 +122,38 @@ impl Workspace {
     }
 
     /// Reads session `index`'s folder in git, off the main thread.
+    /// What a parked session reported: its program leaving ends it, and an agent that needs you brings it back.
+    fn parked_event(
+        &mut self,
+        id: EntityId,
+        event: &TerminalEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self
+            .parked
+            .iter()
+            .position(|session| session.terminal.entity_id() == id)
+        else {
+            return false;
+        };
+        match event {
+            TerminalEvent::Exited(_) => {
+                let session = self.parked.remove(index);
+                let pid = session.terminal.read(cx).pid();
+                log::info!("app: parked session {pid}'s program ended, so it goes");
+                cx.notify();
+            }
+            TerminalEvent::Shows(Some(State::Blocked) | Some(State::Done)) => {
+                let pid = self.parked[index].terminal.read(cx).pid() as usize;
+                log::info!("app: parked session {pid} needs you, so it comes back");
+                self.unpark(pid, window, cx);
+            }
+            _ => {}
+        }
+        true
+    }
+
     pub(super) fn read_summary(&mut self, index: usize, cx: &mut Context<Self>) {
         let folder = self.sessions[index].folder.clone();
         let id = self.sessions[index].terminal.entity_id();

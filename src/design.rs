@@ -85,6 +85,7 @@ fn set(cx: &mut App, change: String, edit: impl FnOnce(&mut Settings)) {
 
 impl Render for DesignWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        crate::ui::apply(window, cx);
         view::render(self, window, cx)
     }
 }

@@ -131,7 +131,12 @@ impl Render for Blocks {
                     .hover(|style| style.bg(colors.hover))
                     .on_click({
                         let this = this.clone();
-                        move |_, _, cx| this.update(cx, |blocks, cx| blocks.jump(number, cx))
+                        let block = block.clone();
+                        move |event, _, cx| {
+                            let at = event.position();
+                            let block = block.clone();
+                            this.update(cx, |blocks, cx| blocks.ask(block, at, cx))
+                        }
                     })
                     .child(div().size(px(8.)).rounded(px(4.)).bg(color))
                     .child(

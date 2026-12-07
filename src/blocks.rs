@@ -3,7 +3,9 @@
 use std::time::Instant;
 
 use ely_gpui_component::forms::{InputEvent, TextInput};
-use gpui::{AppContext, Context, Entity, EntityId, Subscription, Window};
+use gpui::{
+    AppContext, Context, Entity, EntityId, EventEmitter, Pixels, Point, Subscription, Window,
+};
 
 use crate::term::{Block, TerminalView};
 
@@ -38,6 +40,17 @@ struct Entry {
     block: Block,
 }
 
+/// What a press on a block asks for.
+#[derive(Clone, Debug)]
+pub enum BlocksEvent {
+    /// Its session, its menu, and this point of the window.
+    Menu {
+        session: u64,
+        block: Block,
+        at: Point<Pixels>,
+    },
+}
+
 /// The blocks panel's state.
 pub struct Blocks {
     entries: Vec<Entry>,
@@ -48,6 +61,8 @@ pub struct Blocks {
     query: Entity<TextInput>,
     _typed: Subscription,
 }
+
+impl EventEmitter<BlocksEvent> for Blocks {}
 
 impl Blocks {
     /// The panel starts empty; the shown session's terminal arrives with `show`.
@@ -112,7 +127,16 @@ impl Blocks {
     }
 
     /// Scrolls the shown terminal to the prompt a command was typed at.
-    fn jump(&self, number: u32, cx: &mut Context<Self>) {
+    /// Asks for `block`'s menu at `at`, naming the session it came from.
+    pub(super) fn ask(&self, block: Block, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(session) = self.shown else {
+            log::error!("blocks: no session is shown, so {block:?} opens no menu");
+            return;
+        };
+        cx.emit(BlocksEvent::Menu { session, block, at });
+    }
+
+    pub(crate) fn jump(&self, number: u32, cx: &mut Context<Self>) {
         if let Some(terminal) = &self.terminal {
             terminal.update(cx, |view, cx| view.scroll_to_block(number, cx));
         }

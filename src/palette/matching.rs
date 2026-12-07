@@ -21,6 +21,15 @@ pub fn filter(commands: &[(&str, &str)], query: &str) -> Vec<usize> {
     hits.into_iter().map(|(at, _)| at).collect()
 }
 
+/// The best score a query gives these fields, each matched on its own; none when one field must span another.
+pub fn score_fields(fields: &[&str], query: &str) -> Option<i32> {
+    let letters: Vec<char> = query.to_lowercase().chars().collect();
+    fields
+        .iter()
+        .filter_map(|field| score(field, &letters))
+        .max()
+}
+
 /// A name scores higher the earlier and closer its letters match; an empty query keeps every command.
 fn score(name: &str, letters: &[char]) -> Option<i32> {
     if letters.is_empty() {

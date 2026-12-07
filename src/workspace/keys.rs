@@ -3,21 +3,23 @@
 use gpui::{App, KeyBinding};
 
 use super::{
-    CONTEXT, CloseMission, CloseSession, LastSession, NewSession, NextSession, NextWorktree,
-    PreviousSession, PreviousWorktree, SelectSession, SelectWorktree, ToggleMission, TogglePanel,
-    ToggleQuick, ToggleSessions,
+    CONTEXT, CloseMission, CloseSession, LastSession, NewSession, NextSession, NextWaiting,
+    NextWorktree, PreviousSession, PreviousWorktree, SelectSession, SelectWorktree, ToggleMission,
+    TogglePanel, ToggleQuick, ToggleSessions,
 };
 use crate::quick::KEY;
+use crate::{launcher::OpenFolder, worktree::NewWorktree};
 
 /// Ghostty's keys: Cmd on macOS; off it, Ctrl-Shift for keys a terminal takes, Alt for digits.
 pub fn bind_keys(cx: &mut App) {
-    let (sessions, panel, new, close, digit) = if cfg!(target_os = "macos") {
-        ("cmd-b", "cmd-alt-b", "cmd-t", "cmd-w", "cmd")
+    let (sessions, panel, new, open, close, digit) = if cfg!(target_os = "macos") {
+        ("cmd-b", "cmd-alt-b", "cmd-t", "cmd-o", "cmd-w", "cmd")
     } else {
         (
             "ctrl-shift-b",
             "ctrl-shift-alt-b",
             "ctrl-shift-t",
+            "ctrl-shift-o",
             "ctrl-shift-w",
             "alt",
         )
@@ -38,11 +40,24 @@ pub fn bind_keys(cx: &mut App) {
     } else {
         ("ctrl-alt-[", "ctrl-alt-]", "ctrl-alt")
     };
+    let waiting = if cfg!(target_os = "macos") {
+        "cmd-shift-u"
+    } else {
+        "ctrl-shift-u"
+    };
+    let worktree = if cfg!(target_os = "macos") {
+        "cmd-shift-n"
+    } else {
+        "ctrl-shift-n"
+    };
     let context = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new(sessions, ToggleSessions, context),
         KeyBinding::new(panel, TogglePanel, context),
         KeyBinding::new(new, NewSession, context),
+        KeyBinding::new(open, OpenFolder, context),
+        KeyBinding::new(worktree, NewWorktree, context),
+        KeyBinding::new(waiting, NextWaiting, context),
         KeyBinding::new(close, CloseSession, context),
         KeyBinding::new("ctrl-tab", NextSession, context),
         KeyBinding::new("ctrl-shift-tab", PreviousSession, context),

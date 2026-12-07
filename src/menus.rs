@@ -6,6 +6,7 @@ use crate::{
     activity::OpenActivity,
     design::OpenDesign,
     housekeeping::OpenHousekeeping,
+    launcher::OpenFolder,
     layout::OpenLayout,
     localhost::OpenLocalhost,
     models::OpenModels,
@@ -19,6 +20,7 @@ use crate::{
         CloseSession, NewSession, NextWorktree, PreviousWorktree, TogglePanel, ToggleSessions,
         Workspace,
     },
+    worktree::NewWorktree,
 };
 
 actions!(terminai, [Quit, Bigger, Smaller, ResetSize, Minimize, Zoom]);
@@ -44,6 +46,8 @@ pub fn menus() -> Vec<Menu> {
             "Shell",
             vec![
                 MenuItem::action("New Session", NewSession),
+                MenuItem::action("Open Folder…", OpenFolder),
+                MenuItem::action("New Work Tree…", NewWorktree),
                 MenuItem::action("Close Session", CloseSession),
             ],
         ),
