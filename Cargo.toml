@@ -16,6 +16,7 @@ dirs = "7"
 ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "294a8323c08a06bd8e7782d16acee43b6bb0c5eb" }
 env_logger = "0.11"
 futures = "0.3"
+getrandom = "0.2"
 gethostname = "1.1.0"
 gpui = { package = "gpui-pre", version = "=0.3.8", default-features = false }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "wayland", "x11"] }
@@ -28,6 +29,7 @@ rustix-openpty = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1.20"
+sha2 = "0.11"
 signal-hook = "0.4"
 
 [dev-dependencies]

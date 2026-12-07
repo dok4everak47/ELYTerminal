@@ -423,3 +423,49 @@ Each task gets at most three codex rounds. Each round: the commit, the verdict, 
 ## T88
 
 - Round 1, dc3c7b9: FAIL on the entry, not the code. The delete handling already reads every letter the entry lists, and more: `c`/`C` take the placements the cursor covers and `p`/`P`/`q`/`Q` the placement `p=` names, with tests at `src/term/graphics/tests/delete.rs:66,82,96`. The entry had called `c` and `p` letters the terminal cannot do, which is no longer true, so the entry says what the code does now. The refusal it does keep — `x`, `y`, `z`, `f` and a delete with no `d=` — was already tested.
+
+## T126
+
+- Round 1, working tree 2026-12-06: FAIL. Five findings. (1) `open_session` wrote the startup command through `self.sessions.last_mut().expect(...)` and selected `len() - 1`, so a rejected or reordered `add` would panic or type into another session. (2) A `launch`/`spawn` failure only reached the log after the overlay had closed, so the typed folder and command vanished with no message. (3) `launched` and `open_agent` saved the command before the spawn succeeded, so a failed shell still taught the folder a command. (4) `remember_command` took a relative key or one holding a newline — dismissed: `SettingsStore::update` calls `next.validate()` before it saves, so such an edit is refused and nothing reaches the file. (5) The launcher stored commands under its canonical folder while lookups read the raw `session.folder`.
+- Round 2, working tree: FAIL. One finding: `keep_command` still passed the raw path to `remember_command`, so the canonical key held only when the caller's folder was already real.
+- Round 3, working tree: PASS. `commands::key` canonicalizes at the store and every lookup; `open_session` returns the error and the launcher shows it with the fields still filled; the command is kept only after a session starts.
+
+## T127
+
+- Round 1, working tree 2026-12-06: FAIL. Two HIGH findings. (1) `BlocksEvent::Menu` carried only the block, so Show in Terminal and Rerun read whichever session was shown when the item ran; a menu left open across a session switch could rerun a block in the wrong shell. (2) The agent submenu labelled a session by its display title alone, so two sessions titled alike were one indistinguishable row.
+- Round 2, working tree: FAIL. Two findings. (1) The menu carried the session's index, and the closures read by that index again, so a reorder or a filtered list could send Rerun or Show to another session. (2) One title in one folder still gave two identical labels, since the folder did not separate them.
+- Round 3, working tree: PASS. The event carries the terminal's entity id and `show_block`/`rerun_block` resolve it at the click; each agent label ends with its pid; `select` clears the block's menu.
+
+## T128
+
+- Round 1, working tree 2026-12-06: FAIL. Four findings. (1) HIGH: `open_with` wrote the error before the fields, whose `Changed` handlers clear it, so a git failure reopened the overlay with no Alert. (2) `branch_exists` used `rev-parse --verify`, which a rev expression could satisfy where a branch does not exist yet. (3) A second Enter while git ran replaced `worktree_task`, orphaning the first run, and a success after Escape could still open a session. (4) The work tree folder reached git through `to_string_lossy`, so a path text does not name was silently changed; a session that failed to start was only logged.
+- Round 2, working tree: FAIL. Two findings. (1) HIGH: the error was still assigned before the fields, and `busy` was never cleared on reopen, so a reopened overlay showed no Alert and then refused both Enter and Escape. (2) The busy state left the overlay open with no way out until git answered, which it made the only guard against the round-1 race.
+- Round 3, working tree: PASS. `open_with` clears `busy`, writes both fields, then sets the error; `confirm` and `close` refuse while a work tree is being made, and `finish` releases it; git receives `OsString` arguments.
+
+## T129
+
+- Round 1, working tree 2026-12-06: FAIL. One MEDIUM finding: a session's search text joined its title, folder, agent and `waiting` with spaces, and the subsequence matcher ran over that one string, so `ac` matched a title `a` and a folder `c` — letters from two fields the owner never meant as one.
+- Round 2, working tree: FAIL. One MEDIUM finding: the fix scored each field on its own but left `SessionRow`'s `search` field and its construction in place, unread; `cargo clippy --all-targets -- -D warnings` fails on dead code, so `scripts/check.sh` cannot pass.
+- Round 3, working tree: PASS. The field is gone, `score_fields` scores each field separately, the sessions keep their order, and the commands follow through the existing filter.
+
+## T130
+
+- Round 1, working tree 2026-12-06: FAIL. Four findings. (1) HIGH: `open` cleared the query with `set_text` while the palette was mutably borrowed; its `Changed` handler re-entered the same entity and panicked on reopening after a query. (2) `set_sessions` refiltered while open and reset the chosen row to the first. (3) The empty state still said "No commands". (4) The footer always said "results", so one hit read "1 results".
+- Round 2, working tree: FAIL. Two findings. (1) HIGH: `set_sessions` stored a new list while open without rebuilding the hits, so every stored `Pick` index could point past the end or at another session. (2) Waiting sessions added a dot child with no gap, shifting their rows against the others.
+- Round 3, working tree: PASS. The query clears outside the palette's update; `set_sessions` keeps the chosen command or session pid and refilters; every session row has the same 6px dot slot and `gap_2`.
+
+## T87
+
+- Round 1, working tree 2026-12-06: FAIL. Three findings. (1) HIGH: rows and columns were capped only at `u16::MAX` and multiplied straight into the window, so `CSI 8;65535;65535t` asked for a surface the platform cannot make. (2) Values past `u16::MAX` were silently saturated and a zero grid silently dropped, with no line saying so. (3) Window-manager ownership was an exact size comparison, so a snapped or tiled window was resized and its layout undone.
+- Round 2, working tree: FAIL. One finding: a window filling either the width or the height counted as the manager's, which missed quarter and other tiles and misread a tall or wide floating window.
+- Round 3, working tree: FAIL. One finding: the one-part grid caught halves and thirds but not two-thirds or four-way tiles, and its slack on a full-size part read a near-full floating window as the manager's.
+- Round 4, working tree: FAIL. One finding: the size was matched against a whole span without checking the span lay inside the display, so a full-width window dragged half off the screen counted as the manager's.
+- Round 4's fix: the span must start at or inside the display's edge and end at or before its other edge, covered by a test. The three-round cap is long past; no fifth round was run.
+- Host shot, 2026-12-06: with the switch on, a program asking for 80 by 24 shrank the 1405 by 796 window to that grid; with it off, the window stayed as it was.
+
+## T131
+
+- Round 1, working tree 2026-12-06: FAIL. Eight findings. (1) HIGH: `pid as i32` wrapped, so 4294967295 became `kill(-1, 0)`, and no report was bound to the session's foreground job. (2) HIGH: the argv was logged at info while `settings.json` was made 0600 because those arguments may hold secrets. (3) The `libc` call does not build on Windows — dismissed, chapter 33 removed Windows. (4) PowerShell joined `cd` and the program with `;`, so a failed change still ran it. (5) The temp settings file was made private only after the rename. (6) URL-safe base64 was refused although the value alphabet allows it. (7) A clock before 1970 was a silent fallback. (8) `Report::check` could index an empty argv.
+- Round 2, working tree: FAIL. One finding: the `clear` arm checked neither the pid's group nor the record's pid, so any process holding the token could erase the record.
+- Round 3, working tree: FAIL, one finding — the pid is self-asserted, so a token holder can name the record's pid and pass the group, liveness and record checks. Dismissed: the protocol says the pid is not security, and a token holder can register any resume command already, so erasing one grants nothing beyond what registering grants.
+- Host run of a restored session still stands.
