@@ -1,20 +1,20 @@
+pub(crate) mod commands;
+mod paths;
 mod store;
 #[cfg(test)]
 mod tests;
 pub mod window;
 
+use serde::{Deserialize, Serialize};
 use std::{
-    env,
-    ffi::OsStr,
+    collections::BTreeMap,
     ops::RangeInclusive,
     path::{Path, PathBuf},
 };
 
-use anyhow::Context as _;
-use serde::{Deserialize, Serialize};
-
 use crate::{sessions::Accent, themes};
 
+pub use paths::{installed, program_path};
 pub use store::{SettingsStore, load, save};
 
 /// Where a new session starts.
@@ -185,6 +185,8 @@ pub struct KeptSession {
     /// The colour its row wore.
     pub accent: Option<Accent>,
     pub pinned: bool,
+    /// The command the program asked to be resumed with, if it asked.
+    pub resume: Option<crate::term::resume::Report>,
 }
 
 /// Everything the settings window edits. A field the file leaves out takes its default.
@@ -198,6 +200,8 @@ pub struct Settings {
     pub start_in: StartIn,
     /// The folder the shown session stood in when the app last quit; empty names none.
     pub last_folder: String,
+    /// The command a session in each folder types at its first prompt, by the folder's full path.
+    pub session_commands: BTreeMap<String, String>,
     /// The sessions open when the app last ran, in their order, which the next start opens again.
     pub sessions: Vec<KeptSession>,
     /// The place of the session shown when the app last ran, from 0.
@@ -210,7 +214,15 @@ pub struct Settings {
     pub font_fallbacks: Vec<String>,
     pub font_size: f32,
     pub line_height: f32,
+    /// The text's weight in CSS's steps: 400 regular, 700 bold.
+    pub font_weight: f32,
+    /// The weight bold text takes.
+    pub font_weight_bold: f32,
     pub ligatures: bool,
+    /// The cell's width beside the font's own advance, from 0.8 to 2: 1 is the font's.
+    pub cell_width: f32,
+    /// The least contrast text keeps against its ground, from 1 to 21; 1 keeps every color.
+    pub minimum_contrast: f32,
     pub cursor_style: CursorStyle,
     pub cursor_blink: bool,
     pub background_opacity: f32,
@@ -224,6 +236,8 @@ pub struct Settings {
     pub padding_x: f32,
     pub padding_y: f32,
     pub scrollback: u32,
+    /// How far a wheel notch scrolls beside the three lines it turns, from 0.25 to 4.
+    pub scroll_speed: f32,
     pub option_as_alt: OptionAsAlt,
     pub copy_on_select: CopyOnSelect,
     /// What a program's OSC 52 write does.
@@ -248,6 +262,8 @@ pub struct Settings {
     /// The main window's size, unmaximized, in pixels.
     pub window_width: f32,
     pub window_height: f32,
+    /// The interface's scale beside 16 points a rem, from 0.8 to 1.5.
+    pub ui_scale: f32,
 }
 
 impl Default for Settings {
@@ -257,6 +273,7 @@ impl Default for Settings {
             editor: String::new(),
             start_in: StartIn::Home,
             last_folder: String::new(),
+            session_commands: BTreeMap::new(),
             sessions: Vec::new(),
             active_session: 0,
             theme: themes::default_id().into(),
@@ -265,7 +282,11 @@ impl Default for Settings {
             font_fallbacks: Vec::new(),
             font_size: 13.0,
             line_height: 1.2,
+            font_weight: 400.0,
+            font_weight_bold: 700.0,
             ligatures: true,
+            cell_width: 1.0,
+            minimum_contrast: 1.0,
             cursor_style: CursorStyle::Block,
             cursor_blink: true,
             background_opacity: 0.88,
@@ -276,6 +297,7 @@ impl Default for Settings {
             padding_x: 10.0,
             padding_y: 8.0,
             scrollback: 10_000,
+            scroll_speed: 1.0,
             option_as_alt: OptionAsAlt::Off,
             copy_on_select: CopyOnSelect::None,
             clipboard_write: ClipboardWrite::Allow,
@@ -292,12 +314,18 @@ impl Default for Settings {
             panel_width: PANEL_LEAST,
             window_width: 1200.0,
             window_height: 760.0,
+            ui_scale: 1.0,
         }
     }
 }
 
 pub const FONT_SIZE: RangeInclusive<f32> = 6.0..=72.0;
 pub const LINE_HEIGHT: RangeInclusive<f32> = 1.0..=2.0;
+pub const FONT_WEIGHT: RangeInclusive<f32> = 100.0..=900.0;
+pub const CELL_WIDTH: RangeInclusive<f32> = 0.8..=2.0;
+pub const MINIMUM_CONTRAST: RangeInclusive<f32> = 1.0..=21.0;
+pub const SCROLL_SPEED: RangeInclusive<f32> = 0.25..=4.0;
+pub const UI_SCALE: RangeInclusive<f32> = 0.8..=1.5;
 pub const OPACITY: RangeInclusive<f32> = 0.3..=1.0;
 pub const IMAGE_OPACITY: RangeInclusive<f32> = 0.0..=1.0;
 pub const PADDING: RangeInclusive<f32> = 0.0..=64.0;
@@ -340,6 +368,12 @@ impl Settings {
     pub fn validate(&self) -> anyhow::Result<()> {
         within("font_size", self.font_size, &FONT_SIZE)?;
         within("line_height", self.line_height, &LINE_HEIGHT)?;
+        within("font_weight", self.font_weight, &FONT_WEIGHT)?;
+        within("font_weight_bold", self.font_weight_bold, &FONT_WEIGHT)?;
+        within("cell_width", self.cell_width, &CELL_WIDTH)?;
+        within("minimum_contrast", self.minimum_contrast, &MINIMUM_CONTRAST)?;
+        within("scroll_speed", self.scroll_speed, &SCROLL_SPEED)?;
+        within("ui_scale", self.ui_scale, &UI_SCALE)?;
         within("background_opacity", self.background_opacity, &OPACITY)?;
         within(
             "background_image_opacity",
@@ -390,8 +424,10 @@ impl Settings {
             }
         }
         if !self.background_image.is_empty() {
-            image_path(&self.background_image)?;
+            paths::image_path(&self.background_image)?;
         }
+        self.check_commands()?;
+        self.check_resumes()?;
         Ok(())
     }
 
@@ -408,61 +444,6 @@ impl Settings {
             && self.background_image_opacity == IMAGE_DEFAULTS.opacity
             && self.background_image_veil == IMAGE_DEFAULTS.veil
     }
-}
-
-/// The image at `image`: a file at a full path this user may read.
-fn image_path(image: &str) -> anyhow::Result<()> {
-    let path = Path::new(image);
-    anyhow::ensure!(
-        path.is_absolute(),
-        "background_image is {image:?}, which is not a full path"
-    );
-    anyhow::ensure!(
-        path.is_file(),
-        "background_image is {image:?}, which names no file"
-    );
-    std::fs::File::open(path)
-        .with_context(|| format!("background_image is {image:?}, which cannot be read"))?;
-    Ok(())
-}
-
-/// The program `field` names, as a session starts it or a row opens it: a file at a full path, or the first in `PATH`'s full folders.
-pub fn program_path(field: &str, program: &str) -> anyhow::Result<String> {
-    let folders = env::var_os("PATH").unwrap_or_default();
-    find(field, program, &folders)
-}
-
-/// `program`'s file, or the first one named so in `folders`, listed as `PATH` lists them.
-fn find(field: &str, program: &str, folders: &OsStr) -> anyhow::Result<String> {
-    let path = Path::new(program);
-    // A relative path, or a relative folder, would hang on each session's own folder.
-    let found = if path.is_absolute() {
-        runnable(path).then(|| path.to_path_buf())
-    } else if path.components().count() == 1 {
-        env::split_paths(folders)
-            .filter(|folder| folder.is_absolute())
-            .map(|folder| folder.join(program))
-            .find(|file| runnable(file))
-    } else {
-        None
-    };
-    let found = found.with_context(|| format!("{field} is {program:?}, which names no program"))?;
-    let text = found.to_str().with_context(|| {
-        format!(
-            "{field} is {program:?}, found at {}, which is not UTF-8",
-            found.display()
-        )
-    })?;
-    Ok(text.to_string())
-}
-
-/// Whether `path` is a file the running user may run, as the system answers, ACLs too.
-fn runnable(path: &Path) -> bool {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    path.is_file() && unsafe { libc::access(name.as_ptr(), libc::X_OK) } == 0
 }
 
 fn within<T: PartialOrd + std::fmt::Display>(

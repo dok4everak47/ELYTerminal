@@ -3,6 +3,10 @@
 use super::*;
 use crate::sessions::Accent;
 
+mod faces;
+mod image;
+mod programs;
+
 #[test]
 fn defaults_are_valid() {
     Settings::default().validate().expect("defaults pass");
@@ -43,219 +47,12 @@ fn a_value_out_of_range_names_its_field() {
 }
 
 #[test]
-fn a_shell_names_a_program_or_none() {
-    let shell = |shell: &str| Settings {
-        shell: shell.into(),
-        ..Settings::default()
-    };
-    assert!(shell("").validate().is_ok(), "the login shell");
-    assert!(shell("sh").validate().is_ok(), "a name on PATH");
-    let error = shell("/no/such/shell").validate().expect_err("no file");
-    let said = "shell is \"/no/such/shell\", which names no program";
-    assert_eq!(error.to_string(), said);
-    assert!(shell("bin/sh").validate().is_err(), "a relative path");
-    {
-        let sh = find("shell", "sh", OsStr::new("/bin")).expect("sh");
-        assert_eq!(sh, "/bin/sh");
-        let root = OsStr::new("/");
-        assert!(
-            find("shell", "bin/sh", root).is_err(),
-            "a relative path, though / holds bin/sh"
-        );
-        assert!(shell("/bin/sh").validate().is_ok());
-        assert!(shell("/bin").validate().is_err(), "a folder");
-        assert!(
-            shell("/etc/hosts").validate().is_err(),
-            "a file that does not run"
-        );
-    }
-}
-
-#[test]
-fn an_editor_names_a_program_or_none() {
-    let editor = |editor: &str| Settings {
-        editor: editor.into(),
-        ..Settings::default()
-    };
-    assert!(editor("").validate().is_ok(), "no editor");
-    assert!(editor("/bin/sh").validate().is_ok());
-    let error = editor("/no/such/editor").validate().expect_err("no file");
-    assert_eq!(
-        error.to_string(),
-        "editor is \"/no/such/editor\", which names no program"
-    );
-}
-
-#[test]
-fn a_shell_runs_for_this_user_from_a_full_folder() {
-    use std::{fs, os::unix::fs::PermissionsExt};
-    let folder = std::env::temp_dir().join(format!("terminai-shell-{}", std::process::id()));
-    fs::create_dir_all(&folder).expect("a test folder");
-    let file = folder.join("review-shell");
-    fs::write(&file, "#!/bin/sh\n").expect("a script");
-    // Root may run what any execute bit allows.
-    let root = unsafe { libc::geteuid() } == 0;
-    for (mode, runs) in [(0o644, false), (0o641, root), (0o755, true)] {
-        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("a mode");
-        assert_eq!(runnable(&file), runs, "mode {mode:o}");
-    }
-    let found = find("shell", "review-shell", folder.as_os_str()).expect("a program");
-    assert_eq!(Path::new(&found), file);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn a_program_at_a_path_not_in_utf_8_counts_for_none() {
-    use std::{
-        ffi::OsString,
-        fs,
-        os::unix::{ffi::OsStringExt, fs::PermissionsExt},
-        path::PathBuf,
-    };
-    let folder = env::temp_dir().join(format!("terminai-bytes-{}-", std::process::id()));
-    let mut name = folder.into_os_string().into_vec();
-    name.push(0xff);
-    let folder = PathBuf::from(OsString::from_vec(name));
-    fs::create_dir_all(&folder).expect("a folder named in raw bytes");
-    let file = folder.join("review-shell");
-    fs::write(&file, "#!/bin/sh\n").expect("a script");
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
-    assert!(runnable(&file), "the file runs");
-    let error = find("shell", "review-shell", folder.as_os_str()).expect_err("not UTF-8");
-    assert!(error.to_string().ends_with("which is not UTF-8"), "{error}");
-    fs::remove_dir_all(&folder).expect("cleanup");
-}
-
-#[test]
-fn a_relative_folder_counts_for_none() {
-    // Tests run in the crate, whose scripts folder holds a program.
-    let scripts = OsStr::new("scripts");
-    assert!(runnable(Path::new("scripts/check.sh")));
-    assert!(find("shell", "check.sh", scripts).is_err());
-}
-
-#[test]
 fn a_nan_is_out_of_range() {
     let settings = Settings {
         font_size: f32::NAN,
         ..Settings::default()
     };
     assert!(settings.validate().is_err());
-}
-
-#[test]
-fn a_background_image_names_a_readable_file_or_none() {
-    use std::fs::{self, Permissions};
-    use std::os::unix::fs::PermissionsExt;
-
-    let image = |image: &str| Settings {
-        background_image: image.into(),
-        ..Settings::default()
-    };
-    assert!(image("").validate().is_ok(), "no image");
-    let error = image("wall.png").validate().expect_err("a relative path");
-    assert_eq!(
-        error.to_string(),
-        "background_image is \"wall.png\", which is not a full path"
-    );
-    let error = image("/no/such/wall.png").validate().expect_err("no file");
-    assert_eq!(
-        error.to_string(),
-        "background_image is \"/no/such/wall.png\", which names no file"
-    );
-    let folder = env::temp_dir().join(format!("terminai-image-{}", std::process::id()));
-    fs::create_dir_all(&folder).expect("a test folder");
-    let file = folder.join("wall.png");
-    fs::write(&file, b"png").expect("a test image");
-    let at = file.to_str().expect("a UTF-8 temp path");
-    assert!(image(at).validate().is_ok(), "a file at a full path");
-    assert!(
-        image(folder.to_str().expect("a UTF-8 temp path"))
-            .validate()
-            .is_err(),
-        "a folder"
-    );
-    // Root may read what any mode allows.
-    if unsafe { libc::geteuid() } != 0 {
-        fs::set_permissions(&file, Permissions::from_mode(0o000)).expect("a mode");
-        let error = image(at).validate().expect_err("unreadable");
-        assert!(
-            error.to_string().contains("which cannot be read"),
-            "{error}"
-        );
-    }
-    fs::remove_dir_all(&folder).expect("cleanup");
-}
-
-#[test]
-fn restoring_the_background_image_takes_all_three_fields_back() {
-    use std::fs;
-
-    let folder = env::temp_dir().join(format!("terminai-restore-{}", std::process::id()));
-    fs::create_dir_all(&folder).expect("a test folder");
-    let file = folder.join("wall.png");
-    fs::write(&file, b"png").expect("a test image");
-    let named = file.to_str().expect("a UTF-8 temp path");
-    let fresh = Settings::default();
-    let moved = Settings {
-        background_image: named.into(),
-        background_image_opacity: 0.4,
-        background_image_veil: 0.9,
-        ..Settings::default()
-    };
-    assert!(fresh.background_is_default(), "a new settings stands there");
-    assert!(!moved.background_is_default(), "a picture has been set");
-    let mut restored = moved;
-    restored.restore_background();
-    assert!(restored.background_is_default(), "restore lands");
-    assert_eq!(restored.background_image, IMAGE_DEFAULTS.image);
-    assert_eq!(restored.background_image_opacity, IMAGE_DEFAULTS.opacity);
-    assert_eq!(restored.background_image_veil, IMAGE_DEFAULTS.veil);
-    // A new settings is what restore yields, so the two cannot drift apart.
-    let from_default = (
-        Settings::default().background_image_opacity,
-        Settings::default().background_image_veil,
-    );
-    assert_eq!(
-        (
-            restored.background_image_opacity,
-            restored.background_image_veil
-        ),
-        from_default,
-        "the same numbers a new settings uses"
-    );
-    // Restoring again changes nothing.
-    let mut again = restored.clone();
-    again.restore_background();
-    assert_eq!(again, restored, "restore twice is restore once");
-    restored.validate().expect("the restore validates");
-    fs::remove_dir_all(&folder).expect("cleanup");
-}
-
-#[test]
-fn an_image_opacity_outside_its_range_names_its_field() {
-    let settings = Settings {
-        background_image_opacity: 2.0,
-        ..Settings::default()
-    };
-    let error = settings.validate().expect_err("too strong");
-    assert_eq!(
-        error.to_string(),
-        "background_image_opacity is 2, outside 0 to 1"
-    );
-}
-
-#[test]
-fn a_veil_outside_its_range_names_its_field() {
-    let settings = Settings {
-        background_image_veil: -0.1,
-        ..Settings::default()
-    };
-    let error = settings.validate().expect_err("too clear");
-    assert_eq!(
-        error.to_string(),
-        "background_image_veil is -0.1, outside 0 to 1"
-    );
 }
 
 #[test]
@@ -406,6 +203,7 @@ fn kept_sessions_round_trip_and_check_their_places() {
             title: Some("build".into()),
             accent: Some(Accent::Amber),
             pinned: true,
+            ..Default::default()
         },
         KeptSession {
             folder: "/".into(),
@@ -458,4 +256,81 @@ fn a_program_may_resize_the_window_only_when_the_settings_say() {
     file["window_resize"] = serde_json::json!(true);
     let read: Settings = serde_json::from_value(file).expect("a settings file");
     assert!(read.window_resize);
+}
+
+#[test]
+fn a_folder_keeps_the_command_its_session_ran() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.command_for("/tmp/project"), None);
+    settings.remember_command("/tmp/project", "claude");
+    assert_eq!(settings.command_for("/tmp/project"), Some("claude"));
+    settings.remember_command("/tmp/project", "  codex  ");
+    assert_eq!(settings.command_for("/tmp/project"), Some("codex"));
+    settings.remember_command("/tmp/project", "");
+    assert_eq!(settings.command_for("/tmp/project"), None);
+    settings.remember_command("/tmp/other", "   ");
+    assert_eq!(settings.command_for("/tmp/other"), None);
+    settings.remember_command("project", "claude");
+    let error = settings
+        .validate()
+        .expect_err("a relative folder names none");
+    assert!(error.to_string().contains("not a full path"), "{error}");
+}
+
+#[test]
+fn a_settings_file_keeps_each_folders_command() {
+    let mut settings = Settings::default();
+    settings.remember_command("/tmp/project", "claude");
+    let file = serde_json::to_value(&settings).expect("a settings file");
+    let read: Settings = serde_json::from_value(file).expect("a settings file");
+    assert_eq!(read.command_for("/tmp/project"), Some("claude"));
+    let mut old = serde_json::to_value(Settings::default()).expect("a settings file");
+    old.as_object_mut()
+        .expect("a settings object")
+        .remove("session_commands");
+    let read: Settings = serde_json::from_value(old).expect("a settings file from before");
+    assert!(read.session_commands.is_empty());
+}
+
+#[test]
+fn a_kept_session_keeps_its_resume() {
+    let resume = crate::term::resume::Report {
+        pid: 1,
+        argv: vec!["claude".into(), "--resume".into()],
+        cwd: Some("/tmp".into()),
+    };
+    let settings = Settings {
+        sessions: vec![KeptSession {
+            folder: "/tmp".into(),
+            resume: Some(resume.clone()),
+            ..Default::default()
+        }],
+        ..Settings::default()
+    };
+    settings.validate().expect("a resume");
+    let file = serde_json::to_value(&settings).expect("a settings file");
+    let read: Settings = serde_json::from_value(file).expect("a settings file");
+    assert_eq!(read.sessions[0].resume, Some(resume));
+}
+
+#[test]
+fn a_resume_without_a_program_is_refused() {
+    let resume = crate::term::resume::Report {
+        pid: 1,
+        argv: Vec::new(),
+        cwd: None,
+    };
+    let settings = Settings {
+        sessions: vec![KeptSession {
+            folder: "/tmp".into(),
+            resume: Some(resume),
+            ..Default::default()
+        }],
+        ..Settings::default()
+    };
+    let error = settings.validate().expect_err("an empty argv");
+    assert!(
+        format!("{error:#}").contains("names no program"),
+        "{error:#}"
+    );
 }

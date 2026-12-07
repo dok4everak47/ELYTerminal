@@ -1,31 +1,29 @@
-use crate::settings::ClipboardWrite;
 use ely_gpui_component::{
     buttons::{Button, SegmentedControl},
     feedback::InlineMessage,
-    forms::{Copy, NumberInput, Paste, PathInput, SelectAll, Switch},
+    forms::{NumberInput, PathInput, Switch},
     primitives::Severity,
-    settings::{KeyboardShortcutsList, SettingsRow, SettingsSection, Shortcut},
+    settings::{KeyboardShortcutsList, SettingsRow, SettingsSection},
     theme::{ActiveTheme, ControlSize},
 };
 use gpui::{
-    Action, App, AppContext as _, ClickEvent, Context, Div, Entity, KeyContext, ParentElement,
-    SharedString, Styled, Window, div,
+    App, AppContext as _, ClickEvent, Context, Div, Entity, ParentElement, SharedString, Styled,
+    Window, div,
 };
 
 use super::{OpenSettings, SettingsWindow, choice, set, switch};
+
+mod keys;
 use crate::{
     agents,
-    menus::{Bigger, Minimize, Quit, ResetSize, Smaller},
-    palette::TogglePalette,
-    settings::{CopyOnSelect, MiddleClick, OptionAsAlt, Pet, SCROLLBACK, SettingsStore, StartIn},
-    term::input::{self, Find, NextPrompt, PreviousPrompt},
-    updates::{self, Updates, VERSION},
-    workspace::{
-        self, CloseSession, LastSession, NewSession, NextSession, NextWorktree, PreviousSession,
-        PreviousWorktree, SelectSession, SelectWorktree, ToggleMission, TogglePanel, ToggleQuick,
-        ToggleSessions,
+    settings::{
+        ClipboardWrite, CopyOnSelect, MiddleClick, OptionAsAlt, Pet, SCROLL_SPEED, SCROLLBACK,
+        SettingsStore, StartIn,
     },
+    updates::{self, Updates, VERSION},
 };
+pub(crate) use keys::listed;
+use keys::shortcuts;
 
 /// Each way Option types Alt, its key and its name.
 const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
@@ -58,31 +56,6 @@ const MIDDLE: [(MiddleClick, &str, &str); 3] = [
 
 /// The pets the Pet choice offers, its key and its name.
 const PETS: [(Pet, &str, &str); 2] = [(Pet::Ely, "ely", "Ely"), (Pet::Nai, "nai", "Nai")];
-
-/// The names of the work trees Cmd-Alt and the digits show.
-const WORKTREES: [&str; 9] = [
-    "Work tree 1",
-    "Work tree 2",
-    "Work tree 3",
-    "Work tree 4",
-    "Work tree 5",
-    "Work tree 6",
-    "Work tree 7",
-    "Work tree 8",
-    "Work tree 9",
-];
-
-/// The names of the sessions a digit shows.
-const PLACES: [&str; 8] = [
-    "Session 1",
-    "Session 2",
-    "Session 3",
-    "Session 4",
-    "Session 5",
-    "Session 6",
-    "Session 7",
-    "Session 8",
-];
 
 impl SettingsWindow {
     /// Shell, editor, start in, scrollback, Option as Alt on macOS, copy on select and the middle button, then the shortcuts.
@@ -134,6 +107,26 @@ impl SettingsWindow {
                     });
                 }
             });
+        let speed = NumberInput::new(
+            ("scroll_speed", self.drafts),
+            f64::from(settings.scroll_speed),
+        )
+        .range(
+            f64::from(*SCROLL_SPEED.start()),
+            f64::from(*SCROLL_SPEED.end()),
+        )
+        .step(0.25)
+        .precision(2)
+        .size(ControlSize::Sm)
+        .on_commit({
+            let this = this.clone();
+            move |speed, _, cx| {
+                let speed = speed as f32;
+                set(&this, format!("scroll speed is {speed}"), cx, |settings| {
+                    settings.scroll_speed = speed
+                });
+            }
+        });
         let mut section = SettingsSection::new("Terminal")
             .row(SettingsRow::new("Shell").control(shell))
             .row(
@@ -142,7 +135,8 @@ impl SettingsWindow {
                     .control(editor),
             )
             .row(SettingsRow::new("Start in").control(start))
-            .row(SettingsRow::new("Scrollback lines").control(lines));
+            .row(SettingsRow::new("Scrollback lines").control(lines))
+            .row(SettingsRow::new("Scroll speed").control(speed));
         // Off macOS, Alt is always Alt.
         if cfg!(target_os = "macos") {
             let option = choice(
@@ -396,85 +390,4 @@ fn start_in(this: &Entity<SettingsWindow>, value: &SharedString, cx: &mut App) {
         cx,
         |settings| settings.start_in = start,
     );
-}
-
-/// The listed commands, in order: group, name and action.
-pub(crate) fn listed() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
-    let mut listed = vec![
-        ("Sessions", "New session", NewSession.boxed_clone()),
-        ("Sessions", "Close session", CloseSession.boxed_clone()),
-        ("Sessions", "Next session", NextSession.boxed_clone()),
-        (
-            "Sessions",
-            "Previous session",
-            PreviousSession.boxed_clone(),
-        ),
-    ];
-    let places = PLACES.iter().enumerate();
-    listed.extend(places.map(|(ix, name)| ("Sessions", *name, SelectSession(ix).boxed_clone())));
-    listed.extend([
-        ("Sessions", "Last session", LastSession.boxed_clone()),
-        ("Sessions", "Next work tree", NextWorktree.boxed_clone()),
-        (
-            "Sessions",
-            "Previous work tree",
-            PreviousWorktree.boxed_clone(),
-        ),
-    ]);
-    listed.extend(
-        WORKTREES
-            .iter()
-            .enumerate()
-            .map(|(ix, name)| ("Sessions", *name, SelectWorktree(ix).boxed_clone())),
-    );
-    listed.extend([
-        ("Edit", "Copy", Copy.boxed_clone()),
-        ("Edit", "Paste", Paste.boxed_clone()),
-        ("Edit", "Select all", SelectAll.boxed_clone()),
-        ("Edit", "Find", Find.boxed_clone()),
-        ("View", "Previous prompt", PreviousPrompt.boxed_clone()),
-        ("View", "Next prompt", NextPrompt.boxed_clone()),
-        ("View", "Command palette", TogglePalette.boxed_clone()),
-        ("View", "Mission Control", ToggleMission.boxed_clone()),
-        ("View", "Quick terminal", ToggleQuick.boxed_clone()),
-        ("View", "Toggle sessions", ToggleSessions.boxed_clone()),
-        ("View", "Toggle right panel", TogglePanel.boxed_clone()),
-        ("View", "Bigger", Bigger.boxed_clone()),
-        ("View", "Smaller", Smaller.boxed_clone()),
-        ("View", "Reset size", ResetSize.boxed_clone()),
-        ("App", "Settings", OpenSettings.boxed_clone()),
-        ("App", "Minimize", Minimize.boxed_clone()),
-        ("App", "Quit", Quit.boxed_clone()),
-    ]);
-    listed
-}
-
-/// Each listed command's keys in the main window's terminal, a line per binding, from the keymap.
-fn shortcuts(cx: &App) -> Vec<Shortcut> {
-    let stack = [workspace::CONTEXT, input::CONTEXT]
-        .map(|name| KeyContext::parse(name).expect("a context name parses"));
-    let keymap = cx.key_bindings();
-    let keymap = keymap.borrow();
-    let mut shortcuts = Vec::new();
-    for (group, name, action) in listed() {
-        for binding in keymap.bindings_for_action(action.as_ref()) {
-            // gpui matches a binding at any depth of the context stack.
-            let applies = binding.predicate().is_none_or(|predicate| {
-                (1..=stack.len()).any(|depth| predicate.eval(&stack[..depth]))
-            });
-            if applies {
-                let strokes: Vec<String> = binding
-                    .keystrokes()
-                    .iter()
-                    .map(|key| key.unparse())
-                    .collect();
-                shortcuts.push(Shortcut {
-                    group: group.into(),
-                    name: name.into(),
-                    keys: strokes.join(" ").into(),
-                });
-            }
-        }
-    }
-    shortcuts
 }

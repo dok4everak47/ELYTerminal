@@ -133,9 +133,15 @@ pub fn save(path: &Path, settings: &Settings) -> anyhow::Result<()> {
     text.push('\n');
     let count = SAVES.fetch_add(1, Ordering::Relaxed);
     let temp = path.with_extension(format!("json.{}-{count}.tmp", std::process::id()));
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // A resume command may hold an argument the user would not put in a world-readable file.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options
         .open(&temp)
         .and_then(|mut file| {
             file.write_all(text.as_bytes())?;

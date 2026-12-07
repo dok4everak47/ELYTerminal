@@ -384,6 +384,7 @@ fn set(
 
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::apply(window, cx);
         self.grow_fallbacks(window, cx);
         let page = match self.section.as_ref() {
             "appearance" => self.appearance(window, cx).into_any_element(),

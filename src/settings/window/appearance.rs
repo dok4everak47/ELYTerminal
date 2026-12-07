@@ -14,8 +14,8 @@ use gpui::{
 use super::{SettingsWindow, choice, set, switch};
 use crate::{
     settings::{
-        CursorStyle, FONT_SIZE, IMAGE_OPACITY, LINE_HEIGHT, OPACITY, PADDING, Settings,
-        SettingsStore,
+        CELL_WIDTH, CursorStyle, FONT_SIZE, FONT_WEIGHT, IMAGE_OPACITY, LINE_HEIGHT,
+        MINIMUM_CONTRAST, OPACITY, PADDING, Settings, SettingsStore, UI_SCALE,
     },
     themes::{self, TerminalTheme},
 };
@@ -97,11 +97,43 @@ impl SettingsWindow {
                 |settings, height| settings.line_height = height,
                 cx,
             )))
+            .row(SettingsRow::new("Weight").control(self.number(
+                "font_weight",
+                settings.font_weight,
+                &FONT_WEIGHT,
+                (100.0, 0),
+                |settings, weight| settings.font_weight = weight,
+                cx,
+            )))
+            .row(SettingsRow::new("Bold weight").control(self.number(
+                "font_weight_bold",
+                settings.font_weight_bold,
+                &FONT_WEIGHT,
+                (100.0, 0),
+                |settings, weight| settings.font_weight_bold = weight,
+                cx,
+            )))
             .row(SettingsRow::new("Ligatures").control(switch(
                 &this,
                 "ligatures",
                 settings.ligatures,
                 |settings, on| settings.ligatures = on,
+            )))
+            .row(SettingsRow::new("Cell width").control(self.number(
+                "cell_width",
+                settings.cell_width,
+                &CELL_WIDTH,
+                (0.05, 2),
+                |settings, width| settings.cell_width = width,
+                cx,
+            )))
+            .row(SettingsRow::new("Minimum contrast").control(self.number(
+                "minimum_contrast",
+                settings.minimum_contrast,
+                &MINIMUM_CONTRAST,
+                (0.5, 1),
+                |settings, least| settings.minimum_contrast = least,
+                cx,
             )));
         let style = choice(
             &this,
@@ -205,6 +237,14 @@ impl SettingsWindow {
                     .child(format!("{veil}%")),
             );
         let background = SettingsSection::new("Window")
+            .row(SettingsRow::new("Interface scale").control(self.number(
+                "ui_scale",
+                settings.ui_scale,
+                &UI_SCALE,
+                (0.05, 2),
+                |settings, scale| settings.ui_scale = scale,
+                cx,
+            )))
             .row(SettingsRow::new("Background opacity").control(opacity))
             .row(SettingsRow::new("Background blur").control(switch(
                 &this,
