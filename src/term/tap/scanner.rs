@@ -32,8 +32,8 @@ pub(crate) enum Found<'a> {
     CursorPage,
     /// CSI 8 ; rows ; cols t asks the window to take that grid.
     ResizeWindow {
-        rows: u16,
-        columns: u16,
+        rows: u32,
+        columns: u32,
     },
 }
 
@@ -184,12 +184,12 @@ impl Osc {
                         Some(8) if self.private.is_none() && !self.intermediate => {
                             match (self.second, self.third) {
                                 (Some(rows), Some(columns)) if rows > 0 && columns > 0 => {
-                                    found(Found::ResizeWindow {
-                                        rows: rows.min(u32::from(u16::MAX)) as u16,
-                                        columns: columns.min(u32::from(u16::MAX)) as u16,
-                                    })
+                                    found(Found::ResizeWindow { rows, columns })
                                 }
-                                _ => {}
+                                (Some(rows), Some(columns)) => log::debug!(
+                                    "tap: CSI 8 t asks for {columns} by {rows} cells; a zero leaves the window alone"
+                                ),
+                                _ => log::debug!("tap: CSI 8 t names no grid"),
                             }
                         }
                         _ => {}

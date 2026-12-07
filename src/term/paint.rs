@@ -2,9 +2,9 @@ use std::{collections::hash_map::DefaultHasher, hash::Hasher, rc::Rc};
 
 use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::{
-    Bounds, ContentMask, ElementInputHandler, Entity, Font, FontStyle, FontWeight, Hsla,
-    IntoElement, PathBuilder, Pixels, Point, StrikethroughStyle, Styled, TextRun, UnderlineStyle,
-    Window, canvas, fill, outline, point, px, size,
+    Bounds, ContentMask, ElementInputHandler, Entity, Font, FontStyle, Hsla, IntoElement,
+    PathBuilder, Pixels, Point, StrikethroughStyle, Styled, TextRun, UnderlineStyle, Window,
+    canvas, fill, outline, point, px, size,
 };
 
 use super::{
@@ -115,19 +115,19 @@ fn paint_preedit(
     decorate(corner, width, &style, look, window);
 }
 
-fn face(style: &Style, base: &Font) -> Font {
+fn face(style: &Style, look: &Look) -> Font {
     Font {
         weight: if style.bold {
-            FontWeight::BOLD
+            look.bold
         } else {
-            FontWeight::NORMAL
+            look.font.weight
         },
         style: if style.italic {
             FontStyle::Italic
         } else {
             FontStyle::Normal
         },
-        ..base.clone()
+        ..look.font.clone()
     }
 }
 
@@ -144,6 +144,14 @@ fn spans(row: &super::frame::Row) -> Vec<(usize, usize, Style)> {
             span
         })
         .collect()
+}
+
+/// Paints `frame`'s rows from `top`, a cell of `look` each, without a grid's input or hitboxes.
+pub fn rows(frame: &Frame, look: &Look, top: Point<Pixels>, window: &mut Window) {
+    for (index, row) in frame.rows.iter().enumerate() {
+        let at = top + point(px(0.), look.cell.height * index as f32);
+        paint_row(row, at, look, window);
+    }
 }
 
 fn paint_row(row: &super::frame::Row, top: Point<Pixels>, look: &Look, window: &mut Window) {
@@ -178,7 +186,7 @@ fn paint_row(row: &super::frame::Row, top: Point<Pixels>, look: &Look, window: &
 
 /// Text runs for `text` in `style` and `color`: icons the font lacks take the icon font.
 fn runs(text: &str, style: &Style, color: Hsla, look: &Look, window: &Window) -> Vec<TextRun> {
-    let base = face(style, &look.font);
+    let base = face(style, look);
     let system = window.text_system();
     let mut runs: Vec<TextRun> = Vec::new();
     for ch in text.chars() {

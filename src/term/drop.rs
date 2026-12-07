@@ -22,6 +22,37 @@ pub enum Quote {
     PowerShell,
 }
 
+/// `text` as the shell reads one word, with nothing expanded.
+pub fn word(text: &str, quote: Quote) -> String {
+    match quote {
+        Quote::Posix => {
+            if text.is_empty() {
+                return "''".into();
+            }
+            let mut out = String::with_capacity(text.len() + 1);
+            text.chars().for_each(|ch| {
+                if SPECIAL.contains(ch) {
+                    out.push('\\');
+                }
+                out.push(ch);
+            });
+            out
+        }
+        Quote::PowerShell => {
+            let mut out = String::with_capacity(text.len() + 2);
+            out.push('\'');
+            text.chars().for_each(|ch| {
+                if SINGLE.contains(&ch) {
+                    out.push(ch);
+                }
+                out.push(ch);
+            });
+            out.push('\'');
+            out
+        }
+    }
+}
+
 /// The text `paths` type, each followed by a space, as `quote` keeps each one literal.
 pub fn typed(paths: &[PathBuf], quote: Quote) -> anyhow::Result<String> {
     paths
@@ -33,25 +64,7 @@ pub fn typed(paths: &[PathBuf], quote: Quote) -> anyhow::Result<String> {
                 !text.chars().any(char::is_control),
                 "{text:?} holds a control character, which would act as typed"
             );
-            let mut out = String::with_capacity(text.len() + 3);
-            match quote {
-                Quote::Posix => text.chars().for_each(|ch| {
-                    if SPECIAL.contains(ch) {
-                        out.push('\\');
-                    }
-                    out.push(ch);
-                }),
-                Quote::PowerShell => {
-                    out.push('\'');
-                    text.chars().for_each(|ch| {
-                        if SINGLE.contains(&ch) {
-                            out.push(ch);
-                        }
-                        out.push(ch);
-                    });
-                    out.push('\'');
-                }
-            }
+            let mut out = word(text, quote);
             out.push(' ');
             Ok(out)
         })

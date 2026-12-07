@@ -10,10 +10,26 @@ use super::ink::Ink;
 /// The bundled Nerd Font that draws icons any font lacks; gpui loads no font without an `m`.
 pub const ICONS: &str = "JetBrainsMono Nerd Font Mono";
 
+/// What a look is measured from: the family the settings name, its faces, its cell and its ink.
+pub struct Face<'a> {
+    pub family: &'a str,
+    pub fallbacks: &'a [String],
+    pub ligatures: bool,
+    /// CSS's weight steps: 400 regular, 700 bold.
+    pub weight: f32,
+    pub bold: f32,
+    /// The cell's width beside the font's own advance.
+    pub cell_width: f32,
+    pub line_height: f32,
+    pub points: f32,
+}
+
 /// How the grid paints: font, cell, metrics and the cursor's colors.
 #[derive(Clone)]
 pub struct Look {
     pub font: Font,
+    /// The weight bold text takes.
+    pub bold: FontWeight,
     pub font_id: FontId,
     /// Draws icons the font lacks.
     pub icons: Font,
@@ -46,35 +62,29 @@ pub fn load_font(font: &Font, system: &TextSystem) -> anyhow::Result<FontId> {
 }
 
 /// Font, cell and metrics at `points` on this window.
-pub(super) fn look(
-    family: &str,
-    fallbacks: &[String],
-    ligatures: bool,
-    line_height: f32,
-    points: f32,
-    ink: &Ink,
-    window: &Window,
-) -> anyhow::Result<Look> {
+pub fn look(face: &Face, ink: &Ink, window: &Window) -> anyhow::Result<Look> {
     let font = Font {
-        family: family.into(),
-        features: if ligatures {
+        family: face.family.into(),
+        features: if face.ligatures {
             FontFeatures::default()
         } else {
             FontFeatures::disable_ligatures()
         },
-        fallbacks: (!fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(fallbacks.to_vec())),
-        weight: FontWeight::NORMAL,
+        fallbacks: (!face.fallbacks.is_empty())
+            .then(|| FontFallbacks::from_fonts(face.fallbacks.to_vec())),
+        weight: FontWeight::from(face.weight),
         style: FontStyle::Normal,
     };
-    let text = px(points);
+    let text = px(face.points);
     let system = window.text_system();
     let id = load_font(&font, system)?;
     let advance = system
         .advance(id, text, 'M')
-        .map_err(|error| anyhow::anyhow!("{family} cannot measure M: {error}"))?;
+        .map_err(|error| anyhow::anyhow!("{} cannot measure M: {error}", face.family))?;
     let scale = window.scale_factor();
     let snap = |length: Pixels| px((f32::from(length) * scale).round() / scale);
-    let cell = size(snap(advance.width).max(px(1.)), snap(text * line_height));
+    let width = px(f32::from(advance.width) * face.cell_width);
+    let cell = size(snap(width).max(px(1.)), snap(text * face.line_height));
     let (ascent, descent) = (system.ascent(id, text), system.descent(id, text).abs());
     let icons = Font {
         family: ICONS.into(),
@@ -83,6 +93,7 @@ pub(super) fn look(
     };
     Ok(Look {
         font_id: id,
+        bold: FontWeight::from(face.bold),
         icons,
         baseline: (cell.height - ascent - descent) / 2. + ascent,
         descent,

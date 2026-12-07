@@ -6,15 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{event::Event, grid::Dimensions, term::TermMode, vte::ansi::CursorShape};
-use ely_gpui_component::{
-    forms::{Copy, Paste, SelectAll},
-    theme::ActiveTheme,
-};
+use alacritty_terminal::{event::Event, grid::Dimensions, term::TermMode};
 use futures::StreamExt;
 use gpui::{
-    Bounds, Context, EventEmitter, ExternalPaths, FocusHandle, Focusable, IntoElement, MouseButton,
-    ParentElement, Pixels, Render, Styled, Subscription, Task, Window, div, prelude::*, px,
+    Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, Subscription, Task, Window,
 };
 
 use super::{
@@ -22,17 +17,15 @@ use super::{
     agent::Agent,
     click,
     find::Finder,
-    fonts::look,
-    frame::{Frame, frame, frame_into},
+    frame::Frame,
     graphics::{self, Graphics},
     ink::Ink,
-    input::{self, Find, Held, NextPrompt, PreviousPrompt},
+    input::Held,
     marks::Mark,
-    paint,
     pointer::Pointer,
     pty::{Events, Pty, PtyEvent, config, fit},
     reports::Notices,
-    scrollbar::{self, Span},
+    resume::Report,
     status::{Records, State},
     tap::{self, Flags},
     zoom,
@@ -42,9 +35,14 @@ pub(crate) mod clipboard;
 mod consent;
 mod paste;
 mod presence;
+mod render;
+mod resize;
+mod resume;
 mod sync;
 
-use crate::{settings::SettingsStore, themes, wallpaper};
+use render::Read;
+
+use crate::{settings::SettingsStore, themes};
 
 /// How long the cursor shows, then hides, while it blinks.
 pub const BLINK: Duration = Duration::from_millis(600);
@@ -61,6 +59,8 @@ pub enum TerminalEvent {
     Agent(Option<Agent>),
     /// A command the shell ran ended, as OSC 133 says.
     Block(Block),
+    /// The resume command a program reported, or none when it left.
+    Resume(Option<Report>),
     Exited(ExitStatus),
 }
 
@@ -71,7 +71,7 @@ pub struct TerminalView {
     /// Text an input method is composing, drawn at the cursor.
     pub(super) marked: Option<String>,
     /// A grid a program asked the window to take, applied at the next frame.
-    pub(super) resize_to: Option<(u16, u16)>,
+    pub(super) resize_to: Option<(u32, u32)>,
     /// The cursor's cell in the window, from the last layout.
     pub(super) caret: Bounds<Pixels>,
     pub(super) pointer: Pointer,
@@ -79,6 +79,8 @@ pub struct TerminalView {
     pub(super) modes: Flags,
     /// herdr's client leads the session, so herdr opens its panes' links.
     pub(crate) herdr: bool,
+    /// herdr's socket while it runs here, which asks it to show a pane.
+    pub(crate) herdr_socket: Option<std::path::PathBuf>,
     /// The coding agent leading the session's foreground; none while its program names none.
     pub(crate) agent: Option<Agent>,
     /// The group that led when the program last reported through OSC 7501.
@@ -101,6 +103,10 @@ pub struct TerminalView {
     pub(super) ran: bool,
     /// Where the shell stands, as its OSC 133 marks say.
     pub(super) shell: click::Shell,
+    /// A command to type once, when the shell next draws a prompt.
+    pub(super) startup: Option<String>,
+    /// The resume command a program reported, while it still runs.
+    pub(super) resume: Option<Report>,
     /// The system notifications it posted.
     pub(super) notices: Notices,
     /// A paste waiting on its question, while one is asked.
@@ -118,6 +124,10 @@ pub struct TerminalView {
     cell: (u16, u16),
     /// The last frame's buffer, reused when its paint is done to skip a fresh heap allocation.
     last_frame: Option<Rc<Frame>>,
+    /// What that frame was read with: a render that changes none of it reads nothing.
+    read_with: Option<Read>,
+    /// The grid changed since that frame: output arrived, or the grid took a new size.
+    stale: bool,
     /// Mode 2026: the moment the batch a program holds its screen updates for began.
     batching: Option<Instant>,
     /// Focused in an active window, as the program last heard.
@@ -165,6 +175,7 @@ impl TerminalView {
             pointer: Pointer::default(),
             modes: Flags::default(),
             herdr: false,
+            herdr_socket: None,
             agent: None,
             report_group: None,
             report_app: None,
@@ -174,9 +185,13 @@ impl TerminalView {
             reports: 0,
             records: Records::default(),
             graphics: Graphics::default(),
+            read_with: None,
+            stale: true,
             ended: None,
             ran: false,
             shell: click::Shell::Busy,
+            startup: None,
+            resume: None,
             notices: Notices::default(),
             paste: None,
             clipboard: None,
@@ -216,6 +231,17 @@ impl TerminalView {
     }
 
     /// What programs in this terminal say they are doing.
+    /// The screen as a peek draws it: the frame it shows now, and the ink it paints with.
+    pub(crate) fn screen(
+        &self,
+        theme: &crate::themes::TerminalTheme,
+        contrast: f32,
+    ) -> (Frame, crate::term::ink::Ink) {
+        let term = self.pty.term.lock();
+        let ink = crate::term::ink::Ink::new(theme, term.colors(), contrast);
+        (crate::term::frame::frame(&term, &ink, &[]), ink)
+    }
+
     pub fn records(&self) -> &Records {
         &self.records
     }
@@ -226,6 +252,42 @@ impl TerminalView {
     }
 
     /// Whether it is the session shown: one shown in an active window posts no notification.
+    /// Types `command` once, when the shell next draws a prompt.
+    pub fn type_at_prompt(&mut self, command: String) {
+        self.startup = Some(command);
+    }
+
+    /// Types `command` at the first prompt, keeping `report` until the program leaves or reports again.
+    pub fn resume_with(&mut self, report: Report, command: String) {
+        self.startup = Some(command);
+        self.resume = Some(report);
+    }
+
+    /// How the session's shell reads a typed word.
+    pub fn quote(&self) -> super::drop::Quote {
+        self.pty.quote
+    }
+
+    /// Whether the shell reads a line on the main screen, so a typed command would run.
+    pub fn reads_command(&self) -> bool {
+        let alternate = self.pty.term.lock().mode().contains(TermMode::ALT_SCREEN);
+        click::typing(self.shell, alternate)
+    }
+
+    /// Types `text` and Enter when the shell reads a line; false when it does not.
+    pub fn run_command(&self, text: &str) -> bool {
+        if !self.reads_command() {
+            return false;
+        }
+        self.pty.write(click::line(text));
+        true
+    }
+
+    /// Types `text` and Enter into the program, as a prompt to a running agent.
+    pub fn send_prompt(&self, text: &str) {
+        self.pty.write(click::line(text));
+    }
+
     pub fn set_front(&mut self, front: bool) {
         self.front = front;
         self.announce();
@@ -245,55 +307,6 @@ impl TerminalView {
         })
     }
 
-    /// Asks the window to take the grid a program named, when the settings allow it and the window
-    /// owns its size; the window manager owns it while the window is full screen or maximized.
-    fn resize_window(
-        &mut self,
-        rows: u16,
-        columns: u16,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let settings = crate::settings::SettingsStore::get(cx);
-        if !settings.window_resize {
-            log::debug!(
-                "terminal {}: a program asked for {columns} by {rows} cells, and the settings say no",
-                self.pty.pid
-            );
-            return;
-        }
-        // Full screen and maximized are gpui's own answers; a window that fills the display is
-        // tiled or snapped, and its size is the window manager's too.
-        let fills = window
-            .display(cx)
-            .is_some_and(|display| display.visible_bounds().size == window.bounds().size);
-        if window.is_fullscreen() || window.is_maximized() || fills {
-            log::debug!(
-                "terminal {}: a program asked for {columns} by {rows} cells while the window manager owns the size",
-                self.pty.pid
-            );
-            return;
-        }
-        let (cell_w, cell_h) = (f32::from(self.cell.0), f32::from(self.cell.1));
-        // The grid is the terminal column, and the window holds the side columns beside it.
-        let sides = if settings.show_sessions {
-            settings.sessions_width
-        } else {
-            0.0
-        } + if settings.show_panel {
-            settings.panel_width
-        } else {
-            0.0
-        };
-        let width = f32::from(columns) * cell_w + 2.0 * settings.padding_x + sides;
-        let height = f32::from(rows) * cell_h + 2.0 * settings.padding_y;
-        log::info!(
-            "terminal {}: a program asks for {columns} by {rows} cells, the window taking {width} by {height}",
-            self.pty.pid
-        );
-        window.resize(gpui::size(px(width), px(height)));
-    }
-
     /// Fits the grid to `columns` by `lines`; true when the size changed.
     pub(super) fn fit(&mut self, columns: usize, lines: usize, cx: &mut Context<Self>) -> bool {
         let fitted = fit(columns, lines, self.cell);
@@ -302,6 +315,7 @@ impl TerminalView {
             return false;
         }
         self.size = size;
+        self.stale = true;
         self.pty.resize(size, self.cell);
         log::debug!("terminal {}: {} by {}", self.pty.pid, size.0, size.1);
         self.search(false, cx);
@@ -309,6 +323,8 @@ impl TerminalView {
     }
 
     fn handle(&mut self, events: Vec<PtyEvent>, cx: &mut Context<Self>) {
+        // Whatever the event, the grid it names may differ from the frame the last render read.
+        self.stale = true;
         let drawn = events
             .iter()
             .any(|event| matches!(event, PtyEvent::Term(Event::Wakeup)));
@@ -329,6 +345,13 @@ impl TerminalView {
                 // A new prompt ends what was working, waiting or idle; done and error stay.
                 PtyEvent::Mark(Mark::Prompt(click)) => {
                     self.shell = click::Shell::Prompting(click);
+                    if let Some(command) = self.startup.take() {
+                        self.pty.write(format!("{command}\r").into_bytes());
+                        log::info!(
+                            "terminal {}: runs {command:?} at its first prompt",
+                            self.pty.pid
+                        );
+                    }
                     self.records.prompt();
                     self.restate(cx);
                 }
@@ -356,6 +379,7 @@ impl TerminalView {
                         self.pty.write(reply);
                     }
                 }
+                PtyEvent::Resume(body) => self.resumed(&body, cx),
                 PtyEvent::CellSize => self.pty.write(graphics::reply(self.cell, false)),
                 PtyEvent::Version => self.pty.write(graphics::reply(self.cell, true)),
                 PtyEvent::ResizeWindow(rows, columns) => {
@@ -434,7 +458,7 @@ impl TerminalView {
             Event::ColorRequest(index, reply) => {
                 let theme = themes::active(SettingsStore::get(cx), cx.window_appearance(), cx);
                 let term = self.pty.term.lock();
-                let rgb = Ink::new(&theme, term.colors()).query(index, term.colors());
+                let rgb = Ink::new(&theme, term.colors(), 1.0).query(index, term.colors());
                 drop(term);
                 self.pty.write(reply(rgb).into_bytes());
             }
@@ -449,136 +473,24 @@ impl TerminalView {
     }
 }
 
-impl Render for TerminalView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some((rows, columns)) = self.resize_to.take() {
-            self.resize_window(rows, columns, window, cx);
-        }
-        // The settings' values render needs, copied out so cx may be borrowed mutably below.
-        let settings = SettingsStore::get(cx);
-        let theme = themes::active(settings, window.appearance(), cx);
-        let padding = (settings.padding_x, settings.padding_y);
-        let term = self.pty.term.lock();
-        let ink = Ink::new(&theme, term.colors());
-        let lit = self.finder.as_ref().map_or_else(Vec::new, |finder| {
-            finder.lit(&term, cx.theme().colors.warning)
-        });
-        // A batch of updates holds the last complete frame, mode 2026, until the program ends it.
-        let shown = match (self.batching.is_some(), self.last_frame.take()) {
-            (true, Some(held)) => held,
-            (_, buffered) => buffered
-                .and_then(|frame| Rc::try_unwrap(frame).ok())
-                .map(|mut frame| {
-                    frame_into(&term, &ink, &lit, &mut frame);
-                    Rc::new(frame)
-                })
-                .unwrap_or_else(|| Rc::new(frame(&term, &ink, &lit))),
+impl TerminalView {
+    /// Asks herdr to show `pane`, which the session's next snapshot follows.
+    pub(crate) fn focus_herdr(&mut self, pane: String, cx: &mut Context<Self>) {
+        let pid = self.pty.pid;
+        let Some(socket) = self.herdr_socket.clone() else {
+            log::debug!("terminal {pid}: no herdr runs here to show pane {pane}");
+            return;
         };
-        self.last_frame = Some(shown.clone());
-        let blinks = term.cursor_style().blinking;
-        let span = Span::of(&term);
-        drop(term);
-        let focused = self.focus.is_focused(window) && window.is_window_active();
-        self.blinking = focused && blinks;
-        if !self.blinking {
-            self.shown = true;
-        }
-        let cursor = shown
-            .cursor
-            .clone()
-            .and_then(|cursor| match (focused, self.shown) {
-                (false, _) => Some((cursor, CursorShape::HollowBlock)),
-                (true, false) => None,
-                (true, true) => {
-                    let shape = cursor.shape;
-                    Some((cursor, shape))
-                }
-            });
-        let root = div()
-            .id(("terminal", cx.entity_id()))
-            .key_context(input::CONTEXT)
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
-            .on_key_up(cx.listener(Self::key_up))
-            .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy(cx)))
-            .on_action(cx.listener(|view, _: &Paste, _, cx| view.paste(cx)))
-            .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
-            .on_action(cx.listener(|view, _: &Find, window, cx| view.find(window, cx)))
-            .on_action(
-                cx.listener(|view, _: &PreviousPrompt, _, cx| view.scroll_to_prompt(true, cx)),
-            )
-            .on_action(cx.listener(|view, _: &NextPrompt, _, cx| view.scroll_to_prompt(false, cx)))
-            .on_any_mouse_down(cx.listener(Self::mouse_down))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_scroll_wheel(cx.listener(Self::wheel))
-            .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| view.drop_paths(paths, cx)))
-            .size_full()
-            .px(px(padding.0))
-            .py(px(padding.1))
-            // The glass grounds the theme's background; a ground the program set paints whole over a drawn image.
-            .when(ink.ground, |root| {
-                // Only a program's own ground asks for the image's path; an ordinary paint clones nothing.
-                let (image, image_opacity, background_opacity) = {
-                    let settings = SettingsStore::get(cx);
-                    (
-                        settings.background_image.clone(),
-                        settings.background_image_opacity,
-                        settings.background_opacity,
-                    )
-                };
-                let alpha =
-                    wallpaper::ground_alpha(window, cx, &image, image_opacity, background_opacity);
-                root.bg(ink.bg.alpha(alpha))
-            });
-        let root = [MouseButton::Left, MouseButton::Middle, MouseButton::Right]
-            .into_iter()
-            .fold(root, |root, button| {
-                root.on_mouse_up(button, cx.listener(Self::mouse_up))
-                    .on_mouse_up_out(button, cx.listener(Self::mouse_up))
-            });
-        // The font borrows the store's strings for the call alone; the paint clones none.
-        let looked = {
-            let settings = SettingsStore::get(cx);
-            look(
-                &settings.font_family,
-                &settings.font_fallbacks,
-                settings.ligatures,
-                settings.line_height,
-                zoom::size(cx),
-                &ink,
-                window,
-            )
-        };
-        let root = match looked {
-            Ok(look) => {
-                self.cell = (
-                    f32::from(look.cell.width).round() as u16,
-                    f32::from(look.cell.height).round() as u16,
-                );
-                let preedit = self.marked.clone();
-                root.child(paint::grid(
-                    cx.entity(),
-                    shown,
-                    cursor,
-                    preedit,
-                    look,
-                    self.graphics.clone(),
-                ))
+        log::info!("terminal {pid}: asks herdr for pane {pane}");
+        cx.spawn(async move |_, cx| {
+            let answered = cx
+                .background_executor()
+                .spawn(async move { super::herdr::focus(&socket, &pane) })
+                .await;
+            if let Err(error) = answered {
+                log::error!("terminal {pid}: herdr shows no pane: {error:#}");
             }
-            Err(error) => {
-                log::error!("terminal {}: {error:#}", self.pty.pid);
-                root.text_color(ink.fg).child(format!("{error:#}"))
-            }
-        };
-        div()
-            .relative()
-            .size_full()
-            .child(root)
-            .children(scrollbar::bar(span, window, cx))
-            .children(self.paste_dialog(cx))
-            .children(
-                self.find_box(cx)
-                    .map(|found| div().absolute().top_2().right_4().child(found)),
-            )
+        })
+        .detach();
     }
 }

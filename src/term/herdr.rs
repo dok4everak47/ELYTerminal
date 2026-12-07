@@ -72,6 +72,7 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                     states.clear();
                     let left = view.update(cx, |view, cx| {
                         view.herdr = false;
+                        view.herdr_socket = None;
                         view.agents(&[], cx);
                     });
                     if left.is_err() {
@@ -99,8 +100,14 @@ pub fn follow(cx: &mut Context<TerminalView>) -> Task<()> {
                         socket.display()
                     );
                 }
-                let runs = socket.is_some();
-                if view.update(cx, |view, _| view.herdr = runs).is_err() {
+                let runs = socket.clone();
+                if view
+                    .update(cx, |view, _| {
+                        view.herdr = runs.is_some();
+                        view.herdr_socket = runs;
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -329,6 +336,12 @@ enum AgentStatus {
     Unknown,
 }
 
+/// A reply's failure alone, which every answer names when it fails.
+#[derive(Deserialize)]
+struct Answered {
+    error: Option<Failure>,
+}
+
 #[derive(Deserialize)]
 struct Failure {
     code: String,
@@ -387,3 +400,30 @@ fn records(agents: Vec<Agent>) -> Vec<(String, Record)> {
 
 #[cfg(test)]
 mod tests;
+
+/// Asks herdr's server to show `pane`, as `pane.focus` does.
+pub(super) fn focus(socket: &Path, pane: &str) -> anyhow::Result<()> {
+    let ask = serde_json::json!({
+        "id": "terminai",
+        "method": "pane.focus",
+        "params": { "pane_id": pane },
+    });
+    let mut stream = connect(socket)?;
+    stream
+        .write_all(format!("{ask}\n").as_bytes())
+        .with_context(|| format!("herdr: asking {}", socket.display()))?;
+    let mut reply = String::new();
+    BufReader::new(stream)
+        .read_line(&mut reply)
+        .with_context(|| format!("herdr: asking {}", socket.display()))?;
+    answered(&reply).with_context(|| format!("herdr: asking {}", socket.display()))
+}
+
+/// Whether herdr's answer to a request failed, which it names.
+fn answered(reply: &str) -> anyhow::Result<()> {
+    let reply: Answered = serde_json::from_str(reply).context("its reply does not parse")?;
+    if let Some(Failure { code, message }) = reply.error {
+        anyhow::bail!("{code}: {message}");
+    }
+    Ok(())
+}

@@ -278,3 +278,21 @@ fn the_newest_line_typed_is_known_by_its_number_not_its_place() {
     );
     assert_eq!(sent(&above, click(3, 4), false), None, "the old line below");
 }
+
+#[test]
+fn a_typed_line_carries_its_enter() {
+    assert_eq!(line("cargo test"), b"cargo test\r");
+    assert_eq!(line(""), b"\r");
+}
+
+#[test]
+fn a_typed_command_runs_only_at_a_prompt_on_the_main_screen() {
+    let reading = Shell::Reading(crate::term::marks::Click::Arrows);
+    assert!(typing(reading, false));
+    assert!(!typing(Shell::Busy, false), "a command runs");
+    assert!(
+        !typing(Shell::Prompting(crate::term::marks::Click::Arrows), false),
+        "the prompt draws"
+    );
+    assert!(!typing(reading, true), "a full-screen program shows");
+}

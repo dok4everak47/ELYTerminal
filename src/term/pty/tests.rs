@@ -80,7 +80,8 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 | PtyEvent::ScreenChars
                 | PtyEvent::CursorPage
                 | PtyEvent::Decrqm(_)
-                | PtyEvent::ResizeWindow(_, _) => {}
+                | PtyEvent::ResizeWindow(_, _)
+                | PtyEvent::Resume(_) => {}
             }
         }
         (folders, marks, statuses, asks, said, success)

@@ -255,3 +255,18 @@ fn macos_lays_out_the_arguments_after_the_program_s_path() {
     assert_eq!(env.get("X"), Some(&OsString::from("a=b")));
     assert!(procargs(&[1, 0]).is_err());
 }
+
+#[test]
+fn a_failed_answer_names_its_error() {
+    let failed =
+        answered(r#"{"id":"terminai","error":{"code":"no_pane","message":"pane w1:p9 is gone"}}"#)
+            .expect_err("a failure");
+    assert_eq!(failed.to_string(), "no_pane: pane w1:p9 is gone");
+    answered(r#"{"id":"terminai","result":{}}"#).expect("a pane shown");
+}
+
+#[test]
+fn an_answer_that_does_not_parse_says_so() {
+    let error = answered("nothing").expect_err("no JSON");
+    assert!(error.to_string().contains("does not parse"), "{error}");
+}

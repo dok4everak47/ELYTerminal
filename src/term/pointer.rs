@@ -293,10 +293,12 @@ impl TerminalView {
             return;
         }
         cx.stop_propagation();
-        self.pointer.rest += match event.delta {
-            ScrollDelta::Pixels(delta) => delta.y,
-            ScrollDelta::Lines(delta) => height * delta.y * NOTCH,
-        };
+        let speed = SettingsStore::get(cx).scroll_speed;
+        self.pointer.rest += speed
+            * match event.delta {
+                ScrollDelta::Pixels(delta) => delta.y,
+                ScrollDelta::Lines(delta) => height * delta.y * NOTCH,
+            };
         let lines = (self.pointer.rest / height).trunc() as i32;
         if lines == 0 {
             return;
@@ -411,13 +413,17 @@ impl TerminalView {
         cx.write_to_clipboard(item);
     }
 
-    /// The clipboard's text to the program, bracketed when it asked.
+    /// The clipboard's text to the program, bracketed when it asked; a picture goes as the path of the file it was written to.
     pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
-            log::debug!("terminal {}: no text to paste", self.pty.pid);
+        let Some(item) = cx.read_from_clipboard() else {
+            log::debug!("terminal {}: nothing to paste", self.pty.pid);
             return;
         };
-        self.ask_paste(&text, cx);
+        match super::clipboard::pasted(&item, self.pty.quote) {
+            Ok(Some(text)) => self.ask_paste(&text, cx),
+            Ok(None) => log::debug!("terminal {}: no text and no picture", self.pty.pid),
+            Err(error) => log::error!("terminal {}: no picture: {error:#}", self.pty.pid),
+        }
     }
 
     /// `text` to the program as a paste, bracketed when it asked; the question's confirm sends it here.

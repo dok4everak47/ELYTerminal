@@ -17,6 +17,16 @@ use super::{
     view::TerminalView,
 };
 
+/// The bytes a typed line sends: the line and its Enter.
+pub fn line(text: &str) -> Vec<u8> {
+    format!("{text}\r").into_bytes()
+}
+
+/// Whether a typed command would run: the shell reads a line and no full-screen program shows.
+pub fn typing(shell: Shell, alternate: bool) -> bool {
+    matches!(shell, Shell::Reading(_)) && !alternate
+}
+
 /// Where the shell stands, as its OSC 133 marks say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shell {

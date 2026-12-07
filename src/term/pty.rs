@@ -49,7 +49,9 @@ pub enum PtyEvent {
     /// CSI Ps $ p: a program asks whether an ANSI mode stands set.
     Decrqm(u32),
     /// CSI 8 ; rows ; cols t: a program asks the window to take that grid.
-    ResizeWindow(u16, u16),
+    ResizeWindow(u32, u32),
+    /// OSC 7577: a program reports how to resume it, its body as written.
+    Resume(Vec<u8>),
     /// CSI ? 998 n: a program asks whether the view stands visible.
     Visible,
     /// CSI ? 2026 $ p: a program asks whether the terminal holds a batch of updates.
@@ -94,6 +96,8 @@ pub struct Pty {
     /// The slave's path, as the OS names it: what `terminai focus --tty` asks for.
     pub tty: Option<String>,
     pub quote: Quote,
+    /// The token a program proves it may report a resume command with.
+    pub token: String,
     notifier: Notifier,
     master: std::fs::File,
 }
@@ -149,6 +153,8 @@ pub fn spawn(
         env.insert("LANG".into(), "en_US.UTF-8".into());
     }
     env.extend(launch.env.iter().cloned());
+    let token = super::resume::token()?;
+    env.insert("OSC7577_TOKEN".into(), token.clone());
     let size = fit(columns, lines, cell);
     let raw = start(launch, env, size).map_err(|error| {
         anyhow::anyhow!(
@@ -190,6 +196,7 @@ pub fn spawn(
             pid,
             tty,
             quote: launch.quote,
+            token,
             notifier,
             master,
         },

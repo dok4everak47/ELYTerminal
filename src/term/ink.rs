@@ -19,10 +19,12 @@ pub struct Ink {
     pub selection: Hsla,
     /// None keeps each cell's own color.
     pub selection_text: Option<Hsla>,
+    /// The least contrast the text keeps against its ground, as WCAG counts it; 1 keeps every color.
+    pub contrast: f32,
 }
 
 impl Ink {
-    pub fn new(theme: &TerminalTheme, set: &Colors) -> Self {
+    pub fn new(theme: &TerminalTheme, set: &Colors, contrast: f32) -> Self {
         let named = |name: NamedColor| set[name].map(hsla);
         let mut ansi = theme.ansi;
         for (index, color) in ansi.iter_mut().enumerate() {
@@ -39,6 +41,7 @@ impl Ink {
             cursor_text: theme.cursor_text,
             selection: theme.selection_background,
             selection_text: theme.selection_foreground,
+            contrast,
         }
     }
 
@@ -112,6 +115,63 @@ impl Ink {
 /// How much of the text color dim text keeps.
 pub const DIM: f32 = 0.66;
 
+/// `text` moved in lightness until it stands `least` against `ground`, as WCAG counts contrast.
+pub fn at_least(text: Hsla, ground: Hsla, least: f32) -> Hsla {
+    if least <= 1.0 {
+        return text;
+    }
+    let below = Rgba::from(ground);
+    let shown = over(Rgba::from(text), below);
+    if ratio(&shown, &below) >= least {
+        return text;
+    }
+    let mut hsl = Hsla::from(shown);
+    hsl.a = 1.0;
+    let lighter = luminance(&below) < 0.5;
+    let (mut good, mut bad) = if lighter { (1.0, hsl.l) } else { (0.0, hsl.l) };
+    if ratio(&Rgba::from(Hsla { l: good, ..hsl }), &below) < least {
+        return Hsla { l: good, ..hsl };
+    }
+    for _ in 0..12 {
+        let mid = (good + bad) / 2.0;
+        if ratio(&Rgba::from(Hsla { l: mid, ..hsl }), &below) >= least {
+            good = mid;
+        } else {
+            bad = mid;
+        }
+    }
+    Hsla { l: good, ..hsl }
+}
+
+/// `top` painted over `below`, which an opaque ground leaves whole.
+fn over(top: Rgba, below: Rgba) -> Rgba {
+    let a = top.a;
+    Rgba {
+        r: top.r * a + below.r * (1.0 - a),
+        g: top.g * a + below.g * (1.0 - a),
+        b: top.b * a + below.b * (1.0 - a),
+        a: 1.0,
+    }
+}
+
+/// A color's relative luminance, as WCAG counts it.
+fn luminance(color: &Rgba) -> f32 {
+    let channel = |value: f32| {
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+/// The contrast of `a` and `b`, from 1 to 21.
+fn ratio(a: &Rgba, b: &Rgba) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 fn hsla(spec: Rgb) -> Hsla {
     let channel = |value: u8| f32::from(value) / 255.0;
     Rgba {
@@ -129,7 +189,7 @@ mod tests {
     use crate::themes;
 
     fn ink(set: &Colors) -> Ink {
-        Ink::new(themes::find("catppuccin-mocha").expect("mocha"), set)
+        Ink::new(themes::find("catppuccin-mocha").expect("mocha"), set, 1.0)
     }
 
     #[test]
@@ -196,5 +256,79 @@ mod tests {
         let own = ink(&set);
         assert!(own.ground, "the program grounds the terminal");
         assert_eq!(own.bg, plain.bg, "the theme's own color, yet a ground");
+    }
+
+    #[test]
+    fn text_under_the_least_lightens_until_it_stands() {
+        let ground = Hsla {
+            h: 0.6,
+            s: 0.2,
+            l: 0.08,
+            a: 1.0,
+        };
+        let text = Hsla {
+            h: 0.6,
+            s: 0.2,
+            l: 0.12,
+            a: 1.0,
+        };
+        let fixed = at_least(text, ground, 4.5);
+        let ratio = ratio(&Rgba::from(fixed), &Rgba::from(ground));
+        assert!(ratio >= 4.5, "4.5 asked, {ratio} stands");
+        assert!(fixed.l > text.l, "it lightens over a dark ground");
+    }
+
+    #[test]
+    fn text_over_the_least_stays_as_it_is() {
+        let ground = Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 0.0,
+            a: 1.0,
+        };
+        let text = Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 1.0,
+            a: 1.0,
+        };
+        assert_eq!(at_least(text, ground, 4.5), text);
+        assert_eq!(at_least(text, ground, 1.0), text, "1 asks for nothing");
+    }
+
+    #[test]
+    fn text_on_a_light_ground_darkens() {
+        let ground = Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 0.97,
+            a: 1.0,
+        };
+        let text = Hsla {
+            h: 0.1,
+            s: 0.8,
+            l: 0.8,
+            a: 1.0,
+        };
+        let fixed = at_least(text, ground, 7.0);
+        assert!(fixed.l < text.l, "it darkens over a light ground");
+        assert!(ratio(&Rgba::from(fixed), &Rgba::from(ground)) >= 7.0);
+    }
+
+    #[test]
+    fn a_least_that_no_lightness_reaches_stands_at_white() {
+        let ground = Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 0.46,
+            a: 1.0,
+        };
+        let text = Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 0.5,
+            a: 1.0,
+        };
+        assert_eq!(at_least(text, ground, 21.0).l, 1.0);
     }
 }

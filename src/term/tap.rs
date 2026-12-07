@@ -167,6 +167,8 @@ fn report(
             if let Some(mark) = body.strip_prefix(b"133;").and_then(marks::read) {
                 log::debug!("pty {pid}: {mark:?}");
                 PtyEvent::Mark(mark)
+            } else if let Some(report) = body.strip_prefix(b"7577;") {
+                PtyEvent::Resume(report.to_vec())
             } else if let Some(status) = body
                 .strip_prefix(b"7501;")
                 .and_then(|rest| status::read(rest, length))

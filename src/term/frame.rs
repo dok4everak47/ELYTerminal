@@ -2,16 +2,12 @@ use alacritty_terminal::{
     event::EventListener,
     grid::Dimensions,
     index::Point,
-    term::{Term, cell::Cell, cell::Flags, color::Colors, search::Match},
+    term::{Term, cell::Flags, search::Match},
     vte::ansi::{Color, CursorShape},
 };
 use gpui::Hsla;
 
-use super::{
-    boxes,
-    ink::{DIM, Ink},
-    place,
-};
+use super::{boxes, ink::Ink, paints::Paints, place};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Underline {
@@ -127,28 +123,39 @@ pub fn frame_into<T: EventListener>(
     }
     let at = content.cursor.point;
     let mut cursor = None;
+    let mut paints = Paints::new(ink, content.colors);
+    // Any wash over the screen means every cell of it is read for its own point.
+    let washed = content.selection.is_some() || !lit.is_empty();
+    let mut named = usize::MAX;
     for indexed in content.display_iter {
         let (point, cell) = (indexed.point, indexed.cell);
         let row = (point.line.0 + offset) as usize;
-        out.rows[row].line = point.line.0;
-        let mut look = style(cell, ink, content.colors);
-        let covers = |contains: &dyn Fn(Point) -> bool| {
-            let (line, column) = (point.line, point.column);
-            contains(point)
-                || (cell.flags.contains(Flags::WIDE_CHAR) && contains(Point::new(line, column + 1)))
-                || (cell.flags.contains(Flags::WIDE_CHAR_SPACER)
-                    && contains(Point::new(line, column - 1)))
-        };
-        if content
-            .selection
-            .as_ref()
-            .is_some_and(|range| covers(&|at| range.contains(at)))
-        {
-            look.bg = Some(ink.selection);
-            look.fg = ink.selection_text.unwrap_or(look.fg);
-        } else if let Some((_, wash)) = lit.iter().find(|(hit, _)| covers(&|at| hit.contains(&at)))
-        {
-            look.bg = Some(*wash);
+        if row != named {
+            out.rows[row].line = point.line.0;
+            named = row;
+        }
+        let mut look = paints.of(cell);
+        if washed {
+            let covers = |contains: &dyn Fn(Point) -> bool| {
+                let (line, column) = (point.line, point.column);
+                contains(point)
+                    || (cell.flags.contains(Flags::WIDE_CHAR)
+                        && contains(Point::new(line, column + 1)))
+                    || (cell.flags.contains(Flags::WIDE_CHAR_SPACER)
+                        && contains(Point::new(line, column - 1)))
+            };
+            if content
+                .selection
+                .as_ref()
+                .is_some_and(|range| covers(&|at| range.contains(at)))
+            {
+                look.bg = Some(ink.selection);
+                look.fg = ink.selection_text.unwrap_or(look.fg);
+            } else if let Some((_, wash)) =
+                lit.iter().find(|(hit, _)| covers(&|at| hit.contains(&at)))
+            {
+                look.bg = Some(*wash);
+            }
         }
         // A kitty placeholder names its image and cell in its zero-width diacritics; it draws blank.
         let marks = cell.zerowidth().filter(|marks| !marks.is_empty());
@@ -230,47 +237,6 @@ fn push(row: &mut Row, shown: char, style: Style) {
     }
 }
 
-fn style(cell: &Cell, ink: &Ink, set: &Colors) -> Style {
-    let flags = cell.flags;
-    let (mut fg, mut bg) = (ink.resolve(cell.fg, set), ink.resolve(cell.bg, set));
-    if flags.contains(Flags::INVERSE) {
-        std::mem::swap(&mut fg, &mut bg);
-    }
-    if flags.contains(Flags::DIM) {
-        fg = fg.opacity(DIM);
-    }
-    let hidden = flags.contains(Flags::HIDDEN);
-    if hidden {
-        fg = bg;
-    }
-    let underline = if hidden {
-        Underline::None
-    } else if flags.contains(Flags::DOUBLE_UNDERLINE) {
-        Underline::Double
-    } else if flags.contains(Flags::UNDERCURL) {
-        Underline::Curly
-    } else if flags.contains(Flags::DOTTED_UNDERLINE) {
-        Underline::Dotted
-    } else if flags.contains(Flags::DASHED_UNDERLINE) {
-        Underline::Dashed
-    } else if flags.contains(Flags::UNDERLINE) {
-        Underline::Single
-    } else {
-        Underline::None
-    };
-    Style {
-        fg,
-        bg: (bg != ink.bg).then_some(bg),
-        bold: flags.contains(Flags::BOLD),
-        italic: flags.contains(Flags::ITALIC),
-        underline,
-        underline_color: cell
-            .underline_color()
-            .map_or(fg, |color| ink.resolve(color, set)),
-        strike: flags.contains(Flags::STRIKEOUT) && !hidden,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use alacritty_terminal::{
@@ -286,7 +252,11 @@ mod tests {
         let mut term = Term::new(Config::default(), &TermSize::new(12, 3), VoidListener);
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, bytes);
-        let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
+        let ink = Ink::new(
+            themes::find("dracula").expect("dracula"),
+            term.colors(),
+            1.0,
+        );
         (frame(&term, &ink, &[]), ink)
     }
 
@@ -392,7 +362,11 @@ mod tests {
         let mut selection = Selection::new(SelectionType::Simple, start, Side::Left);
         selection.update(Point::new(Line(0), Column(3)), Side::Left);
         term.selection = Some(selection);
-        let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
+        let ink = Ink::new(
+            themes::find("dracula").expect("dracula"),
+            term.colors(),
+            1.0,
+        );
         let frame = frame(&term, &ink, &[]);
         let grounds: Vec<_> = frame.rows[0]
             .runs
@@ -414,7 +388,11 @@ mod tests {
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, "ab\u{4e2d}d ab".as_bytes());
         let at = |column| Point::new(Line(0), Column(column));
-        let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
+        let ink = Ink::new(
+            themes::find("dracula").expect("dracula"),
+            term.colors(),
+            1.0,
+        );
         let (found, current) = (ink.ansi[3].opacity(0.25), ink.ansi[3].opacity(0.55));
         let lit = [(at(1)..=at(2), found), (at(6)..=at(7), current)];
         let grounds = |frame: &Frame| -> Vec<_> {
@@ -454,7 +432,11 @@ mod tests {
         let mut term = Term::new(Config::default(), &TermSize::new(12, 3), VoidListener);
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, "ab中d\r\ne\u{301}f".as_bytes());
-        let ink = Ink::new(themes::find("dracula").expect("dracula"), term.colors());
+        let ink = Ink::new(
+            themes::find("dracula").expect("dracula"),
+            term.colors(),
+            1.0,
+        );
         let fresh = frame(&term, &ink, &[]);
         let mut pool = Frame::default();
         frame_into(&term, &ink, &[], &mut pool);
